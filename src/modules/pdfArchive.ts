@@ -38,10 +38,11 @@ export function initPdfArchive(): void {
   overlay.setAttribute('aria-hidden', 'true');
   overlay.innerHTML = `
     <div id="pdfArchiveCard" class="pdf-arch-card ios-glass" role="dialog" aria-modal="true" aria-labelledby="pdfArchTitle">
+      <div class="ai-sheet-grabber-wrap sm:hidden"><span class="bs-grabber"></span></div>
       <div class="pdf-arch-header">
         <div class="flex items-center gap-2.5 min-w-0">
-          <span class="w-8 h-8 rounded-xl bg-violet-500/15 text-violet-600 dark:text-violet-400 flex items-center justify-center shrink-0">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
+          <span class="w-9 h-9 rounded-2xl vibrant-icon-badge vibrant-tone-palette shrink-0">
+            <svg class="w-4.5 h-4.5" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
           </span>
           <div class="min-w-0">
             <h3 id="pdfArchTitle" class="text-sm sm:text-base font-bold text-slate-900 dark:text-white leading-tight truncate">Kurul PDF Arşivi</h3>
@@ -52,7 +53,7 @@ export function initPdfArchive(): void {
       </div>
 
       <div class="pdf-arch-controls">
-        <input id="pdfArchSearchInput" type="search" placeholder="Ders, konu veya tarih ara..." class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40" />
+        <input id="pdfArchSearchInput" type="search" placeholder="Ders, konu veya tarih ara..." class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40" />
         <div class="flex items-center justify-between gap-2 flex-wrap">
           <div id="pdfArchProgChips" class="flex items-center gap-1">
             <button type="button" data-arch-prog="" class="ios-press pdf-arch-chip is-active">Tümü</button>
@@ -124,8 +125,8 @@ export function initPdfArchive(): void {
         const progTag = mat.targetProg === 'en' ? 'EN' : 'TR';
         return `
           <button type="button" data-arch-open-idx="${idx}" class="pdf-arch-item ios-press w-full text-left">
-            <span class="w-9 h-9 rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
-              <svg class="w-4.5 h-4.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+            <span class="w-9 h-9 rounded-xl vibrant-icon-badge vibrant-tone-rose shrink-0">
+              <svg class="w-4.5 h-4.5" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
             </span>
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-1.5 flex-wrap">

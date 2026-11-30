@@ -477,6 +477,11 @@ export function initAiAssistant(): void {
     activeAbort?.abort();
     const ctrl = new AbortController();
     activeAbort = ctrl;
+    let timedOut = false;
+    const timeoutId = window.setTimeout(() => {
+      timedOut = true;
+      ctrl.abort();
+    }, 26_000);
 
     try {
       const resp = await fetch('/api/ai/chat', {
@@ -516,8 +521,8 @@ export function initAiAssistant(): void {
           text:
             data.message ||
             (en
-              ? 'Could not reach the AI assistant. Please try again.'
-              : 'AI asistanına ulaşılamadı. Lütfen tekrar deneyin.'),
+              ? 'Could not get a response right now. Please try again.'
+              : 'Şu an yanıt alınamadı. Lütfen tekrar deneyin.'),
           error: true,
           retryPrompt: text,
           ts: Date.now(),
@@ -535,19 +540,25 @@ export function initAiAssistant(): void {
       }
       saveSessionMessages();
     } catch (err: unknown) {
-      if ((err as { name?: string })?.name !== 'AbortError') {
+      const isAbort = (err as { name?: string })?.name === 'AbortError';
+      if (!isAbort || timedOut) {
         messages.push({
           id: `e_${Date.now()}`,
           role: 'model',
-          text: en
-            ? 'Network error while contacting AI assistant.'
-            : 'Bağlantı hatası oluştu. İnternet bağlantınızı kontrol edip tekrar deneyin.',
+          text: timedOut
+            ? en
+              ? 'Response took too long. Please try again.'
+              : 'Yanıt beklenenden uzun sürdü. Lütfen tekrar deneyin.'
+            : en
+              ? 'Network error while contacting AI assistant.'
+              : 'Bağlantı hatası oluştu. Lütfen tekrar deneyin.',
           error: true,
           retryPrompt: text,
           ts: Date.now(),
         });
       }
     } finally {
+      window.clearTimeout(timeoutId);
       if (activeAbort === ctrl) activeAbort = null;
       isLoading = false;
       sendBtn.disabled = false;

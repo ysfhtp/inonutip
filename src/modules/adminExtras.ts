@@ -98,14 +98,14 @@ export function initAdminExtras(): void {
       <span id="lblAdminHubGroupExtras" class="block px-1 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Canlı Araçlar</span>
       <div class="admin-glass-section overflow-hidden">
         <button type="button" data-admin-hub-open="extras-feedback" class="admin-hub-row w-full px-3.5 py-3 flex items-center gap-3 text-left">
-          <span class="w-9 h-9 rounded-xl bg-teal-500/15 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
+          <span class="w-9 h-9 rounded-xl bg-blue-500/15 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
             <svg class="w-4.5 h-4.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/></svg>
           </span>
           <div class="min-w-0 flex-1">
-            <span class="block text-sm font-bold text-slate-900 dark:text-white leading-tight">Temsilciye İlet Kutusu</span>
-            <span class="block text-[11.5px] text-slate-500 dark:text-slate-400 truncate mt-0.5">Anonim öğrenci istek ve şikayetleri</span>
+            <span id="lblHubExtrasFeedback" class="block text-sm font-bold text-slate-900 dark:text-white leading-tight">Temsilciye İlet Kutusu</span>
+            <span id="subHubExtrasFeedback" class="block text-[11.5px] text-slate-500 dark:text-slate-400 truncate mt-0.5">Anonim öğrenci istek ve şikayetleri</span>
           </div>
-          <span id="countHubFeedback" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-teal-500/15 text-teal-700 dark:text-teal-300 tabular-nums shrink-0">0</span>
+          <span id="countHubFeedback" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-500/12 text-blue-600 dark:text-blue-300 tabular-nums shrink-0">0</span>
           <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
         </button>
 
@@ -114,8 +114,8 @@ export function initAdminExtras(): void {
             <svg class="w-4.5 h-4.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
           </span>
           <div class="min-w-0 flex-1">
-            <span class="block text-sm font-bold text-slate-900 dark:text-white leading-tight">Canlı Anketler</span>
-            <span class="block text-[11.5px] text-slate-500 dark:text-slate-400 truncate mt-0.5">Sınıf içi hızlı oylama başlat</span>
+            <span id="lblHubExtrasPolls" class="block text-sm font-bold text-slate-900 dark:text-white leading-tight">Canlı Anketler</span>
+            <span id="subHubExtrasPolls" class="block text-[11.5px] text-slate-500 dark:text-slate-400 truncate mt-0.5">Sınıf içi hızlı oylama başlat</span>
           </div>
           <span id="countHubPolls" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-500/12 text-indigo-600 dark:text-indigo-300 tabular-nums shrink-0">0</span>
           <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
@@ -126,8 +126,8 @@ export function initAdminExtras(): void {
             <svg class="w-4.5 h-4.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/></svg>
           </span>
           <div class="min-w-0 flex-1">
-            <span class="block text-sm font-bold text-slate-900 dark:text-white leading-tight">Ders Saati / Amfi Değişikliği</span>
-            <span class="block text-[11.5px] text-slate-500 dark:text-slate-400 truncate mt-0.5">Saat, derslik veya hoca güncelle</span>
+            <span id="lblHubExtrasOverrides" class="block text-sm font-bold text-slate-900 dark:text-white leading-tight">Ders Saati / Amfi Değişikliği</span>
+            <span id="subHubExtrasOverrides" class="block text-[11.5px] text-slate-500 dark:text-slate-400 truncate mt-0.5">Saat, derslik veya hoca güncelle</span>
           </div>
           <span id="countHubOverrides" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/12 text-amber-700 dark:text-amber-300 tabular-nums shrink-0">0</span>
           <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
@@ -138,8 +138,8 @@ export function initAdminExtras(): void {
             <svg class="w-4.5 h-4.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
           </span>
           <div class="min-w-0 flex-1">
-            <span class="block text-sm font-bold text-slate-900 dark:text-white leading-tight">Ek / Telafi Ders Ekle</span>
-            <span class="block text-[11.5px] text-slate-500 dark:text-slate-400 truncate mt-0.5">Seçili güne yeni ders ekle</span>
+            <span id="lblHubExtrasExtraLessons" class="block text-sm font-bold text-slate-900 dark:text-white leading-tight">Ek / Telafi Ders Ekle</span>
+            <span id="subHubExtrasExtraLessons" class="block text-[11.5px] text-slate-500 dark:text-slate-400 truncate mt-0.5">Seçili güne yeni ders ekle</span>
           </div>
           <span id="countHubExtraLessons" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/12 text-emerald-600 dark:text-emerald-300 tabular-nums shrink-0">0</span>
           <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
@@ -150,8 +150,8 @@ export function initAdminExtras(): void {
             <svg class="w-4.5 h-4.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
           </span>
           <div class="min-w-0 flex-1">
-            <span class="block text-sm font-bold text-slate-900 dark:text-white leading-tight">Acil / Bakım Bannerı</span>
-            <span class="block text-[11.5px] text-slate-500 dark:text-slate-400 truncate mt-0.5">Kaldırılamaz sabit acil şerit</span>
+            <span id="lblHubExtrasBanner" class="block text-sm font-bold text-slate-900 dark:text-white leading-tight">Acil / Bakım Bannerı</span>
+            <span id="subHubExtrasBanner" class="block text-[11.5px] text-slate-500 dark:text-slate-400 truncate mt-0.5">Kaldırılamaz sabit acil şerit</span>
           </div>
           <span id="statusHubBanner" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-500/12 text-slate-500 dark:text-slate-300 shrink-0">Kapalı</span>
           <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
@@ -168,23 +168,27 @@ export function initAdminExtras(): void {
     });
   }
 
-  // 2) Mount the 5 Admin Panes inside #adminModalScrollBody (ZERO native <select> elements!)
+  // 2) Mount the 5 Admin Panes inside #adminModalScrollBody (identical to native Admin panes)
   const panesWrapper = document.createElement('div');
   panesWrapper.innerHTML = `
     <!-- PANE: ANONİM TEMSİLCİYE İLET KUTUSU (#1) -->
-    <div id="adminPaneExtrasFeedback" class="hidden space-y-3.5">
-      <div class="admin-glass-section p-3.5 flex flex-wrap items-center justify-between gap-2.5">
+    <div id="adminPaneExtrasFeedback" class="hidden space-y-4">
+      <div class="admin-glass-section p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-2.5">
         <div>
           <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">Anonim İstek &amp; Şikayetler</h4>
-          <p class="text-[11px] text-slate-500 dark:text-slate-400">Öğrencilerden kimlik bilgisi olmadan gelen iletiler</p>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Öğrencilerden kimlik bilgisi olmadan gelen iletiler</p>
         </div>
-        <div id="adminFbFilterSeg" class="admin-seg-group">
-          <button type="button" data-fb-filter="all" class="admin-seg-chip is-active ios-press">Tümü</button>
-          <button type="button" data-fb-filter="pending" class="admin-seg-chip ios-press">Bekleyen</button>
-          <button type="button" data-fb-filter="resolved" class="admin-seg-chip ios-press">Çözülen</button>
+        <div id="adminFbFilterSeg" class="segmented-pill-bar ios-pill-control p-0.5 rounded-full inline-flex items-center text-[11px]">
+          <div class="segmented-pill-indicator"></div>
+          <button type="button" data-fb-filter="all" class="px-3 py-1 rounded-full font-semibold text-slate-900 dark:text-white transition-colors">Tümü</button>
+          <button type="button" data-fb-filter="pending" class="px-3 py-1 rounded-full font-medium text-slate-600 dark:text-slate-300 transition-colors">Bekleyen</button>
+          <button type="button" data-fb-filter="resolved" class="px-3 py-1 rounded-full font-medium text-slate-600 dark:text-slate-300 transition-colors">Çözülen</button>
         </div>
       </div>
-      <div id="adminFeedbackList" class="space-y-2.5"></div>
+      <div class="space-y-2.5">
+        <h4 class="px-1 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Gelen İletiler</h4>
+        <div id="adminFeedbackList" class="space-y-2.5"></div>
+      </div>
     </div>
 
     <!-- PANE: CANLI ANKETLER -->
@@ -192,24 +196,28 @@ export function initAdminExtras(): void {
       <form id="adminPollForm" class="admin-glass-section p-3.5 sm:p-4 space-y-3" novalidate>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">Yeni Canlı Anket</h4>
-          <div id="adminPollProgSeg" class="admin-seg-group">
-            <button type="button" data-poll-prog="" class="admin-seg-chip is-active ios-press">TR+EN</button>
-            <button type="button" data-poll-prog="tr" class="admin-seg-chip ios-press">TR</button>
-            <button type="button" data-poll-prog="en" class="admin-seg-chip ios-press">EN</button>
+          <div id="adminPollProgSeg" class="segmented-pill-bar ios-pill-control p-0.5 rounded-full inline-flex items-center text-[11px]">
+            <div class="segmented-pill-indicator"></div>
+            <button type="button" data-poll-prog="" class="px-3 py-1 rounded-full font-semibold text-slate-900 dark:text-white transition-colors">Tümü</button>
+            <button type="button" data-poll-prog="tr" class="px-3 py-1 rounded-full font-medium text-slate-600 dark:text-slate-300 transition-colors">TR</button>
+            <button type="button" data-poll-prog="en" class="px-3 py-1 rounded-full font-medium text-slate-600 dark:text-slate-300 transition-colors">EN</button>
           </div>
         </div>
-        <input id="adminPollQuestionInput" type="text" maxlength="200" placeholder="Anket sorusu (örn. Telafi dersi hangi gün olsun?)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/40" />
+        <input id="adminPollQuestionInput" type="text" maxlength="200" placeholder="Anket sorusu (örn. Telafi dersi hangi gün olsun?)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-sm font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40" />
         <div id="adminPollOptionsWrap" class="space-y-2">
-          <input type="text" maxlength="80" data-poll-opt-inp placeholder="Seçenek 1" class="w-full ios-pill-control rounded-xl px-3 py-2 text-xs font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none" />
-          <input type="text" maxlength="80" data-poll-opt-inp placeholder="Seçenek 2" class="w-full ios-pill-control rounded-xl px-3 py-2 text-xs font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none" />
-          <input type="text" maxlength="80" data-poll-opt-inp placeholder="Seçenek 3 (opsiyonel)" class="w-full ios-pill-control rounded-xl px-3 py-2 text-xs font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none" />
+          <input type="text" maxlength="80" data-poll-opt-inp placeholder="Seçenek 1" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40" />
+          <input type="text" maxlength="80" data-poll-opt-inp placeholder="Seçenek 2" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40" />
+          <input type="text" maxlength="80" data-poll-opt-inp placeholder="Seçenek 3 (opsiyonel)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40" />
         </div>
-        <div class="flex items-center justify-between gap-2">
-          <button id="btnAdminPollAddOpt" type="button" class="ios-press px-3 py-1.5 rounded-full ios-pill-control text-[11px] font-semibold text-slate-600 dark:text-slate-300">+ Seçenek Ekle</button>
-          <button type="submit" class="ios-press px-4 py-2 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm">Anketi Yayınla</button>
+        <div class="flex items-center justify-end">
+          <button id="btnAdminPollAddOpt" type="button" class="ios-press min-h-[32px] px-3 py-1 rounded-full ios-pill-control text-[11px] font-semibold text-slate-600 dark:text-slate-300">+ Seçenek Ekle</button>
         </div>
+        <button type="submit" class="ios-press w-full min-h-[42px] py-2.5 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition">Anketi Yayınla</button>
       </form>
-      <div id="adminPollsList" class="space-y-2.5"></div>
+      <div class="space-y-2.5">
+        <h4 class="px-1 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Aktif &amp; Geçmiş Anketler</h4>
+        <div id="adminPollsList" class="space-y-2"></div>
+      </div>
     </div>
 
     <!-- PANE: DERS SAATİ / AMFİ DEĞİŞİKLİĞİ -->
@@ -217,24 +225,28 @@ export function initAdminExtras(): void {
       <form id="adminOverrideForm" class="admin-glass-section p-3.5 sm:p-4 space-y-3" novalidate>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">Saat / Amfi / Hoca Değiştir</h4>
-          <div id="adminOvProgSeg" class="admin-seg-group">
-            <button type="button" data-ov-prog="tr" class="admin-seg-chip is-active ios-press">TR Programı</button>
-            <button type="button" data-ov-prog="en" class="admin-seg-chip ios-press">EN Programı</button>
+          <div id="adminOvProgSeg" class="segmented-pill-bar ios-pill-control p-0.5 rounded-full inline-flex items-center text-[11px]">
+            <div class="segmented-pill-indicator"></div>
+            <button type="button" data-ov-prog="tr" class="px-3 py-1 rounded-full font-semibold text-slate-900 dark:text-white transition-colors">TR</button>
+            <button type="button" data-ov-prog="en" class="px-3 py-1 rounded-full font-medium text-slate-600 dark:text-slate-300 transition-colors">EN</button>
           </div>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <div>
             <input id="adminOvDateInput" type="hidden" value="" />
-            <button id="btnAdminOvDateTrigger" type="button" class="ios-press w-full ios-pill-control rounded-2xl px-3 py-2.5 flex items-center justify-between gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100">
-              <span id="lblAdminOvDate" class="truncate">Tarih Seç</span>
-              <svg class="w-4 h-4 text-blue-500 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+            <button id="btnAdminOvDateTrigger" type="button" class="ios-press w-full ios-pill-control hover:bg-slate-500/15 rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-amber-500/40 transition">
+              <span class="flex items-center gap-2 min-w-0">
+                <svg class="w-4 h-4 text-amber-500 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                <span id="lblAdminOvDate" class="truncate tabular-nums">Tarih Seç</span>
+              </span>
+              <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
             </button>
           </div>
           <div class="relative">
             <input id="adminOvSlotInput" type="hidden" value="" />
-            <button id="btnAdminOvSlotTrigger" type="button" aria-expanded="false" class="ios-press w-full ios-pill-control rounded-2xl px-3 py-2.5 flex items-center justify-between gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100">
+            <button id="btnAdminOvSlotTrigger" type="button" aria-expanded="false" class="ios-press w-full ios-pill-control hover:bg-slate-500/15 rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-amber-500/40 transition">
               <span id="lblAdminOvSlot" class="truncate">Ders Saati Seç</span>
-              <svg id="iconAdminOvSlotChevron" class="w-4 h-4 text-amber-500 shrink-0 transition-transform duration-200" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+              <svg id="iconAdminOvSlotChevron" class="w-4 h-4 text-slate-400 shrink-0 transition-transform duration-200" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
             </button>
             <div id="adminOvSlotPickerPanel" class="admin-in-site-picker hidden">
               <div id="adminOvSlotOptions" class="max-h-56 overflow-y-auto p-1.5 space-y-1"></div>
@@ -242,16 +254,17 @@ export function initAdminExtras(): void {
           </div>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          <input id="adminOvTimeInput" type="text" maxlength="32" placeholder="Yeni Saat (örn. 14.00-14.50)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none" />
-          <input id="adminOvLocationInput" type="text" maxlength="120" placeholder="Yeni Amfi / Yer (örn. Amfi 2)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none" />
+          <input id="adminOvTimeInput" type="text" maxlength="32" placeholder="Yeni Saat (örn. 14.00-14.50)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40" />
+          <input id="adminOvLocationInput" type="text" maxlength="120" placeholder="Yeni Amfi / Yer (örn. Amfi 2)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40" />
         </div>
-        <input id="adminOvInstructorInput" type="text" maxlength="140" placeholder="Yeni Öğretim Üyesi (opsiyonel)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none" />
-        <input id="adminOvNoteInput" type="text" maxlength="200" placeholder="Kısa not (örn. Derslik değişikliği)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none" />
-        <div class="flex justify-end">
-          <button type="submit" class="ios-press px-4 py-2 rounded-full bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-sm">Değişikliği Kaydet</button>
-        </div>
+        <input id="adminOvInstructorInput" type="text" maxlength="140" placeholder="Yeni Öğretim Üyesi (opsiyonel)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40" />
+        <input id="adminOvNoteInput" type="text" maxlength="200" placeholder="Kısa not (örn. Derslik değişikliği)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40" />
+        <button type="submit" class="ios-press w-full min-h-[42px] py-2.5 rounded-2xl bg-amber-600 hover:bg-amber-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition">Değişikliği Kaydet</button>
       </form>
-      <div id="adminOverridesList" class="space-y-2"></div>
+      <div class="space-y-2.5">
+        <h4 class="px-1 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Kayıtlı Değişiklikler</h4>
+        <div id="adminOverridesList" class="space-y-2"></div>
+      </div>
     </div>
 
     <!-- PANE: EK / TELAFİ DERS EKLEME -->
@@ -259,32 +272,37 @@ export function initAdminExtras(): void {
       <form id="adminExtraLessonForm" class="admin-glass-section p-3.5 sm:p-4 space-y-3" novalidate>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">Ek / Telafi Ders Ekle</h4>
-          <div id="adminExProgSeg" class="admin-seg-group">
-            <button type="button" data-ex-prog="tr" class="admin-seg-chip is-active ios-press">TR Programı</button>
-            <button type="button" data-ex-prog="en" class="admin-seg-chip ios-press">EN Programı</button>
+          <div id="adminExProgSeg" class="segmented-pill-bar ios-pill-control p-0.5 rounded-full inline-flex items-center text-[11px]">
+            <div class="segmented-pill-indicator"></div>
+            <button type="button" data-ex-prog="tr" class="px-3 py-1 rounded-full font-semibold text-slate-900 dark:text-white transition-colors">TR</button>
+            <button type="button" data-ex-prog="en" class="px-3 py-1 rounded-full font-medium text-slate-600 dark:text-slate-300 transition-colors">EN</button>
           </div>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <div>
             <input id="adminExDateInput" type="hidden" value="" />
-            <button id="btnAdminExDateTrigger" type="button" class="ios-press w-full ios-pill-control rounded-2xl px-3 py-2.5 flex items-center justify-between gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100">
-              <span id="lblAdminExDate" class="truncate">Tarih Seç</span>
-              <svg class="w-4 h-4 text-emerald-500 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+            <button id="btnAdminExDateTrigger" type="button" class="ios-press w-full ios-pill-control hover:bg-slate-500/15 rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 transition">
+              <span class="flex items-center gap-2 min-w-0">
+                <svg class="w-4 h-4 text-emerald-500 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                <span id="lblAdminExDate" class="truncate tabular-nums">Tarih Seç</span>
+              </span>
+              <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
             </button>
           </div>
-          <input id="adminExTimeInput" type="text" maxlength="32" placeholder="Saat (örn. 16.00-16.50)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none" />
+          <input id="adminExTimeInput" type="text" maxlength="32" placeholder="Saat (örn. 16.00-16.50)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40" />
         </div>
-        <input id="adminExTitleInput" type="text" maxlength="160" placeholder="Ders Adı (örn. Anatomi Telafi Dersi)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none" />
+        <input id="adminExTitleInput" type="text" maxlength="160" placeholder="Ders Adı (örn. Anatomi Telafi Dersi)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-sm font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40" />
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          <input id="adminExLocationInput" type="text" maxlength="120" placeholder="Amfi / Derslik (örn. Amfi 1)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none" />
-          <input id="adminExInstructorInput" type="text" maxlength="140" placeholder="Öğretim Üyesi (opsiyonel)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none" />
+          <input id="adminExLocationInput" type="text" maxlength="120" placeholder="Amfi / Derslik (örn. Amfi 1)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40" />
+          <input id="adminExInstructorInput" type="text" maxlength="140" placeholder="Öğretim Üyesi (opsiyonel)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40" />
         </div>
-        <input id="adminExNoteInput" type="text" maxlength="200" placeholder="Açıklama / Not (opsiyonel)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none" />
-        <div class="flex justify-end">
-          <button type="submit" class="ios-press px-4 py-2 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm">Ek Dersi Kaydet</button>
-        </div>
+        <input id="adminExNoteInput" type="text" maxlength="200" placeholder="Açıklama / Not (opsiyonel)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40" />
+        <button type="submit" class="ios-press w-full min-h-[42px] py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition">Ek Dersi Kaydet</button>
       </form>
-      <div id="adminExtraLessonsList" class="space-y-2"></div>
+      <div class="space-y-2.5">
+        <h4 class="px-1 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Eklenen Telafi / Ek Dersler</h4>
+        <div id="adminExtraLessonsList" class="space-y-2"></div>
+      </div>
     </div>
 
     <!-- PANE: ACİL / BAKIM BANNERI -->
@@ -305,15 +323,14 @@ export function initAdminExtras(): void {
             <span class="ios-toggle-knob"></span>
           </button>
         </div>
-        <div class="flex flex-wrap items-center gap-1.5">
-          <button type="button" data-banner-tone="urgent" class="ios-press pdf-arch-chip is-active">Acil (Kırmızı)</button>
-          <button type="button" data-banner-tone="warn" class="ios-press pdf-arch-chip">Uyarı (Sarı)</button>
-          <button type="button" data-banner-tone="info" class="ios-press pdf-arch-chip">Bilgi (Mavi)</button>
+        <div id="adminBannerToneSeg" class="segmented-pill-bar ios-pill-control p-0.5 rounded-full inline-flex items-center text-[11px]">
+          <div class="segmented-pill-indicator"></div>
+          <button type="button" data-banner-tone="urgent" class="px-3 py-1.5 rounded-full font-semibold text-slate-900 dark:text-white transition-colors">Acil</button>
+          <button type="button" data-banner-tone="warn" class="px-3 py-1.5 rounded-full font-medium text-slate-600 dark:text-slate-300 transition-colors">Uyarı</button>
+          <button type="button" data-banner-tone="info" class="px-3 py-1.5 rounded-full font-medium text-slate-600 dark:text-slate-300 transition-colors">Bilgi</button>
         </div>
         <textarea id="adminBannerTextInput" rows="3" maxlength="280" placeholder="Banner mesajı (örn. Bugün 13.30 sonrası dersler Amfi 2'ye alınmıştır!)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-rose-500/40"></textarea>
-        <div class="flex justify-end">
-          <button type="submit" class="ios-press px-4 py-2 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm">Bannerı Güncelle</button>
-        </div>
+        <button type="submit" class="ios-press w-full min-h-[42px] py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition">Bannerı Güncelle</button>
       </form>
     </div>
   `;
@@ -321,19 +338,77 @@ export function initAdminExtras(): void {
     scrollBody.appendChild(panesWrapper.firstElementChild);
   }
 
-  // ==================== IN-SITE SEGMENTED CONTROLS STATE ====================
+  // ==================== IN-SITE SEGMENTED CONTROLS STATE (GLIDING NATIVE INDICATOR) ====================
   let pollProgDraft: '' | 'tr' | 'en' = '';
   let ovProgDraft: 'tr' | 'en' = 'tr';
   let exProgDraft: 'tr' | 'en' = 'tr';
   let fbFilterDraft: 'all' | 'pending' | 'resolved' = 'all';
 
+  const positionSegIndicator = (wrap: HTMLElement, activeBtn: HTMLButtonElement | null) => {
+    const ind = wrap.querySelector<HTMLElement>('.segmented-pill-indicator');
+    if (!ind || !activeBtn) return;
+    if (activeBtn.offsetWidth <= 0) {
+      requestAnimationFrame(() => {
+        if (activeBtn.offsetWidth > 0) {
+          ind.style.width = `${activeBtn.offsetWidth}px`;
+          ind.style.height = `${activeBtn.offsetHeight}px`;
+          ind.style.transform = `translate3d(${activeBtn.offsetLeft}px, ${activeBtn.offsetTop}px, 0)`;
+        }
+      });
+      return;
+    }
+    ind.style.width = `${activeBtn.offsetWidth}px`;
+    ind.style.height = `${activeBtn.offsetHeight}px`;
+    ind.style.transform = `translate3d(${activeBtn.offsetLeft}px, ${activeBtn.offsetTop}px, 0)`;
+  };
+
   const setSegActive = (containerId: string, attr: string, value: string) => {
     const wrap = document.getElementById(containerId);
     if (!wrap) return;
+    let activeBtn: HTMLButtonElement | null = null;
     wrap.querySelectorAll<HTMLButtonElement>(`[${attr}]`).forEach((btn) => {
-      btn.classList.toggle('is-active', btn.getAttribute(attr) === value);
+      const isMatch = btn.getAttribute(attr) === value;
+      btn.classList.toggle('is-active', isMatch);
+      btn.classList.toggle('font-semibold', isMatch);
+      btn.classList.toggle('text-slate-900', isMatch);
+      btn.classList.toggle('dark:text-white', isMatch);
+      btn.classList.toggle('font-medium', !isMatch);
+      btn.classList.toggle('text-slate-600', !isMatch);
+      btn.classList.toggle('dark:text-slate-300', !isMatch);
+      if (isMatch) activeBtn = btn;
     });
+    positionSegIndicator(wrap, activeBtn);
   };
+
+  const syncExtrasHubLabels = () => {
+    const isEn = getBridge()?.getState().lang === 'en';
+    const setTxt = (id: string, tr: string, en: string) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = isEn ? en : tr;
+    };
+    setTxt('lblAdminHubGroupExtras', 'Canlı Araçlar', 'Live Tools');
+    setTxt('lblHubExtrasFeedback', 'Temsilciye İlet Kutusu', 'Student Inbox');
+    setTxt('subHubExtrasFeedback', 'Anonim öğrenci istek ve şikayetleri', 'Anonymous student requests & notes');
+    setTxt('lblHubExtrasPolls', 'Canlı Anketler', 'Live Polls');
+    setTxt('subHubExtrasPolls', 'Sınıf içi hızlı oylama başlat', 'Launch quick class polls');
+    setTxt('lblHubExtrasOverrides', 'Ders Saati / Amfi Değişikliği', 'Time / Room Overrides');
+    setTxt('subHubExtrasOverrides', 'Saat, derslik veya hoca güncelle', 'Update time, lecture hall or instructor');
+    setTxt('lblHubExtrasExtraLessons', 'Ek / Telafi Ders Ekle', 'Add Extra / Makeup Class');
+    setTxt('subHubExtrasExtraLessons', 'Seçili güne yeni ders ekle', 'Add a new lesson to a chosen date');
+    setTxt('lblHubExtrasBanner', 'Acil / Bakım Bannerı', 'Urgent / Notice Banner');
+    setTxt('subHubExtrasBanner', 'Kaldırılamaz sabit acil şerit', 'Pinned top notice bar for all students');
+  };
+  syncExtrasHubLabels();
+  window.addEventListener('inonu-ui-sync', syncExtrasHubLabels);
+  window.addEventListener('resize', () => {
+    setSegActive('adminFbFilterSeg', 'data-fb-filter', fbFilterDraft);
+    setSegActive('adminPollProgSeg', 'data-poll-prog', pollProgDraft);
+    setSegActive('adminOvProgSeg', 'data-ov-prog', ovProgDraft);
+    setSegActive('adminExProgSeg', 'data-ex-prog', exProgDraft);
+    const activeBannerTone =
+      document.querySelector<HTMLButtonElement>('#adminBannerToneSeg [data-banner-tone].is-active')?.getAttribute('data-banner-tone') || 'urgent';
+    setSegActive('adminBannerToneSeg', 'data-banner-tone', activeBannerTone);
+  });
 
   document.getElementById('adminPollProgSeg')?.addEventListener('click', (e) => {
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-poll-prog]');
@@ -535,9 +610,7 @@ export function initAdminExtras(): void {
     if (document.activeElement !== bannerTextInp) {
       bannerTextInp.value = banner.text;
     }
-    document.querySelectorAll<HTMLButtonElement>('[data-banner-tone]').forEach((b) => {
-      b.classList.toggle('is-active', b.getAttribute('data-banner-tone') === bannerToneDraft);
-    });
+    setSegActive('adminBannerToneSeg', 'data-banner-tone', bannerToneDraft);
     const readTextEl = document.getElementById('adminBannerReadStatText');
     if (readTextEl) {
       const reads = getBannerReadCount(banner.updatedAtMs);
@@ -552,14 +625,12 @@ export function initAdminExtras(): void {
     getBridge()?.triggerHaptic('selection');
   });
 
-  document.querySelectorAll<HTMLButtonElement>('[data-banner-tone]').forEach((b) => {
-    b.addEventListener('click', () => {
-      bannerToneDraft = (b.getAttribute('data-banner-tone') as BannerTone) || 'urgent';
-      document.querySelectorAll<HTMLButtonElement>('[data-banner-tone]').forEach((x) => {
-        x.classList.toggle('is-active', x === b);
-      });
-      getBridge()?.triggerHaptic('selection');
-    });
+  document.getElementById('adminBannerToneSeg')?.addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-banner-tone]');
+    if (!b) return;
+    bannerToneDraft = (b.getAttribute('data-banner-tone') as BannerTone) || 'urgent';
+    setSegActive('adminBannerToneSeg', 'data-banner-tone', bannerToneDraft);
+    getBridge()?.triggerHaptic('selection');
   });
 
   document.getElementById('adminBannerForm')?.addEventListener('submit', async (e) => {
@@ -860,7 +931,7 @@ export function initAdminExtras(): void {
     inp.maxLength = 80;
     inp.setAttribute('data-poll-opt-inp', '');
     inp.placeholder = `Seçenek ${existingCount + 1}`;
-    inp.className = 'w-full ios-pill-control rounded-xl px-3 py-2 text-xs font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none admin-card-reveal';
+    inp.className = 'w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 admin-card-reveal';
     pollOptsWrap.appendChild(inp);
     inp.focus();
   });
@@ -957,7 +1028,7 @@ export function initAdminExtras(): void {
     if (cFb) {
       cFb.textContent = String(pendingFb);
       cFb.className = pendingFb > 0
-        ? 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-teal-500/20 text-teal-700 dark:text-teal-300 tabular-nums shrink-0'
+        ? 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-600 text-white shadow-sm tabular-nums shrink-0'
         : 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-500/12 text-slate-500 dark:text-slate-300 tabular-nums shrink-0';
     }
     if (cPolls) cPolls.textContent = String(snap.polls.filter((p) => p.active).length);
@@ -1035,7 +1106,7 @@ export function initAdminExtras(): void {
                 <p class="text-xs sm:text-[13px] font-medium text-slate-800 dark:text-slate-100 leading-relaxed whitespace-pre-wrap break-words">${escapeHtml(fb.message)}</p>
                 <div class="flex items-center gap-1.5">
                   <input type="text" maxlength="240" data-fb-note-inp="${escapeHtml(fb.id)}" value="${escapeHtml(fb.adminNote || '')}" placeholder="Öğrenciye anonim geri dönüt / yanıt yaz..." class="flex-1 min-w-0 ios-pill-control rounded-xl px-2.5 py-1.5 text-[11.5px] text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none" />
-                  <button type="button" data-fb-save-note="${escapeHtml(fb.id)}" class="ios-press px-2.5 py-1.5 rounded-xl bg-teal-500/15 text-teal-700 dark:text-teal-300 text-[11px] font-bold shrink-0">Yanıt Gönder</button>
+                  <button type="button" data-fb-save-note="${escapeHtml(fb.id)}" class="ios-press px-3 py-1.5 rounded-xl vibrant-cta-btn text-[11px] font-bold shrink-0">Yanıt Gönder</button>
                 </div>
                 <div class="flex items-center justify-end gap-1.5 pt-0.5">
                   <button type="button" data-fb-toggle="${escapeHtml(fb.id)}" class="ios-press px-3 py-1 rounded-full text-[11px] font-semibold ${isResolved ? 'ios-pill-control text-slate-700 dark:text-slate-200' : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'}">${isResolved ? 'Bekleyene Al' : 'Çözüldü İşaretle'}</button>
@@ -1233,15 +1304,20 @@ export function initAdminExtras(): void {
     });
     if (activeTab === 'extras-overrides') {
       populateOvSlots();
+      setSegActive('adminOvProgSeg', 'data-ov-prog', ovProgDraft);
     } else if (activeTab === 'extras-extra-lessons') {
       syncExDateDefault();
+      setSegActive('adminExProgSeg', 'data-ex-prog', exProgDraft);
     } else if (activeTab === 'extras-banner') {
       syncBannerFormFromStore();
+    } else if (activeTab === 'extras-polls') {
+      setSegActive('adminPollProgSeg', 'data-poll-prog', pollProgDraft);
     } else if (activeTab === 'site-settings') {
       maintDraftDirty = false;
       syncMaintenanceFormFromStore(true);
       renderAdminLists();
     } else if (activeTab === 'extras-feedback') {
+      setSegActive('adminFbFilterSeg', 'data-fb-filter', fbFilterDraft);
       renderAdminLists();
     }
   };

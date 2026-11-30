@@ -116,10 +116,11 @@ export function initStudentFeedback(): void {
   overlay.setAttribute('aria-hidden', 'true');
   overlay.innerHTML = `
     <div id="studentFeedbackCard" class="fb-card ios-glass" role="dialog" aria-modal="true" aria-labelledby="fbModalTitle">
+      <div class="ai-sheet-grabber-wrap sm:hidden"><span class="bs-grabber"></span></div>
       <div class="fb-header">
         <div class="flex items-center gap-2.5 min-w-0">
-          <span class="w-8 h-8 rounded-xl bg-teal-500/15 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/></svg>
+          <span class="fb-header-icon vibrant-icon-badge vibrant-tone-palette shrink-0">
+            <svg class="w-4.5 h-4.5" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/></svg>
           </span>
           <div class="min-w-0">
             <h3 id="fbModalTitle" class="text-sm sm:text-base font-bold text-slate-900 dark:text-white leading-tight truncate">Temsilciye Anonim İlet</h3>
@@ -134,7 +135,7 @@ export function initStudentFeedback(): void {
           <button type="button" data-fb-tab="compose" class="admin-seg-chip is-active ios-press text-center">Yeni Mesaj</button>
           <button type="button" data-fb-tab="inbox" class="admin-seg-chip ios-press text-center inline-flex items-center justify-center gap-1.5">
             <span id="lblFbInboxTab">Gönderdiklerim</span>
-            <span id="fbInboxCountBadge" class="hidden px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-teal-500/20 text-teal-700 dark:text-teal-300 tabular-nums">0</span>
+            <span id="fbInboxCountBadge" class="hidden px-1.5 py-0.2 rounded-full text-[10px] font-bold vibrant-pill-badge tabular-nums">0</span>
           </button>
         </div>
       </div>
@@ -152,10 +153,10 @@ export function initStudentFeedback(): void {
             <label id="lblFbMessage" for="fbMessageInput" class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Mesajın</label>
             <span id="fbCharCounter" class="text-[10.5px] font-semibold text-slate-400 tabular-nums">0 / 600</span>
           </div>
-          <textarea id="fbMessageInput" rows="4" maxlength="600" placeholder="İstek, sorun veya önerini yaz..." class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500/40"></textarea>
+          <textarea id="fbMessageInput" rows="4" maxlength="600" placeholder="İstek, sorun veya önerini yaz..." class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40"></textarea>
         </div>
 
-        <button id="btnSubmitStudentFeedback" type="submit" class="ios-press w-full min-h-[42px] py-2.5 rounded-2xl bg-teal-600 hover:bg-teal-700 text-white text-xs sm:text-sm font-bold shadow-sm transition">Anonim Gönder</button>
+        <button id="btnSubmitStudentFeedback" type="submit" class="ios-press fb-primary-btn vibrant-cta-btn w-full min-h-[44px] py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition">Anonim Gönder</button>
       </form>
 
       <div id="studentFeedbackInbox" class="hidden p-4 pt-3 max-h-[62vh] overflow-y-auto space-y-2.5"></div>
@@ -252,15 +253,15 @@ export function initStudentFeedback(): void {
       inboxCountBadge.classList.remove('hidden');
       inboxCountBadge.textContent = unread > 0 ? `${unread} yeni` : String(myList.length);
       inboxCountBadge.className = unread > 0
-        ? 'px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-teal-500 text-white tabular-nums'
-        : 'px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-teal-500/20 text-teal-700 dark:text-teal-300 tabular-nums';
+        ? 'px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-600 text-white shadow-sm tabular-nums'
+        : 'px-1.5 py-0.5 rounded-full text-[10px] font-bold vibrant-pill-badge tabular-nums';
     } else {
       inboxCountBadge.classList.add('hidden');
     }
 
     if (keys.boundToAccount) {
       accountHintEl.innerHTML = `
-        <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-teal-700 dark:text-teal-300">
+        <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-blue-700 dark:text-blue-300">
           <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
           <span>${isEn ? 'Linked anonymously to your student account — admin cannot see who you are.' : 'Öğrenci hesabına anonim bağlı — temsilci kimliğini görmez, yanıtları buradan alırsın.'}</span>
         </span>
@@ -269,7 +270,7 @@ export function initStudentFeedback(): void {
       accountHintEl.innerHTML = `
         <div class="flex items-center justify-between gap-2 flex-wrap">
           <span class="text-[11px] font-medium text-slate-600 dark:text-slate-300">${isEn ? 'Sign in to sync anonymous replies across devices.' : 'Yanıtları tüm cihazlardan görmek için hesabına giriş yapabilirsin.'}</span>
-          <button type="button" data-fb-login="1" class="ios-press px-2.5 py-1 rounded-full bg-teal-500/15 text-teal-700 dark:text-teal-300 text-[10.5px] font-bold shrink-0">${isEn ? 'Sign In' : 'Giriş Yap'}</button>
+          <button type="button" data-fb-login="1" class="ios-press px-2.5 py-1 rounded-full vibrant-cta-btn text-[10.5px] font-bold shrink-0">${isEn ? 'Sign In' : 'Giriş Yap'}</button>
         </div>
       `;
     }
@@ -300,8 +301,8 @@ export function initStudentFeedback(): void {
               <div class="ios-pill-control rounded-2xl p-3.5 space-y-2 admin-stagger-item" style="--admin-delay:${delay}ms">
                 <div class="flex items-center justify-between gap-2 flex-wrap">
                   <div class="flex items-center gap-1.5 flex-wrap">
-                    <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-500/15 text-teal-700 dark:text-teal-300">${escapeHtml(fb.category || 'Genel')}</span>
-                    <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${isResolved ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'}">${isResolved ? (isEn ? 'Resolved' : 'Çözüldü') : (isEn ? 'Pending' : 'İnceleniyor')}</span>
+                    <span class="text-[10px] font-bold px-2 py-0.5 rounded-full vibrant-pill-badge">${escapeHtml(fb.category || 'Genel')}</span>
+                    <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${isResolved ? 'bg-emerald-500/18 text-emerald-700 dark:text-emerald-300' : 'bg-amber-500/18 text-amber-700 dark:text-amber-300'}">${isResolved ? (isEn ? 'Resolved' : 'Çözüldü') : (isEn ? 'Pending' : 'İnceleniyor')}</span>
                   </div>
                   <span class="text-[10.5px] text-slate-500 dark:text-slate-400 tabular-nums">${formatDateTime(fb.createdAtMs)}</span>
                 </div>
@@ -310,8 +311,8 @@ export function initStudentFeedback(): void {
                   hasReply
                     ? `<div class="fb-reply-bubble">
                         <div class="flex items-center gap-1.5 mb-1">
-                          <span class="w-1.5 h-1.5 rounded-full bg-teal-500"></span>
-                          <span class="text-[10.5px] font-bold uppercase tracking-wider text-teal-700 dark:text-teal-300">${isEn ? 'Representative Reply' : 'Temsilci Geri Dönütü'}</span>
+                          <span class="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
+                          <span class="text-[10.5px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300">${isEn ? 'Representative Reply' : 'Temsilci Geri Dönütü'}</span>
                         </div>
                         <p class="text-xs font-medium text-slate-800 dark:text-slate-100 leading-relaxed whitespace-pre-wrap break-words">${escapeHtml(fb.adminNote)}</p>
                       </div>`
@@ -425,18 +426,18 @@ export function initStudentFeedback(): void {
     card.className = 'ios-glass ios-tab-card rounded-3xl p-4 flex items-center justify-between gap-3';
     card.innerHTML = `
       <div class="flex items-center gap-3 min-w-0">
-        <span class="w-10 h-10 rounded-2xl bg-teal-500/15 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/></svg>
+        <span class="w-10 h-10 rounded-2xl vibrant-icon-badge vibrant-tone-palette shrink-0">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/></svg>
         </span>
         <div class="min-w-0">
           <div class="flex items-center gap-2 flex-wrap">
             <h3 id="infoFbCardTitle" class="text-sm font-bold text-slate-900 dark:text-white leading-tight">Temsilciye Anonim İlet</h3>
-            <span id="infoFbReplyBadge" class="hidden px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-500 text-white">1 Yanıt</span>
+            <span id="infoFbReplyBadge" class="hidden px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-600 text-white shadow-sm">1 Yanıt</span>
           </div>
           <p id="infoFbCardSub" class="text-[11.5px] text-slate-500 dark:text-slate-400 mt-0.5">Ders, amfi veya sınav taleplerini anonim ilet</p>
         </div>
       </div>
-      <button id="btnOpenFeedbackFromInfo" type="button" class="ios-press px-3.5 py-2 rounded-full bg-teal-500/15 hover:bg-teal-500/25 text-teal-700 dark:text-teal-300 text-xs font-bold shrink-0">Aç</button>
+      <button id="btnOpenFeedbackFromInfo" type="button" class="ios-press px-4 py-2 rounded-full vibrant-cta-btn text-xs font-bold shrink-0">Aç</button>
     `;
     viewInfo.appendChild(card);
     card.querySelector('#btnOpenFeedbackFromInfo')?.addEventListener('click', openModal);

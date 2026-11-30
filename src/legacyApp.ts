@@ -1286,7 +1286,7 @@ export function initInonuApp() {
   function triggerAmbientBloom() {
     const aura = document.getElementById('ambientAura');
     if (!aura) return;
-    const next = aura.getAttribute('data-bloom') === 'b' ? 'a' : 'b';
+    const next = aura.getAttribute('data-bloom') === 'a' ? 'b' : 'a';
     aura.setAttribute('data-bloom', next);
   }
 
@@ -5548,15 +5548,15 @@ export function initInonuApp() {
     }
     if (iconWrap) {
       iconWrap.className = lockedOnly
-        ? 'w-9 h-9 rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-300 flex items-center justify-center shrink-0 transition'
-        : 'w-9 h-9 rounded-2xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 flex items-center justify-center shrink-0 transition';
+        ? 'w-9 h-9 rounded-2xl vibrant-icon-badge vibrant-tone-amber shrink-0 transition'
+        : 'w-9 h-9 rounded-2xl vibrant-icon-badge vibrant-tone-emerald shrink-0 transition';
     }
     if (iconPublic) iconPublic.classList.toggle('hidden', lockedOnly);
     if (iconLocked) iconLocked.classList.toggle('hidden', !lockedOnly);
     if (toggleBtn) {
       toggleBtn.setAttribute('aria-checked', lockedOnly ? 'true' : 'false');
       toggleBtn.className = lockedOnly
-        ? 'ios-press relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full bg-amber-500 p-0.5 transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-amber-500/40'
+        ? 'ios-press relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full vibrant-cta-amber p-0.5 transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-amber-500/40'
         : 'ios-press relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full bg-slate-300 dark:bg-slate-700 p-0.5 transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-blue-500/40';
     }
     if (knobEl) {
@@ -6896,8 +6896,8 @@ export function initInonuApp() {
     const stateEl = document.getElementById('lblAdminQuickLockState');
     if (lockIconWrap) {
       lockIconWrap.className = lockedOnly
-        ? 'w-8 h-8 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-300 flex items-center justify-center shrink-0 transition-colors'
-        : 'w-8 h-8 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0 transition-colors';
+        ? 'w-8 h-8 rounded-xl vibrant-icon-badge vibrant-tone-amber shrink-0 transition-colors'
+        : 'w-8 h-8 rounded-xl vibrant-icon-badge vibrant-tone-emerald shrink-0 transition-colors';
     }
     if (iconUnlock) iconUnlock.classList.toggle('hidden', lockedOnly);
     if (iconLock) iconLock.classList.toggle('hidden', !lockedOnly);
@@ -9183,27 +9183,11 @@ export function initInonuApp() {
       const clearTilt = (card) => {
         if (!card) return;
         card.classList.remove('is-tilting');
-        card.style.setProperty('--tilt-rx', '0deg');
-        card.style.setProperty('--tilt-ry', '0deg');
-        card.style.setProperty('--tilt-s', '1');
-        card.style.setProperty('--glare-o', '0');
         if (activeCard === card) activeCard = null;
       };
 
-      const applyTilt = (card, clientX, clientY) => {
-        const rect = card.getBoundingClientRect();
-        if (!rect.width || !rect.height) return;
-        const px = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-        const py = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
-        const rx = (0.5 - py) * 7.5;
-        const ry = (px - 0.5) * 7.5;
-        card.classList.add('is-tilting');
-        card.style.setProperty('--tilt-rx', `${rx.toFixed(2)}deg`);
-        card.style.setProperty('--tilt-ry', `${ry.toFixed(2)}deg`);
-        card.style.setProperty('--tilt-s', '1.012');
-        card.style.setProperty('--glare-x', `${(px * 100).toFixed(1)}%`);
-        card.style.setProperty('--glare-y', `${(py * 100).toFixed(1)}%`);
-        card.style.setProperty('--glare-o', '1');
+      const applyTilt = (_card, _clientX, _clientY) => {
+        // Card glare & 3D tilt disabled for crisp, non-glossy interaction
       };
 
       mainEl.addEventListener('pointerdown', (e) => {
@@ -12231,7 +12215,7 @@ export function initInonuApp() {
       }
     }
 
-    // ==================== ELASTIC PULL-TO-REFRESH (DAILY & FOOD) ====================
+    // ==================== ELASTIC PULL-TO-REFRESH (ALL TABS & MENUS) ====================
     function setupPullToRefresh() {
       const mainEl = document.getElementById('appMain');
       const indicator = document.getElementById('ptrIndicator');
@@ -12250,7 +12234,11 @@ export function initInonuApp() {
 
       const isAnyModalOpen = () => {
         if (document.documentElement.classList.contains('modal-open')) return true;
-        return Boolean(document.querySelector('.ios-safe-modal:not(.hidden)'));
+        return Boolean(
+          document.querySelector(
+            '.ios-safe-modal:not(.hidden), #adminModal:not(.hidden), .bs-overlay.is-open, .fb-overlay.is-open, .pdf-arch-overlay.is-open, .maint-overlay.is-open, .anat3d-overlay.is-open, .wa-ctx-overlay:not(.hidden)'
+          )
+        );
       };
 
       const resetIndicator = () => {
@@ -12262,12 +12250,11 @@ export function initInonuApp() {
         currentPull = 0;
       };
 
-      mainEl.addEventListener('touchstart', (e) => {
+      document.addEventListener('touchstart', (e) => {
         if (refreshing || e.touches.length !== 1) return;
-        if (state.activeTab !== 'daily' && state.activeTab !== 'food') return;
         if (window.scrollY > 2 || isAnyModalOpen()) return;
-        const target = e.target;
-        if (target && target.closest && target.closest('input, textarea, select, .snap-x, [data-no-ptr]')) return;
+        const target = e.target as Element | null;
+        if (target && target.closest && target.closest('#appHeader, #appNav, input, textarea, select, [data-no-ptr]')) return;
         startY = e.touches[0].clientY;
         startX = e.touches[0].clientX;
         pulling = true;
@@ -12276,7 +12263,7 @@ export function initInonuApp() {
         indicator.classList.remove('is-settling', 'is-refreshing', 'is-done');
       }, { passive: true });
 
-      mainEl.addEventListener('touchmove', (e) => {
+      document.addEventListener('touchmove', (e) => {
         if (!pulling || refreshing || e.touches.length !== 1) return;
         const dy = e.touches[0].clientY - startY;
         const dx = e.touches[0].clientX - startX;
@@ -12324,20 +12311,51 @@ export function initInonuApp() {
         labelEl.textContent = loc.ptrRefreshing;
 
         const minSpinnerDelay = new Promise((r) => setTimeout(r, 380));
+        const activeTab = state.activeTab || 'daily';
         try {
-          if (state.activeTab === 'daily') {
-            await Promise.all([
+          const tasks: Promise<any>[] = [minSpinnerDelay];
+          const api = window.__INONU_AUTH__;
+          if (api && typeof api.loadSiteAccessSettings === 'function') {
+            tasks.push(api.loadSiteAccessSettings().then((s) => applySiteAccessSettings(s)).catch(() => {}));
+          }
+          if (activeTab === 'daily') {
+            tasks.push(
+              refreshDailyAnnouncements(true),
+              refreshCancelledLessons(),
+              refreshLessonMaterials(true)
+            );
+          } else if (activeTab === 'weekly') {
+            tasks.push(
+              refreshDailyAnnouncements(true),
+              refreshCancelledLessons(),
+              refreshLessonMaterials(true)
+            );
+          } else if (activeTab === 'food') {
+            tasks.push(
+              renderFoodView(true),
+              loadFoodAnnouncementsOnce(true)
+            );
+          } else if (activeTab === 'search') {
+            tasks.push(
+              refreshCancelledLessons(),
+              refreshLessonMaterials(true)
+            );
+          } else if (activeTab === 'info') {
+            tasks.push(
               refreshDailyAnnouncements(true),
               refreshLessonMaterials(true),
-              minSpinnerDelay,
-            ]);
-          } else if (state.activeTab === 'food') {
-            await Promise.all([
-              renderFoodView(true),
-              loadFoodAnnouncementsOnce(true),
-              minSpinnerDelay,
-            ]);
+              refreshPdfCacheStatsUI(true)
+            );
           }
+          await Promise.all(tasks);
+          runWithStaggerSuppressed(() => {
+            if (activeTab === 'daily') renderDailyView();
+            else if (activeTab === 'weekly') renderWeeklyView();
+            else if (activeTab === 'search') renderSearchView();
+            else if (activeTab === 'info') renderInfoView();
+          });
+          window.dispatchEvent(new CustomEvent('inonu-ui-sync'));
+          window.dispatchEvent(new CustomEvent('inonu-ptr-refresh', { detail: { tab: activeTab } }));
         } catch {}
 
         indicator.classList.remove('is-refreshing');
@@ -12350,8 +12368,8 @@ export function initInonuApp() {
         }, 560);
       };
 
-      mainEl.addEventListener('touchend', () => { void finishGesture(); }, { passive: true });
-      mainEl.addEventListener('touchcancel', () => {
+      document.addEventListener('touchend', () => { void finishGesture(); }, { passive: true });
+      document.addEventListener('touchcancel', () => {
         pulling = false;
         if (!refreshing) resetIndicator();
       }, { passive: true });

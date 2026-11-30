@@ -44,9 +44,36 @@ interface GroundingSource {
   uri: string;
 }
 
+interface CachedReply {
+  reply: string;
+  sources: GroundingSource[];
+  searchQueries: string[];
+  webGrounded: boolean;
+  expiresAt: number;
+}
+
+type SupportedModel = 'gemini-3.1-flash-lite' | 'gemini-4-hydrogen';
+
+interface ModelAttempt {
+  key: string;
+  model: SupportedModel;
+  useSearch: boolean;
+  thinkingLevel?: ThinkingLevel;
+  timeoutMs: number;
+}
+
 const RATE_WINDOW_MS = 60_000;
-const RATE_MAX_REQ = 20;
+const RATE_MAX_REQ = 45;
 const ipHits = new Map<string, number[]>();
+
+// Adaptive cooldown map per (model + search) combo so failing/rate-limited combos
+// are skipped cleanly instead of being hammered on every message.
+const comboCooldownUntil = new Map<string, number>();
+
+// Short-TTL response cache for repeated single-turn questions (saves quota & latency)
+const CACHE_TTL_MS = 120_000;
+const CACHE_MAX_ENTRIES = 100;
+const replyCache = new Map<string, CachedReply>();
 
 function isRateLimited(ip: string): boolean {
   const now = Date.now();
@@ -66,6 +93,24 @@ function isRateLimited(ip: string): boolean {
     }
   }
   return false;
+}
+
+function getCachedReply(cacheKey: string): CachedReply | null {
+  const hit = replyCache.get(cacheKey);
+  if (!hit) return null;
+  if (Date.now() > hit.expiresAt) {
+    replyCache.delete(cacheKey);
+    return null;
+  }
+  return hit;
+}
+
+function setCachedReply(cacheKey: string, val: Omit<CachedReply, 'expiresAt'>): void {
+  if (replyCache.size >= CACHE_MAX_ENTRIES) {
+    const oldestKey = replyCache.keys().next().value;
+    if (oldestKey) replyCache.delete(oldestKey);
+  }
+  replyCache.set(cacheKey, { ...val, expiresAt: Date.now() + CACHE_TTL_MS });
 }
 
 function normalizeText(input: string): string {
@@ -134,7 +179,7 @@ function buildCurriculumSummary(days: ScheduleDayRaw[], lang: 'tr' | 'en'): stri
   const commLines: string[] = [];
   for (const k of Array.from(committees.keys()).sort((a, b) => a - b)) {
     const c = committees.get(k)!;
-    const examText = c.exams.length > 0 ? ` | Sınavlar: ${c.exams.slice(0, 4).join('; ')}` : '';
+    const examText = c.exams.length > 0 ? ` | Sınavlar: ${c.exams.slice(0, 3).join('; ')}` : '';
     commLines.push(
       `- K${k}: ${c.name} (${c.firstDate} - ${c.lastDate}, ${c.weeks.size} hafta)${examText}`
     );
@@ -142,16 +187,16 @@ function buildCurriculumSummary(days: ScheduleDayRaw[], lang: 'tr' | 'en'): stri
 
   const topInstructors = Array.from(instructorCounts.entries())
     .sort((a, b) => b[1] - a[1])
-    .slice(0, 45)
+    .slice(0, 20)
     .map(([name, cnt]) => `${name} (${cnt})`)
     .join(', ');
 
   return [
     lang === 'en'
-      ? '2026-2027 İnönü University Faculty of Medicine Term I (English Program) Committees:'
-      : '2026-2027 İnönü Üniversitesi Tıp Fakültesi Dönem I (Türkçe Program) Ders Kurulları:',
+      ? '2026-2027 İnönü University Faculty of Medicine Term I (EN) Committees:'
+      : '2026-2027 İnönü Üniversitesi Tıp Fakültesi Dönem I (TR) Kurulları:',
     ...commLines,
-    `Öne Çıkan Öğretim Üyeleri (ders saati sayısı): ${topInstructors}`,
+    `Öne Çıkan Hocalar: ${topInstructors}`,
   ].join('\n');
 }
 
@@ -247,14 +292,13 @@ function retrieveRelevantScheduleContext(
 
   const sections: string[] = [];
 
-  // 1. Always include today / tomorrow / selectedDate if present in dataset
   const targetDates = new Set<string>();
   const todayStr = String(ctx.todayStr || '').trim();
   const selectedDate = String(ctx.selectedDate || '').trim();
   if (/^\d{2}\.\d{2}\.\d{4}$/.test(todayStr)) {
     targetDates.add(todayStr);
     const td = parseDdMmYyyy(todayStr);
-    if (td) {
+    if (td && /yarin|tomorrow/.test(normQ)) {
       const tmr = new Date(td.getTime() + 86_400_000);
       targetDates.add(formatDdMmYyyy(tmr));
     }
@@ -264,7 +308,7 @@ function retrieveRelevantScheduleContext(
   }
   const explicitDateMatch = query.match(/\b(\d{2}\.\d{2}\.\d{4})\b/g);
   if (explicitDateMatch) {
-    explicitDateMatch.slice(0, 3).forEach((d) => targetDates.add(d));
+    explicitDateMatch.slice(0, 2).forEach((d) => targetDates.add(d));
   }
 
   const matchedDayBlocks: string[] = [];
@@ -274,16 +318,17 @@ function retrieveRelevantScheduleContext(
     }
   }
   if (matchedDayBlocks.length > 0) {
-    sections.push(`İlgili Günlerin Programı:\n${matchedDayBlocks.slice(0, 3).join('\n')}`);
+    sections.push(`İlgili Günler:\n${matchedDayBlocks.slice(0, 2).join('\n')}`);
   }
 
-  // 2. Score all slots against normalized tokens (instructors, titles, codes, committee names)
   if (tokens.length > 0) {
     const scored: Array<{ score: number; line: string }> = [];
     const seenLine = new Set<string>();
 
     for (const day of days) {
-      const dayMetaNorm = normalizeText(`${day.date} ${day.dayName} k${day.kurulNo} kurul ${day.kurulNo} ${day.kurulAd}`);
+      const dayMetaNorm = normalizeText(
+        `${day.date} ${day.dayName} k${day.kurulNo} kurul ${day.kurulNo} ${day.kurulAd}`
+      );
       for (const s of day.slots || []) {
         const instNorm = normalizeText(s.instructor);
         const titleNorm = normalizeText(s.title);
@@ -302,8 +347,8 @@ function retrieveRelevantScheduleContext(
         }
         if (score >= 3 && fullNorm.length > 0) {
           const grp = s.group ? ` [${s.group}]` : '';
-          const inst = s.instructor ? ` | Hoca: ${s.instructor}` : '';
-          const line = `- ${day.date} (${day.dayName}, K${day.kurulNo} H${day.haftaNo}) ${s.time} | ${s.code} | ${s.title}${inst}${grp}`;
+          const inst = s.instructor ? ` | ${s.instructor}` : '';
+          const line = `- ${day.date} (K${day.kurulNo} H${day.haftaNo}) ${s.time} ${s.code} ${s.title}${inst}${grp}`;
           if (!seenLine.has(line)) {
             seenLine.add(line);
             scored.push({ score, line });
@@ -315,9 +360,9 @@ function retrieveRelevantScheduleContext(
     scored.sort((a, b) => b.score - a.score);
     if (scored.length > 0) {
       sections.push(
-        `Soruyla Eşleşen Ders / Hoca Kayıtları (ilk ${Math.min(36, scored.length)} / toplam ${scored.length}):\n` +
+        `Eşleşen Dersler (${Math.min(16, scored.length)}/${scored.length}):\n` +
           scored
-            .slice(0, 36)
+            .slice(0, 16)
             .map((x) => x.line)
             .join('\n')
       );
@@ -325,6 +370,24 @@ function retrieveRelevantScheduleContext(
   }
 
   return sections.join('\n\n');
+}
+
+function needsWebSearch(query: string): boolean {
+  const norm = normalizeText(query);
+  // Purely local schedule / committee / app feature questions don't need live web search
+  const localOnlyHint =
+    /\b(bugun|bugunku|yarin|yarinki|siradaki ders|su anki ders|programda|ders program|kurul|sinav|hafta|mbu|psp|yemekhane|uygulama|ozellik|calisma odasi|today|tomorrow|schedule|committee|timetable)\b/.test(
+      norm
+    );
+  const explicitWebHint =
+    /\b(arastir|internet|web|guncel|haber|son|rektor|dekan|bashekim|kimdir|ozgecmis|uzmanlik|akademik|yayin|makale|kilavuz|guideline|turgut ozal|malatya|yok|tus|who is|latest|news|research|search|background|specialty)\b/.test(
+      norm
+    );
+  if (explicitWebHint) return true;
+  if (localOnlyHint) return false;
+  // Short greetings or simple acknowledgements don't need web search
+  if (norm.length < 18) return false;
+  return true;
 }
 
 function buildSystemInstruction(
@@ -336,11 +399,11 @@ function buildSystemInstruction(
   const relevantSchedule = retrieveRelevantScheduleContext(query, lang, ctx);
 
   const userLines: string[] = [];
-  if (ctx.studentName) userLines.push(`Öğrenci: ${String(ctx.studentName).slice(0, 80)}`);
-  if (ctx.todayStr) userLines.push(`Bugünün Tarihi: ${String(ctx.todayStr).slice(0, 20)}`);
-  if (ctx.selectedDate) userLines.push(`Uygulamada Seçili Tarih: ${String(ctx.selectedDate).slice(0, 20)}`);
-  if (ctx.myMbuGroup) userLines.push(`MBU/PSP Grubu: Grup-${String(ctx.myMbuGroup).slice(0, 6)}`);
-  if (ctx.myLabGroup) userLines.push(`LAB Grubu: Grup-${String(ctx.myLabGroup).slice(0, 4)}`);
+  if (ctx.studentName) userLines.push(`Öğrenci: ${String(ctx.studentName).slice(0, 60)}`);
+  if (ctx.todayStr) userLines.push(`Bugün: ${String(ctx.todayStr).slice(0, 16)}`);
+  if (ctx.selectedDate) userLines.push(`Seçili Tarih: ${String(ctx.selectedDate).slice(0, 16)}`);
+  if (ctx.myMbuGroup) userLines.push(`MBU/PSP: Grup-${String(ctx.myMbuGroup).slice(0, 6)}`);
+  if (ctx.myLabGroup) userLines.push(`LAB: Grup-${String(ctx.myLabGroup).slice(0, 4)}`);
   if (ctx.liveSlot?.title) {
     userLines.push(
       `Şu Anki Ders: ${ctx.liveSlot.title} (${ctx.liveSlot.start || ''}-${ctx.liveSlot.end || ''}) ${ctx.liveSlot.instructor || ''}`.trim()
@@ -358,32 +421,28 @@ function buildSystemInstruction(
   }
 
   return [
-    'Sen İnönü Üniversitesi Tıp Fakültesi Dönem I (2026-2027) ders programı uygulamasının yerleşik yapay zeka asistanısın.',
-    'Kullanıcı uygulama özellikleri, ders programı, hocalar, sınav tarihleri, tıp ders konuları (anatomi, histoloji, biyokimya, fizyoloji, biyofizik, halk sağlığı vb.), İnönü Üniversitesi / Turgut Özal Tıp Merkezi veya güncel herhangi bir konu hakkında soru sorabilir.',
+    'Sen İnönü Üniversitesi Tıp Fakültesi Dönem I (2026-2027) ders programı uygulamasının yapay zeka asistanısın.',
     'KURALLAR:',
-    '1. Ders programı, kurul tarihleri, sınavlar ve hangi hocanın hangi dersi verdiği sorularında ÖNCELİKLE aşağıda verilen resmi 2026-2027 ders programı verilerini kullan. Veride olmayan ders/saat uydurma.',
-    '2. Hocaların akademik geçmişi/uzmanlığı, tıbbi kavramlar, fakülte duyuruları veya genel bilgi sorularında Google Arama (googleSearch) aracını kullanarak güncel ve doğrulanmış bilgi ver.',
-    '3. Kullanıcının yazdığı dilde (Türkçe sorulduysa Türkçe, İngilizce sorulduysa İngilizce) net, düzenli, samimi ve gereksiz uzatmadan yanıt ver.',
-    '4. Uygulama Özellikleri Rehberi: Üst barda TR/EN program geçişi, AI Asistan, Arkadaşlarla Çalışma Odaları (canlı kronometre/Pomodoro + liderlik tablosu), Bugün kısayolu ve Ayarlar (Açık/Koyu tema, 4 renk paleti, dokunsal titreşim) bulunur. Alt menüde Bugün (günlük dersler, MBU/LAB grup filtresi, takvim, öğrenci girişi, ders notu/PDF), Hafta (K1-K5 haftalık görünüm), Arama (ders/hoca arama), Sınav (kurul geri sayım ve kurul puan hesaplama) ve Yemekhane (günlük yemek menüsü ve oylama) sekmeleri yer alır. Bir ders kartına uzun basılarak not ekleme, PDF açma, hocanın diğer derslerini görme veya AI asistana sorma yapılabilir.',
-    '',
-    userLines.length > 0 ? `Aktif Kullanıcı Bağlamı:\n${userLines.join('\n')}` : '',
-    '',
+    '1. Ders programı, kurul tarihleri, sınavlar ve ders veren hocalar için öncelikle aşağıdaki resmi 2026-2027 verilerini kullan; veride olmayan ders/saat uydurma.',
+    '2. Tıp konuları, hocaların uzmanlık alanları ve güncel sorularda net, doğru ve öz yanıt ver; Google Arama etkinse güncel kaynaklardan doğrula.',
+    '3. Kullanıcının dilinde (TR/EN) düzenli, samimi ve gereksiz uzatmadan yanıt ver.',
+    '4. Uygulama: Üst barda TR/EN, AI Asistan, Çalışma Odaları, Bugün ve Ayarlar; altta Bugün, Hafta, Arama, Sınav ve Yemekhane sekmeleri bulunur.',
+    userLines.length > 0 ? `Bağlam:\n${userLines.join('\n')}` : '',
     summary,
-    '',
     relevantSchedule,
   ]
     .filter(Boolean)
-    .join('\n');
+    .join('\n\n');
 }
 
 function sanitizeHistory(raw: unknown): HistoryTurn[] {
   if (!Array.isArray(raw)) return [];
   const out: HistoryTurn[] = [];
-  for (const item of raw.slice(-12)) {
+  for (const item of raw.slice(-6)) {
     if (!item || typeof item !== 'object') continue;
     const rec = item as Record<string, unknown>;
     const role = rec.role === 'model' ? 'model' : rec.role === 'user' ? 'user' : null;
-    const text = String(rec.text || '').trim().slice(0, 2000);
+    const text = String(rec.text || '').trim().slice(0, 900);
     if (!role || !text) continue;
     out.push({ role, text });
   }
@@ -397,19 +456,19 @@ function sanitizeClientContext(raw: unknown): ClientAiContext {
   const pickSlot = (v: unknown) => {
     if (!v || typeof v !== 'object') return null;
     const o = v as Record<string, unknown>;
-    const title = String(o.title || '').trim().slice(0, 140);
+    const title = String(o.title || '').trim().slice(0, 120);
     if (!title) return null;
     return {
       title,
       start: String(o.start || '').trim().slice(0, 16),
       end: String(o.end || '').trim().slice(0, 16),
-      instructor: String(o.instructor || '').trim().slice(0, 100),
+      instructor: String(o.instructor || '').trim().slice(0, 80),
     };
   };
   const pickExam = (v: unknown) => {
     if (!v || typeof v !== 'object') return null;
     const o = v as Record<string, unknown>;
-    const title = String(o.title || '').trim().slice(0, 140);
+    const title = String(o.title || '').trim().slice(0, 120);
     if (!title) return null;
     return {
       title,
@@ -424,7 +483,7 @@ function sanitizeClientContext(raw: unknown): ClientAiContext {
     selectedDate: String(c.selectedDate || '').trim().slice(0, 20),
     myMbuGroup: String(c.myMbuGroup || '').trim().slice(0, 6),
     myLabGroup: String(c.myLabGroup || '').trim().slice(0, 4),
-    studentName: String(c.studentName || '').trim().slice(0, 80),
+    studentName: String(c.studentName || '').trim().slice(0, 60),
     liveSlot: pickSlot(c.liveSlot),
     nextSlot: pickSlot(c.nextSlot),
     nextExam: pickExam(c.nextExam),
@@ -468,7 +527,7 @@ function extractGroundingSources(response: unknown): {
         }
         const title = String(chunk?.web?.title || fallbackTitle).trim().slice(0, 100) || fallbackTitle;
         sources.push({ title, uri });
-        if (sources.length >= 8) break;
+        if (sources.length >= 6) break;
       }
     }
   } catch {
@@ -476,6 +535,67 @@ function extractGroundingSources(response: unknown): {
   }
 
   return { sources, searchQueries };
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      const err = new Error(`TIMEOUT:${label}`) as Error & { status?: number };
+      err.status = 504;
+      reject(err);
+    }, ms);
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
+function buildAttemptPlan(wantSearch: boolean): ModelAttempt[] {
+  const now = Date.now();
+  const candidates: ModelAttempt[] = wantSearch
+    ? [
+        { key: 'lite:search', model: 'gemini-3.1-flash-lite', useSearch: true, timeoutMs: 11_000 },
+        {
+          key: 'hydrogen:search',
+          model: 'gemini-4-hydrogen',
+          useSearch: true,
+          thinkingLevel: ThinkingLevel.LOW,
+          timeoutMs: 12_000,
+        },
+        { key: 'lite:direct', model: 'gemini-3.1-flash-lite', useSearch: false, timeoutMs: 14_000 },
+        {
+          key: 'hydrogen:direct',
+          model: 'gemini-4-hydrogen',
+          useSearch: false,
+          thinkingLevel: ThinkingLevel.LOW,
+          timeoutMs: 16_000,
+        },
+      ]
+    : [
+        { key: 'lite:direct', model: 'gemini-3.1-flash-lite', useSearch: false, timeoutMs: 14_000 },
+        {
+          key: 'hydrogen:direct',
+          model: 'gemini-4-hydrogen',
+          useSearch: false,
+          thinkingLevel: ThinkingLevel.LOW,
+          timeoutMs: 16_000,
+        },
+      ];
+
+  const active = candidates.filter((c) => (comboCooldownUntil.get(c.key) || 0) <= now);
+  if (active.length > 0) return active;
+
+  // If every combo is in cooldown, probe the lightest non-search model once
+  return [
+    { key: 'lite:direct', model: 'gemini-3.1-flash-lite', useSearch: false, timeoutMs: 14_000 },
+  ];
 }
 
 export function registerAiAssistantRoutes(app: Express, jsonParser: RequestHandler): void {
@@ -491,7 +611,7 @@ export function registerAiAssistantRoutes(app: Express, jsonParser: RequestHandl
       res.status(429).json({
         ok: false,
         error: 'RATE_LIMITED',
-        message: 'Çok fazla istek gönderildi. Lütfen kısa bir süre sonra tekrar deneyin.',
+        message: 'Kısa sürede çok fazla mesaj gönderildi. Birkaç saniye bekleyip tekrar deneyin.',
       });
       return;
     }
@@ -521,6 +641,25 @@ export function registerAiAssistantRoutes(app: Express, jsonParser: RequestHandl
     const lang = ctx.lang === 'en' ? 'en' : 'tr';
     const history = sanitizeHistory(body.history);
 
+    // Check short-TTL cache for history-less repeated queries
+    const cacheKey =
+      history.length === 0
+        ? `${lang}|${ctx.selectedDate || ''}|${ctx.myMbuGroup || ''}|${normalizeText(message)}`
+        : '';
+    if (cacheKey) {
+      const cached = getCachedReply(cacheKey);
+      if (cached) {
+        res.json({
+          ok: true,
+          reply: cached.reply,
+          sources: cached.sources,
+          searchQueries: cached.searchQueries,
+          webGrounded: cached.webGrounded,
+        });
+        return;
+      }
+    }
+
     const contents = [
       ...history.map((turn) => ({
         role: turn.role,
@@ -538,17 +677,8 @@ export function registerAiAssistantRoutes(app: Express, jsonParser: RequestHandl
     });
 
     const systemInstruction = buildSystemInstruction(message, lang, ctx);
-
-    const attempts: Array<{
-      model: 'gemini-4-hydrogen' | 'gemini-3.1-flash-lite';
-      useSearch: boolean;
-      thinkingLevel?: ThinkingLevel;
-    }> = [
-      { model: 'gemini-4-hydrogen', useSearch: true, thinkingLevel: ThinkingLevel.LOW },
-      { model: 'gemini-3.1-flash-lite', useSearch: true },
-      { model: 'gemini-4-hydrogen', useSearch: false, thinkingLevel: ThinkingLevel.LOW },
-      { model: 'gemini-3.1-flash-lite', useSearch: false },
-    ];
+    const wantSearch = needsWebSearch(message);
+    const attempts = buildAttemptPlan(wantSearch);
 
     let lastErr: unknown = null;
     let lastStatus = 500;
@@ -556,7 +686,7 @@ export function registerAiAssistantRoutes(app: Express, jsonParser: RequestHandl
     for (let i = 0; i < attempts.length; i += 1) {
       const attempt = attempts[i];
       if (i > 0) {
-        await new Promise((r) => setTimeout(r, 420));
+        await new Promise((r) => setTimeout(r, 260));
       }
       try {
         const config: Record<string, unknown> = {
@@ -569,11 +699,15 @@ export function registerAiAssistantRoutes(app: Express, jsonParser: RequestHandl
           config.thinkingConfig = { thinkingLevel: attempt.thinkingLevel };
         }
 
-        const response = await ai.models.generateContent({
-          model: attempt.model,
-          contents,
-          config,
-        });
+        const response = await withTimeout(
+          ai.models.generateContent({
+            model: attempt.model,
+            contents,
+            config,
+          }),
+          attempt.timeoutMs,
+          attempt.key
+        );
 
         const reply = String(response.text || '').trim();
         const { sources, searchQueries } = extractGroundingSources(response);
@@ -584,13 +718,20 @@ export function registerAiAssistantRoutes(app: Express, jsonParser: RequestHandl
           continue;
         }
 
-        res.json({
-          ok: true,
+        // Clear any stale cooldown on success
+        comboCooldownUntil.delete(attempt.key);
+
+        const payload = {
           reply,
           sources,
           searchQueries,
           webGrounded: attempt.useSearch && (sources.length > 0 || searchQueries.length > 0),
-        });
+        };
+        if (cacheKey) {
+          setCachedReply(cacheKey, payload);
+        }
+
+        res.json({ ok: true, ...payload });
         return;
       } catch (err: unknown) {
         lastErr = err;
@@ -601,13 +742,22 @@ export function registerAiAssistantRoutes(app: Express, jsonParser: RequestHandl
         lastStatus = st >= 400 && st < 600 ? st : 500;
         const rawMsg = String((err as Error)?.message || err).slice(0, 260);
         console.error(
-          `[AI Assistant] Attempt ${i + 1} (${attempt.model}, search=${attempt.useSearch}) failed:`,
+          `[AI Assistant] Attempt ${i + 1} (${attempt.key}) failed:`,
           lastStatus,
           rawMsg
         );
-        // If auth/key is explicitly invalid, no point retrying other models
+
         if (lastStatus === 401 || lastStatus === 403 || /API_KEY_INVALID/i.test(rawMsg)) {
           break;
+        }
+
+        // Put failing/rate-limited/timed-out combo into cooldown so next request skips it immediately
+        if (lastStatus === 429 || /RESOURCE_EXHAUSTED|QUOTA|RATE/i.test(rawMsg)) {
+          comboCooldownUntil.set(attempt.key, Date.now() + 10 * 60_000);
+        } else if (lastStatus === 504 || /TIMEOUT/i.test(rawMsg)) {
+          comboCooldownUntil.set(attempt.key, Date.now() + 5 * 60_000);
+        } else if (lastStatus === 400 || lastStatus === 404) {
+          comboCooldownUntil.set(attempt.key, Date.now() + 10 * 60_000);
         }
       }
     }
@@ -615,24 +765,19 @@ export function registerAiAssistantRoutes(app: Express, jsonParser: RequestHandl
     const rawLastMsg = String((lastErr as Error)?.message || '');
     let userMessage =
       lang === 'en'
-        ? 'AI service is temporarily unavailable. Please try again in a moment.'
-        : 'Yapay zeka yanıtı alınamadı. Lütfen birkaç saniye sonra tekrar deneyin.';
+        ? 'Could not get a response right now. Please try again in a few seconds.'
+        : 'Şu anda yanıt alınamadı. Lütfen birkaç saniye sonra tekrar deneyin.';
 
-    if (lastStatus === 429 || /RESOURCE_EXHAUSTED/i.test(rawLastMsg)) {
+    if (lastStatus === 401 || lastStatus === 403 || /API_KEY_INVALID|PERMISSION_DENIED/i.test(rawLastMsg)) {
       userMessage =
         lang === 'en'
-          ? 'AI quota limit reached. Please wait briefly and retry, or check your API key tier in Settings > Secrets.'
-          : 'Yapay zeka kullanım kotasına ulaşıldı. Kısa bir süre bekleyip tekrar deneyin veya Settings > Secrets panelinden API anahtarınızı kontrol edin.';
-    } else if (lastStatus === 401 || lastStatus === 403 || /API_KEY_INVALID|PERMISSION_DENIED/i.test(rawLastMsg)) {
+          ? 'AI service authorization failed. Please verify the API key configuration.'
+          : 'Yapay zeka yetkilendirmesi başarısız oldu. Lütfen API anahtarını kontrol edin.';
+    } else if (lastStatus === 429 || /RESOURCE_EXHAUSTED/i.test(rawLastMsg)) {
       userMessage =
         lang === 'en'
-          ? 'AI API key is missing or unauthorized. Please verify it in Settings > Secrets.'
-          : 'Yapay zeka API anahtarı geçersiz veya yetkisiz. Lütfen Settings > Secrets panelini kontrol edin.';
-    } else if (lastStatus === 400) {
-      userMessage =
-        lang === 'en'
-          ? 'Request could not be processed. Please rephrase your question.'
-          : 'Soru işlenemedi. Lütfen sorunuzu biraz farklı ifade ederek tekrar yazın.';
+          ? 'The assistant is briefly busy right now. Please wait a few seconds and try again.'
+          : 'Asistan şu an yoğun. Birkaç saniye bekleyip tekrar deneyin.';
     }
 
     res.status(lastStatus).json({
