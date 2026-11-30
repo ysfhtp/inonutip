@@ -1275,6 +1275,11 @@ export function initInonuApp() {
   }
 
   function updateHeaderScrollState() {
+    const headerEl = document.getElementById('appHeader');
+    if (headerEl) {
+      const y = window.scrollY || document.documentElement.scrollTop || 0;
+      headerEl.classList.toggle('is-scrolled', y > 8);
+    }
     syncSystemBarsThemeColor();
   }
 

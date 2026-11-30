@@ -1,5 +1,5 @@
 import type { Express, Request, RequestHandler, Response } from 'express';
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import { SCHEDULE_DAYS_EN, SCHEDULE_DAYS_TR } from '../data/schedules.ts';
 
 interface ScheduleSlotRaw {
@@ -532,74 +532,113 @@ export function registerAiAssistantRoutes(app: Express, jsonParser: RequestHandl
       },
     ];
 
-    try {
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-      });
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    });
 
-      const systemInstruction = buildSystemInstruction(message, lang, ctx);
+    const systemInstruction = buildSystemInstruction(message, lang, ctx);
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents,
-        config: {
+    const attempts: Array<{
+      model: 'gemini-4-hydrogen' | 'gemini-3.1-flash-lite';
+      useSearch: boolean;
+      thinkingLevel?: ThinkingLevel;
+    }> = [
+      { model: 'gemini-4-hydrogen', useSearch: true, thinkingLevel: ThinkingLevel.LOW },
+      { model: 'gemini-3.1-flash-lite', useSearch: true },
+      { model: 'gemini-4-hydrogen', useSearch: false, thinkingLevel: ThinkingLevel.LOW },
+      { model: 'gemini-3.1-flash-lite', useSearch: false },
+    ];
+
+    let lastErr: unknown = null;
+    let lastStatus = 500;
+
+    for (let i = 0; i < attempts.length; i += 1) {
+      const attempt = attempts[i];
+      if (i > 0) {
+        await new Promise((r) => setTimeout(r, 420));
+      }
+      try {
+        const config: Record<string, unknown> = {
           systemInstruction,
-          tools: [{ googleSearch: {} }],
-        },
-      });
+        };
+        if (attempt.useSearch) {
+          config.tools = [{ googleSearch: {} }];
+        }
+        if (attempt.thinkingLevel) {
+          config.thinkingConfig = { thinkingLevel: attempt.thinkingLevel };
+        }
 
-      const reply = String(response.text || '').trim();
-      const { sources, searchQueries } = extractGroundingSources(response);
+        const response = await ai.models.generateContent({
+          model: attempt.model,
+          contents,
+          config,
+        });
 
-      if (!reply) {
-        res.status(502).json({
-          ok: false,
-          error: 'EMPTY_RESPONSE',
-          message:
-            lang === 'en'
-              ? 'No response could be generated. Please try rephrasing.'
-              : 'Yanıt oluşturulamadı. Lütfen sorunuzu biraz farklı ifade ederek tekrar deneyin.',
+        const reply = String(response.text || '').trim();
+        const { sources, searchQueries } = extractGroundingSources(response);
+
+        if (!reply) {
+          lastErr = new Error('EMPTY_RESPONSE');
+          lastStatus = 502;
+          continue;
+        }
+
+        res.json({
+          ok: true,
+          reply,
+          sources,
+          searchQueries,
+          webGrounded: attempt.useSearch && (sources.length > 0 || searchQueries.length > 0),
         });
         return;
+      } catch (err: unknown) {
+        lastErr = err;
+        const st =
+          typeof (err as { status?: number })?.status === 'number'
+            ? (err as { status: number }).status
+            : 500;
+        lastStatus = st >= 400 && st < 600 ? st : 500;
+        const rawMsg = String((err as Error)?.message || err).slice(0, 260);
+        console.error(
+          `[AI Assistant] Attempt ${i + 1} (${attempt.model}, search=${attempt.useSearch}) failed:`,
+          lastStatus,
+          rawMsg
+        );
+        // If auth/key is explicitly invalid, no point retrying other models
+        if (lastStatus === 401 || lastStatus === 403 || /API_KEY_INVALID/i.test(rawMsg)) {
+          break;
+        }
       }
-
-      res.json({
-        ok: true,
-        reply,
-        sources,
-        searchQueries,
-      });
-    } catch (err: unknown) {
-      const status =
-        typeof (err as { status?: number })?.status === 'number'
-          ? (err as { status: number }).status
-          : 500;
-      const safeStatus = status >= 400 && status < 600 ? status : 500;
-      console.error('[AI Assistant] Gemini request failed:', status, (err as Error)?.message || err);
-
-      let userMessage =
-        lang === 'en'
-          ? 'AI service is temporarily unavailable. Please try again.'
-          : 'Yapay zeka yanıtı alınamadı. Lütfen birkaç saniye sonra tekrar deneyin.';
-
-      if (safeStatus === 429) {
-        userMessage =
-          lang === 'en'
-            ? 'AI rate limit reached. Please wait a moment and try again.'
-            : 'Yapay zeka kullanım limitine ulaşıldı. Kısa bir süre bekleyip tekrar deneyin.';
-      } else if (safeStatus === 400) {
-        userMessage =
-          lang === 'en'
-            ? 'Request could not be processed. Please rephrase your question.'
-            : 'Soru işlenemedi. Lütfen sorunuzu yeniden yazın.';
-      }
-
-      res.status(safeStatus).json({
-        ok: false,
-        error: 'AI_UPSTREAM_ERROR',
-        message: userMessage,
-      });
     }
+
+    const rawLastMsg = String((lastErr as Error)?.message || '');
+    let userMessage =
+      lang === 'en'
+        ? 'AI service is temporarily unavailable. Please try again in a moment.'
+        : 'Yapay zeka yanıtı alınamadı. Lütfen birkaç saniye sonra tekrar deneyin.';
+
+    if (lastStatus === 429 || /RESOURCE_EXHAUSTED/i.test(rawLastMsg)) {
+      userMessage =
+        lang === 'en'
+          ? 'AI quota limit reached. Please wait briefly and retry, or check your API key tier in Settings > Secrets.'
+          : 'Yapay zeka kullanım kotasına ulaşıldı. Kısa bir süre bekleyip tekrar deneyin veya Settings > Secrets panelinden API anahtarınızı kontrol edin.';
+    } else if (lastStatus === 401 || lastStatus === 403 || /API_KEY_INVALID|PERMISSION_DENIED/i.test(rawLastMsg)) {
+      userMessage =
+        lang === 'en'
+          ? 'AI API key is missing or unauthorized. Please verify it in Settings > Secrets.'
+          : 'Yapay zeka API anahtarı geçersiz veya yetkisiz. Lütfen Settings > Secrets panelini kontrol edin.';
+    } else if (lastStatus === 400) {
+      userMessage =
+        lang === 'en'
+          ? 'Request could not be processed. Please rephrase your question.'
+          : 'Soru işlenemedi. Lütfen sorunuzu biraz farklı ifade ederek tekrar yazın.';
+    }
+
+    res.status(lastStatus).json({
+      ok: false,
+      error: 'AI_UPSTREAM_ERROR',
+      message: userMessage,
+    });
   });
 }

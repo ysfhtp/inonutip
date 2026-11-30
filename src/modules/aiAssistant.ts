@@ -11,7 +11,9 @@ interface ChatMessage {
   text: string;
   sources?: GroundingSource[];
   searchQueries?: string[];
+  webGrounded?: boolean;
   error?: boolean;
+  retryPrompt?: string;
   ts: number;
 }
 
@@ -45,11 +47,8 @@ function renderSafeMarkdown(rawText: string): string {
 
   const formatInline = (line: string): string => {
     let out = line;
-    // Inline code `...`
     out = out.replace(/`([^`]+)`/g, '<code class="ai-inline-code">$1</code>');
-    // Bold **...**
     out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-    // Italic *...*
     out = out.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, '$1<em>$2</em>');
     return out;
   };
@@ -128,7 +127,7 @@ function loadSessionMessages(): ChatMessage[] {
     if (!Array.isArray(parsed)) return [];
     return parsed
       .filter((m) => m && (m.role === 'user' || m.role === 'model') && typeof m.text === 'string')
-      .slice(-20);
+      .slice(-24);
   } catch {
     return [];
   }
@@ -136,9 +135,9 @@ function loadSessionMessages(): ChatMessage[] {
 
 function saveSessionMessages(): void {
   try {
-    sessionStorage.setItem(SESSION_KEY, JSON.stringify(messages.slice(-20)));
+    sessionStorage.setItem(SESSION_KEY, JSON.stringify(messages.slice(-24)));
   } catch {
-    // ignore quota errors
+    // ignore storage quota errors
   }
 }
 
@@ -154,28 +153,32 @@ export function initAiAssistant(): void {
   overlay.setAttribute('aria-hidden', 'true');
   overlay.innerHTML = `
     <div id="aiAssistantCard" class="ai-card ios-glass" role="dialog" aria-modal="true" aria-labelledby="aiModalTitle">
+      <div class="ai-sheet-grabber-wrap" aria-hidden="true">
+        <div class="bs-grabber"></div>
+      </div>
+
       <div class="ai-header">
         <div class="flex items-center gap-2.5 min-w-0">
-          <span class="w-8 h-8 rounded-xl bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+          <span class="ai-header-icon shrink-0">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09zM18.259 8.715L18 9.75l-.259-1.035a3.375 3.375 0 00-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 002.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 002.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 00-2.456 2.456z"/>
             </svg>
           </span>
           <div class="min-w-0">
-            <h3 id="aiModalTitle" class="text-sm sm:text-base font-bold text-slate-900 dark:text-white leading-tight truncate">AI Asistan</h3>
-            <p id="aiModalSub" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">Ders programı, hocalar ve canlı web araştırması</p>
+            <h3 id="aiModalTitle" class="text-[15px] sm:text-base font-bold text-slate-900 dark:text-white leading-tight truncate">AI Asistan</h3>
+            <p id="aiContextMeta" class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5"></p>
           </div>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
-          <button id="btnClearAiChat" type="button" class="ios-press px-2.5 h-8 rounded-full ios-pill-control text-[11px] font-semibold text-slate-600 dark:text-slate-300 hidden" aria-label="Temizle">Temizle</button>
-          <button id="btnCloseAiModal" type="button" class="ios-press w-8 h-8 rounded-full ios-pill-control text-slate-500 dark:text-slate-300 flex items-center justify-center" aria-label="Kapat">✕</button>
+          <button id="btnClearAiChat" type="button" class="ios-press touch-target-44 px-2.5 h-8 rounded-full ios-pill-control text-[11px] font-semibold text-slate-600 dark:text-slate-300 hidden whitespace-nowrap" aria-label="Temizle">Temizle</button>
+          <button id="btnCloseAiModal" type="button" class="ios-press touch-target-44 w-8 h-8 rounded-full ios-pill-control text-slate-500 dark:text-slate-300 flex items-center justify-center shrink-0" aria-label="Kapat">✕</button>
         </div>
       </div>
 
       <div id="aiMessagesBody" class="ai-messages-body"></div>
 
       <form id="aiChatForm" class="ai-composer" novalidate>
-        <div class="ai-composer-row">
+        <div class="ai-composer-shell ios-pill-control">
           <textarea
             id="aiChatInput"
             rows="1"
@@ -184,7 +187,7 @@ export function initAiAssistant(): void {
             class="ai-composer-input"
           ></textarea>
           <button id="btnSendAiChat" type="submit" class="ios-press ai-send-btn" aria-label="Gönder">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M12 5l7 7-7 7"/>
             </svg>
           </button>
@@ -195,7 +198,7 @@ export function initAiAssistant(): void {
   document.body.appendChild(overlay);
 
   const titleEl = document.getElementById('aiModalTitle')!;
-  const subEl = document.getElementById('aiModalSub')!;
+  const metaEl = document.getElementById('aiContextMeta')!;
   const bodyEl = document.getElementById('aiMessagesBody')!;
   const formEl = document.getElementById('aiChatForm') as HTMLFormElement;
   const inputEl = document.getElementById('aiChatInput') as HTMLTextAreaElement;
@@ -205,12 +208,21 @@ export function initAiAssistant(): void {
 
   const isEnglish = () => getBridge()?.getState().lang === 'en';
 
+  const buildContextLine = (): string => {
+    const bridge = getBridge();
+    const st = bridge?.getState();
+    const en = st?.lang === 'en';
+    const parts: string[] = [en ? 'EN Program' : 'TR Program'];
+    if (st?.myMbuGroup) parts.push(`${en ? 'Group' : 'Grup'}-${st.myMbuGroup}`);
+    parts.push(en ? '2026–2027 Schedule' : '2026–2027 Programı');
+    parts.push(en ? 'Web Search' : 'Web Araştırması');
+    return parts.join(' · ');
+  };
+
   const syncLabels = () => {
     const en = isEnglish();
     titleEl.textContent = en ? 'AI Assistant' : 'AI Asistan';
-    subEl.textContent = en
-      ? 'Schedule, instructors & live web research'
-      : 'Ders programı, hocalar ve canlı web araştırması';
+    metaEl.textContent = buildContextLine();
     clearBtn.textContent = en ? 'Clear' : 'Temizle';
     inputEl.placeholder = en
       ? 'Ask about classes, instructors, exams, or anything...'
@@ -228,48 +240,111 @@ export function initAiAssistant(): void {
     });
   };
 
+  const buildSmartSuggestions = (): Array<{ label: string; prompt: string; hint: string }> => {
+    const bridge = getBridge();
+    const en = isEnglish();
+    const live = bridge?.getLiveSummary();
+    const list: Array<{ label: string; prompt: string; hint: string }> = [];
+
+    if (live?.liveSlot?.title) {
+      const t = live.liveSlot.title;
+      list.push({
+        label: en ? `Summarize current class: ${t}` : `Şu anki dersi özetle: ${t}`,
+        prompt: en
+          ? `Summarize the key medical concepts for my current class "${t}"${live.liveSlot.instructor ? ` by ${live.liveSlot.instructor}` : ''}.`
+          : `Şu anki "${t}"${live.liveSlot.instructor ? ` (${live.liveSlot.instructor})` : ''} dersinin temel tıbbi kavramlarını özetler misin?`,
+        hint: en ? 'Live class' : 'Canlı ders',
+      });
+    } else if (live?.nextSlot?.title) {
+      const t = live.nextSlot.title;
+      list.push({
+        label: en ? `Prepare for next class: ${t}` : `Sıradaki derse hazırlan: ${t}`,
+        prompt: en
+          ? `Give me a concise prep summary for my next class "${t}"${live.nextSlot.instructor ? ` by ${live.nextSlot.instructor}` : ''}.`
+          : `Sıradaki "${t}"${live.nextSlot.instructor ? ` (${live.nextSlot.instructor})` : ''} dersi için kısa bir ön hazırlık özeti verir misin?`,
+        hint: en ? 'Next up' : 'Sıradaki',
+      });
+    } else {
+      list.push({
+        label: en ? 'What are my classes today?' : 'Bugünkü derslerim ve saatleri neler?',
+        prompt: en ? 'What are my classes today?' : 'Bugünkü derslerim ve saatleri neler?',
+        hint: en ? 'Schedule' : 'Program',
+      });
+    }
+
+    if (live?.nextExam?.title) {
+      list.push({
+        label: en ? `Next exam: ${live.nextExam.title}` : `Sıradaki sınav: ${live.nextExam.title}`,
+        prompt: en
+          ? `When is "${live.nextExam.title}" and how should I plan my revision for it?`
+          : `"${live.nextExam.title}" sınavı ne zaman ve bu kurula nasıl çalışmalıyım?`,
+        hint: en ? 'Exam' : 'Sınav',
+      });
+    } else {
+      list.push({
+        label: en ? 'When is the next committee exam?' : 'Sıradaki kurul sınavı ne zaman?',
+        prompt: en ? 'When is the next committee exam?' : 'Sıradaki kurul sınavı ne zaman?',
+        hint: en ? 'Exams' : 'Sınavlar',
+      });
+    }
+
+    list.push({
+      label: en
+        ? 'Search an instructor’s classes & academic background'
+        : 'Bir hocanın derslerini ve akademik geçmişini araştır',
+      prompt: en
+        ? 'Tell me about Prof. Tayfun Güldür, his academic specialty, and which classes he teaches in Term I.'
+        : 'Prof. Dr. Tayfun Güldür hocanın uzmanlık alanı nedir ve Dönem I programında hangi dersleri veriyor?',
+      hint: en ? 'Web + Schedule' : 'Web + Program',
+    });
+
+    list.push({
+      label: en
+        ? 'Explain resting membrane potential concisely'
+        : 'Hücre zarı akışkan mozaik modelini özetle',
+      prompt: en
+        ? 'Explain resting membrane potential and the Nernst equation concisely for Term I medicine.'
+        : 'Dönem I tıp seviyesinde hücre zarı akışkan mozaik modelini maddelerle özetle.',
+      hint: en ? 'Study note' : 'Ders özeti',
+    });
+
+    return list;
+  };
+
   const renderMessages = () => {
     const en = isEnglish();
     clearBtn.classList.toggle('hidden', messages.length === 0 && !isLoading);
 
     if (messages.length === 0 && !isLoading) {
-      const suggestions = en
-        ? [
-            'What are my classes today?',
-            'When is the next committee exam?',
-            'Tell me about Prof. Tayfun Güldür and his classes',
-            'Explain resting membrane potential concisely',
-          ]
-        : [
-            'Bugünkü derslerim neler?',
-            'Sıradaki kurul sınavı ne zaman?',
-            'Mehmet Karataş hocanın dersleri neler ve uzmanlığı ne?',
-            'Hücre zarı akışkan mozaik modelini özetle',
-          ];
+      const suggestions = buildSmartSuggestions();
 
       bodyEl.innerHTML = `
         <div class="ai-empty-state">
-          <div class="w-12 h-12 rounded-2xl bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 flex items-center justify-center mx-auto mb-3">
-            <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z"/>
-            </svg>
+          <div class="ai-welcome-head">
+            <h4 class="text-[15px] font-bold text-slate-900 dark:text-white tracking-tight">
+              ${en ? 'How can I help with Term I?' : 'Dönem I hakkında ne sormak istersin?'}
+            </h4>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+              ${
+                en
+                  ? 'Ask about your 2026–2027 schedule, instructors, exams, medical concepts, or anything that needs live web research.'
+                  : '2026–2027 ders programı, hocalar, sınav tarihleri, tıp konuları veya canlı internet araştırması gerektiren her şeyi sorabilirsin.'
+              }
+            </p>
           </div>
-          <p class="text-sm font-bold text-slate-900 dark:text-white text-center">
-            ${en ? 'Ask anything about Term I or search the web' : 'Dönem I hakkında sor veya internette araştır'}
-          </p>
-          <p class="text-xs text-slate-500 dark:text-slate-400 text-center mt-1 max-w-xs mx-auto leading-relaxed">
-            ${
-              en
-                ? 'Knows your 2026-2027 schedule, exams, and instructors — and searches Google live for medical or campus info.'
-                : '2026-2027 ders programını, sınavları ve hocaları bilir; tıp konuları veya güncel bilgiler için internette araştırma yapar.'
-            }
-          </p>
-          <div class="ai-suggestions">
+
+          <div class="ai-suggest-group" role="list">
             ${suggestions
               .map(
-                (q) => `
-              <button type="button" data-ai-suggest="${escapeHtml(q)}" class="ios-press ai-suggest-chip">
-                <span>${escapeHtml(q)}</span>
+                (item) => `
+              <button type="button" data-ai-suggest="${escapeHtml(item.prompt)}" class="ios-press ai-suggest-row">
+                <div class="min-w-0 text-left">
+                  <p class="text-[12.5px] font-semibold text-slate-900 dark:text-slate-100 leading-snug line-clamp-2">${escapeHtml(item.label)}</p>
+                  <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">${escapeHtml(item.hint)}</p>
+                </div>
+                <svg class="w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/>
+                </svg>
               </button>
             `
               )
@@ -288,21 +363,22 @@ export function initAiAssistant(): void {
           </div>
         `;
       }
+
       const safeSources = (m.sources || []).filter((s) => isSafeHttpUrl(s.uri));
       const sourcesHtml =
         safeSources.length > 0
           ? `
             <div class="ai-sources-wrap">
-              <span class="ai-sources-label">${en ? 'Web Sources' : 'Web Kaynakları'}</span>
+              <span class="ai-sources-label">${en ? 'Sources' : 'Kaynaklar'} · ${safeSources.length}</span>
               <div class="ai-sources-list">
                 ${safeSources
                   .map(
                     (s) => `
                   <a href="${escapeHtml(s.uri)}" target="_blank" rel="noopener noreferrer" class="ai-source-link">
-                    <svg class="w-3 h-3 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <span class="truncate">${escapeHtml(s.title)}</span>
+                    <svg class="w-3 h-3 shrink-0 opacity-70" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                       <path stroke-linecap="round" stroke-linejoin="round" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/>
                     </svg>
-                    <span class="truncate">${escapeHtml(s.title)}</span>
                   </a>
                 `
                   )
@@ -312,11 +388,36 @@ export function initAiAssistant(): void {
           `
           : '';
 
+      const actionsHtml = m.error
+        ? m.retryPrompt
+          ? `
+            <div class="ai-msg-actions">
+              <button type="button" data-ai-retry="${escapeHtml(m.retryPrompt)}" class="ios-press ai-action-link">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+                </svg>
+                <span>${en ? 'Try again' : 'Tekrar dene'}</span>
+              </button>
+            </div>
+          `
+          : ''
+        : `
+            <div class="ai-msg-actions">
+              <button type="button" data-ai-copy-id="${escapeHtml(m.id)}" class="ios-press ai-action-link">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+                </svg>
+                <span>${en ? 'Copy' : 'Kopyala'}</span>
+              </button>
+            </div>
+          `;
+
       return `
         <div class="ai-msg-row is-model">
           <div class="ai-bubble is-model ${m.error ? 'is-error' : ''}">
             <div class="ai-md-content">${renderSafeMarkdown(m.text)}</div>
             ${sourcesHtml}
+            ${actionsHtml}
           </div>
         </div>
       `;
@@ -328,7 +429,7 @@ export function initAiAssistant(): void {
           <div class="ai-bubble is-model is-loading">
             <span class="ai-typing-dots" aria-hidden="true"><span></span><span></span><span></span></span>
             <span class="text-xs font-medium text-slate-500 dark:text-slate-400">
-              ${en ? 'Searching & thinking...' : 'Araştırılıyor ve yanıtlanıyor...'}
+              ${en ? 'Checking schedule & web...' : 'Program ve web araştırılıyor...'}
             </span>
           </div>
         </div>
@@ -341,7 +442,7 @@ export function initAiAssistant(): void {
 
   const autoResizeInput = () => {
     inputEl.style.height = 'auto';
-    inputEl.style.height = `${Math.min(112, Math.max(38, inputEl.scrollHeight))}px`;
+    inputEl.style.height = `${Math.min(112, Math.max(36, inputEl.scrollHeight))}px`;
   };
 
   const sendMessage = async (rawText: string) => {
@@ -404,6 +505,7 @@ export function initAiAssistant(): void {
         reply?: string;
         sources?: GroundingSource[];
         searchQueries?: string[];
+        webGrounded?: boolean;
         message?: string;
       };
 
@@ -417,6 +519,7 @@ export function initAiAssistant(): void {
               ? 'Could not reach the AI assistant. Please try again.'
               : 'AI asistanına ulaşılamadı. Lütfen tekrar deneyin.'),
           error: true,
+          retryPrompt: text,
           ts: Date.now(),
         });
       } else {
@@ -426,6 +529,7 @@ export function initAiAssistant(): void {
           text: data.reply,
           sources: Array.isArray(data.sources) ? data.sources : [],
           searchQueries: Array.isArray(data.searchQueries) ? data.searchQueries : [],
+          webGrounded: Boolean(data.webGrounded),
           ts: Date.now(),
         });
       }
@@ -439,6 +543,7 @@ export function initAiAssistant(): void {
             ? 'Network error while contacting AI assistant.'
             : 'Bağlantı hatası oluştu. İnternet bağlantınızı kontrol edip tekrar deneyin.',
           error: true,
+          retryPrompt: text,
           ts: Date.now(),
         });
       }
@@ -503,13 +608,52 @@ export function initAiAssistant(): void {
     renderMessages();
   });
 
-  bodyEl.addEventListener('click', (e) => {
-    const chip = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-ai-suggest]');
-    if (!chip) return;
-    const q = chip.getAttribute('data-ai-suggest') || '';
-    if (!q) return;
-    getBridge()?.triggerHaptic('selection');
-    void sendMessage(q);
+  bodyEl.addEventListener('click', async (e) => {
+    const target = e.target as HTMLElement;
+
+    const chip = target.closest<HTMLButtonElement>('[data-ai-suggest]');
+    if (chip) {
+      const q = chip.getAttribute('data-ai-suggest') || '';
+      if (q) {
+        getBridge()?.triggerHaptic('selection');
+        void sendMessage(q);
+      }
+      return;
+    }
+
+    const retryBtn = target.closest<HTMLButtonElement>('[data-ai-retry]');
+    if (retryBtn) {
+      const prompt = retryBtn.getAttribute('data-ai-retry') || '';
+      if (prompt && !isLoading) {
+        getBridge()?.triggerHaptic('selection');
+        // Remove the trailing error message before retrying
+        if (messages.length > 0 && messages[messages.length - 1].error) {
+          messages.pop();
+        }
+        // Also avoid duplicating the identical preceding user message
+        if (messages.length > 0 && messages[messages.length - 1].role === 'user' && messages[messages.length - 1].text === prompt) {
+          messages.pop();
+        }
+        saveSessionMessages();
+        void sendMessage(prompt);
+      }
+      return;
+    }
+
+    const copyBtn = target.closest<HTMLButtonElement>('[data-ai-copy-id]');
+    if (copyBtn) {
+      const id = copyBtn.getAttribute('data-ai-copy-id');
+      const msg = messages.find((m) => m.id === id);
+      if (msg && navigator.clipboard?.writeText) {
+        try {
+          await navigator.clipboard.writeText(msg.text);
+          getBridge()?.triggerHaptic('success');
+          getBridge()?.showToast(isEnglish() ? 'Copied to clipboard' : 'Yanıt kopyalandı');
+        } catch {
+          // ignore clipboard errors
+        }
+      }
+    }
   });
 
   inputEl.addEventListener('input', autoResizeInput);

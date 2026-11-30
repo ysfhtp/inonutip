@@ -21,6 +21,7 @@ import { getBridge } from './bridge.ts';
 
 type StudyStatus = 'studying' | 'break' | 'paused';
 type TimerMode = 'stopwatch' | 'pomodoro25' | 'pomodoro50';
+type LobbyTab = 'join' | 'create';
 
 interface StudyRoomDoc {
   id: string;
@@ -54,6 +55,8 @@ interface StudyRoomMemberDoc {
 const ACTIVE_ROOM_LS_KEY = 'inonu_active_study_room_v1';
 const HEARTBEAT_MS = 30_000;
 const STALE_STUDY_MS = 150_000; // 2.5 min heartbeat grace window
+const RING_RADIUS = 58;
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
 let initialized = false;
 let modalOpen = false;
@@ -61,7 +64,8 @@ let publicRooms: StudyRoomDoc[] = [];
 let activeRoom: StudyRoomDoc | null = null;
 let roomMembers: StudyRoomMemberDoc[] = [];
 let myMember: StudyRoomMemberDoc | null = null;
-let showCreateForm = false;
+let lobbyTab: LobbyTab = 'join';
+let createIsPublic = true;
 let lobbyError = '';
 let busyAction = false;
 
@@ -117,11 +121,26 @@ function computeLiveTotalSec(m: StudyRoomMemberDoc, nowMs: number): number {
   if (m.status !== 'studying' || !m.startedAtMs || m.startedAtMs <= 0) {
     return base;
   }
-  // Cap live elapsed time if heartbeat went stale (e.g. closed tab without clean unload)
   const hb = Number(m.lastHeartbeatMs) || m.startedAtMs;
   const effectiveNow = nowMs - hb > STALE_STUDY_MS ? hb + STALE_STUDY_MS : nowMs;
   const delta = Math.max(0, Math.floor((effectiveNow - m.startedAtMs) / 1000));
   return Math.min(864000, base + delta);
+}
+
+function computeRingProgress(m: StudyRoomMemberDoc, nowMs: number): number {
+  if (m.mode !== 'stopwatch') {
+    const targetSec = getPomodoroDurationSec(m.mode);
+    if (targetSec <= 0) return 0;
+    if (m.status === 'studying' && m.pomodoroEndsAtMs > 0) {
+      const remSec = Math.max(0, (m.pomodoroEndsAtMs - nowMs) / 1000);
+      return Math.min(1, Math.max(0, 1 - remSec / targetSec));
+    }
+    return 0;
+  }
+  // Stopwatch: subtle 60-minute dial cycle
+  const total = computeLiveTotalSec(m, nowMs);
+  if (total === 0) return 0;
+  return ((total % 3600) / 3600) || 1;
 }
 
 function isMemberStaleStudying(m: StudyRoomMemberDoc, nowMs: number): boolean {
@@ -222,20 +241,25 @@ export function initStudyRooms(): void {
   overlay.setAttribute('aria-hidden', 'true');
   overlay.innerHTML = `
     <div id="studyRoomsCard" class="sr-card ios-glass" role="dialog" aria-modal="true" aria-labelledby="srModalTitle">
+      <div class="ai-sheet-grabber-wrap" aria-hidden="true">
+        <div class="bs-grabber"></div>
+      </div>
+
       <div class="sr-header">
         <div class="flex items-center gap-2.5 min-w-0">
-          <span class="w-8 h-8 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+          <span class="sr-header-icon shrink-0">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l2.5 1.5M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/>
             </svg>
           </span>
           <div class="min-w-0">
-            <h3 id="srModalTitle" class="text-sm sm:text-base font-bold text-slate-900 dark:text-white leading-tight truncate">Çalışma Odaları</h3>
-            <p id="srModalSub" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">Arkadaşlarınla canlı ders çalışma takibi</p>
+            <h3 id="srModalTitle" class="text-[15px] sm:text-base font-bold text-slate-900 dark:text-white leading-tight truncate">Çalışma Odaları</h3>
+            <p id="srModalSub" class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">Arkadaşlarınla canlı ders çalışma takibi</p>
           </div>
         </div>
-        <button id="btnCloseStudyRooms" type="button" class="ios-press w-8 h-8 rounded-full ios-pill-control text-slate-500 dark:text-slate-300 flex items-center justify-center shrink-0" aria-label="Kapat">✕</button>
+        <button id="btnCloseStudyRooms" type="button" class="ios-press touch-target-44 w-8 h-8 rounded-full ios-pill-control text-slate-500 dark:text-slate-300 flex items-center justify-center shrink-0" aria-label="Kapat">✕</button>
       </div>
+
       <div id="srBody" class="sr-body"></div>
     </div>
   `;
@@ -260,12 +284,19 @@ export function initStudyRooms(): void {
 
   const syncStaticLabels = () => {
     const en = isEn();
-    titleEl.textContent = en ? 'Study Rooms' : 'Çalışma Odaları';
+    titleEl.textContent = activeRoom ? activeRoom.name : en ? 'Study Rooms' : 'Çalışma Odaları';
     subEl.textContent = activeRoom
-      ? `${activeRoom.name} • #${activeRoom.code}`
+      ? [
+          `#${activeRoom.code}`,
+          activeRoom.topic || '',
+          `${roomMembers.length} ${en ? 'in room' : 'odada'}`,
+        ]
+          .filter(Boolean)
+          .join(' · ')
       : en
-        ? 'Study live together with classmates'
-        : 'Arkadaşlarınla canlı ders çalışma takibi';
+        ? 'Live focus sessions with classmates'
+        : 'Sınıf arkadaşlarınla canlı odaklanma odaları';
+
     const headerBtn = document.getElementById('btnOpenStudyRooms');
     if (headerBtn) {
       headerBtn.setAttribute('aria-label', en ? 'Study Rooms' : 'Çalışma Odaları');
@@ -287,7 +318,7 @@ export function initStudyRooms(): void {
     for (const s of today.slots || []) {
       const label = String(s.title || '').trim();
       if (!label || /^(bağımsız çalışma|independent study|seçmeli ders|elective)/i.test(label)) continue;
-      const short = label.length > 36 ? `${label.slice(0, 35)}…` : label;
+      const short = label.length > 32 ? `${label.slice(0, 31)}…` : label;
       if (!seen.has(short)) {
         seen.add(short);
         out.push(short);
@@ -388,7 +419,6 @@ export function initStudyRooms(): void {
       doc(db, 'studyRooms', room.id),
       (snap) => {
         if (!snap.exists()) {
-          // Room was deleted by creator
           const en = isEn();
           stopActiveRoomListeners();
           activeRoom = null;
@@ -427,13 +457,12 @@ export function initStudyRooms(): void {
         if (activeRoom && session?.hash === activeRoom.creatorKey) {
           void updateRoomActiveCount(activeRoom, list.length);
         }
-        syncHeaderDot();
+        syncStaticLabels();
         if (modalOpen) render();
       },
       (err) => handleFirestoreError(err, OperationType.LIST, `studyRooms/${room.id}/members`)
     );
 
-    // Heartbeat every 30s while actively studying so timers stay accurate and never look stale
     heartbeatIntervalId = window.setInterval(() => {
       if (!activeRoom || !myMember || myMember.status !== 'studying') return;
       const now = Date.now();
@@ -493,7 +522,7 @@ export function initStudyRooms(): void {
     subscribeToRoom(room);
     await updateRoomActiveCount(room, Math.max(1, room.activeCount + (existing ? 0 : 1)));
     lobbyError = '';
-    showCreateForm = false;
+    lobbyTab = 'join';
     if (modalOpen) render();
   };
 
@@ -709,7 +738,6 @@ export function initStudyRooms(): void {
   const updateLiveTickElements = () => {
     const now = Date.now();
 
-    // Check Pomodoro completion even when modal is closed
     if (
       activeRoom &&
       myMember &&
@@ -732,6 +760,7 @@ export function initStudyRooms(): void {
 
     const myClockEl = document.getElementById('srMyClockDisplay');
     const myTotalEl = document.getElementById('srMyTotalDisplay');
+    const ringEl = document.getElementById('srRingProgress') as SVGCircleElement | null;
     if (myMember && myClockEl) {
       const total = computeLiveTotalSec(myMember, now);
       if (myMember.mode !== 'stopwatch') {
@@ -747,14 +776,26 @@ export function initStudyRooms(): void {
       if (myTotalEl) {
         myTotalEl.textContent = formatDuration(total);
       }
+      if (ringEl) {
+        const progress = computeRingProgress(myMember, now);
+        ringEl.style.strokeDashoffset = String(RING_CIRCUMFERENCE * (1 - progress));
+      }
     }
 
     let combinedSec = 0;
-    roomMembers.forEach((m) => {
+    let maxSec = 1;
+    const totals = roomMembers.map((m) => {
       const sec = computeLiveTotalSec(m, now);
       combinedSec += sec;
-      const el = document.querySelector<HTMLElement>(`[data-sr-member-time="${m.memberKey}"]`);
+      if (sec > maxSec) maxSec = sec;
+      return { key: m.memberKey, sec };
+    });
+
+    totals.forEach(({ key, sec }) => {
+      const el = document.querySelector<HTMLElement>(`[data-sr-member-time="${key}"]`);
       if (el) el.textContent = formatDuration(sec);
+      const bar = document.querySelector<HTMLElement>(`[data-sr-member-bar="${key}"]`);
+      if (bar) bar.style.width = `${Math.max(4, Math.round((sec / maxSec) * 100))}%`;
     });
     const combinedEl = document.getElementById('srCombinedTime');
     if (combinedEl) combinedEl.textContent = formatDuration(combinedSec);
@@ -774,22 +815,22 @@ export function initStudyRooms(): void {
     if (!session || !session.hash) {
       bodyEl.innerHTML = `
         <div class="sr-auth-gate">
-          <div class="w-12 h-12 rounded-2xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto mb-3">
+          <div class="sr-auth-icon">
             <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
             </svg>
           </div>
-          <h4 class="text-sm sm:text-base font-bold text-slate-900 dark:text-white text-center">
-            ${en ? 'Sign in to join Study Rooms' : 'Çalışma Odaları için Giriş Yap'}
+          <h4 class="text-[15px] font-bold text-slate-900 dark:text-white text-center">
+            ${en ? 'Sign in to study together' : 'Beraber çalışmak için giriş yap'}
           </h4>
           <p class="text-xs text-slate-500 dark:text-slate-400 text-center mt-1.5 max-w-xs mx-auto leading-relaxed">
             ${
               en
-                ? 'Sign in with your student ID to create rooms, invite classmates, and see live study timers together.'
-                : 'Öğrenci numaranla giriş yaparak oda kurabilir, arkadaşlarını davet edebilir ve kim ne kadar çalışıyor canlı takip edebilirsin.'
+                ? 'Sign in with your student ID to create study rooms, invite classmates by code, and track study time live.'
+                : 'Öğrenci numaranla giriş yaparak çalışma odası kurabilir, arkadaşlarını kodla davet edebilir ve kimin ne kadar çalıştığını canlı görebilirsin.'
             }
           </p>
-          <button id="btnSrLoginNow" type="button" class="ios-press mt-4 w-full max-w-[240px] mx-auto flex items-center justify-center gap-2 min-h-[42px] px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow-sm transition">
+          <button id="btnSrLoginNow" type="button" class="ios-press sr-primary-btn mt-5 max-w-[240px] mx-auto">
             <span>${en ? 'Sign In with Student ID' : 'Öğrenci Girişi Yap'}</span>
           </button>
         </div>
@@ -811,6 +852,7 @@ export function initStudyRooms(): void {
         (m) => m.status === 'studying' && !isMemberStaleStudying(m, now)
       ).length;
       const combinedSec = sorted.reduce((acc, m) => acc + computeLiveTotalSec(m, now), 0);
+      const maxMemberSec = Math.max(1, ...sorted.map((m) => computeLiveTotalSec(m, now)));
       const myTotalSec = computeLiveTotalSec(myMember, now);
       const myClockDisplay =
         myMember.mode !== 'stopwatch'
@@ -821,37 +863,44 @@ export function initStudyRooms(): void {
             )
           : formatDuration(myTotalSec);
 
+      const ringProgress = computeRingProgress(myMember, now);
+      const ringDashOffset = RING_CIRCUMFERENCE * (1 - ringProgress);
       const quickSubjects = getTodayQuickSubjects();
       const canCloseRoom = session.hash === activeRoom.creatorKey || session.isAdmin;
 
+      const statusLabel =
+        myMember.status === 'studying'
+          ? en
+            ? 'Focusing'
+            : 'Çalışıyor'
+          : myMember.status === 'break'
+            ? en
+              ? 'On break'
+              : 'Molada'
+            : en
+              ? 'Paused'
+              : 'Duraklatıldı';
+
       bodyEl.innerHTML = `
-        <div class="space-y-3">
-          <!-- Room Meta & Code Bar -->
-          <div class="sr-room-banner">
-            <div class="min-w-0">
-              <div class="flex items-center gap-1.5 flex-wrap">
-                <span class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">${escapeHtml(activeRoom.name)}</span>
-                ${
-                  activeRoom.topic
-                    ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 truncate max-w-[160px]">${escapeHtml(activeRoom.topic)}</span>`
-                    : ''
-                }
-              </div>
-              <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                ${studyingCount} ${en ? 'studying now' : 'kişi çalışıyor'} · ${sorted.length} ${en ? 'online' : 'kişi odada'} · ${en ? 'Total' : 'Toplam'}: <strong id="srCombinedTime" class="tabular-nums text-slate-700 dark:text-slate-200">${formatDuration(combinedSec)}</strong>
-              </p>
+        <div class="sr-room-flow">
+          <!-- Room Action Bar -->
+          <div class="sr-room-meta-bar">
+            <div class="text-[11.5px] text-slate-600 dark:text-slate-300 font-medium tabular-nums truncate">
+              <strong class="text-slate-900 dark:text-white">${studyingCount}</strong> ${en ? 'studying' : 'çalışıyor'}
+              <span class="mx-1 text-slate-400">·</span>
+              ${en ? 'Room total' : 'Toplam'} <strong id="srCombinedTime" class="text-slate-900 dark:text-white">${formatDuration(combinedSec)}</strong>
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
-              <button id="btnSrCopyCode" type="button" class="ios-press sr-code-pill" title="${en ? 'Copy invite code' : 'Davet kodunu kopyala'}">
+              <button id="btnSrCopyCode" type="button" class="ios-press sr-code-btn" title="${en ? 'Copy invite code' : 'Davet kodunu kopyala'}">
                 <span class="font-mono font-bold tracking-wider">#${escapeHtml(activeRoom.code)}</span>
-                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
+                <svg class="w-3.5 h-3.5 opacity-80" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
               </button>
-              <button id="btnSrLeaveRoom" type="button" class="ios-press px-2.5 h-8 rounded-full ios-pill-control text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+              <button id="btnSrLeaveRoom" type="button" class="ios-press px-2.5 h-8 rounded-full ios-pill-control text-[11px] font-semibold text-rose-600 dark:text-rose-400 whitespace-nowrap">
                 ${en ? 'Leave' : 'Ayrıl'}
               </button>
               ${
                 canCloseRoom
-                  ? `<button id="btnSrDeleteRoom" type="button" class="ios-press px-2.5 h-8 rounded-full bg-rose-500/15 text-[11px] font-bold text-rose-700 dark:text-rose-300" title="${en ? 'Close room for everyone' : 'Odayı kapat'}">
+                  ? `<button id="btnSrDeleteRoom" type="button" class="ios-press px-2.5 h-8 rounded-full bg-rose-500/12 text-[11px] font-bold text-rose-600 dark:text-rose-400 whitespace-nowrap" title="${en ? 'Close room for everyone' : 'Odayı kapat'}">
                       ${en ? 'Close' : 'Kapat'}
                     </button>`
                   : ''
@@ -859,35 +908,33 @@ export function initStudyRooms(): void {
             </div>
           </div>
 
-          <!-- Personal Timer Card -->
-          <div class="sr-timer-card">
-            <div class="sr-mode-row">
-              <button type="button" data-sr-mode="stopwatch" class="ios-press sr-mode-btn ${myMember.mode === 'stopwatch' ? 'is-active' : ''}">${en ? 'Stopwatch' : 'Kronometre'}</button>
-              <button type="button" data-sr-mode="pomodoro25" class="ios-press sr-mode-btn ${myMember.mode === 'pomodoro25' ? 'is-active' : ''}">Pomodoro 25/5</button>
-              <button type="button" data-sr-mode="pomodoro50" class="ios-press sr-mode-btn ${myMember.mode === 'pomodoro50' ? 'is-active' : ''}">50/10</button>
+          <!-- Timer Section -->
+          <div class="sr-timer-section">
+            <div class="admin-seg-group w-full grid grid-cols-3" role="group" aria-label="${en ? 'Timer Mode' : 'Zamanlayıcı Modu'}">
+              <button type="button" data-sr-mode="stopwatch" class="admin-seg-chip ios-press text-center ${myMember.mode === 'stopwatch' ? 'is-active' : ''}">${en ? 'Stopwatch' : 'Kronometre'}</button>
+              <button type="button" data-sr-mode="pomodoro25" class="admin-seg-chip ios-press text-center ${myMember.mode === 'pomodoro25' ? 'is-active' : ''}">25 / 5</button>
+              <button type="button" data-sr-mode="pomodoro50" class="admin-seg-chip ios-press text-center ${myMember.mode === 'pomodoro50' ? 'is-active' : ''}">50 / 10</button>
             </div>
 
-            <div class="text-center py-2">
-              <div id="srMyClockDisplay" class="sr-clock-digits tabular-nums">${myClockDisplay}</div>
-              <div class="flex items-center justify-center gap-2 mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                <span class="sr-status-badge is-${myMember.status}">
-                  ${
-                    myMember.status === 'studying'
-                      ? en
-                        ? 'Studying'
-                        : 'Çalışıyor'
-                      : myMember.status === 'break'
-                        ? en
-                          ? 'On Break'
-                          : 'Molada'
-                        : en
-                          ? 'Paused'
-                          : 'Duraklatıldı'
-                  }
-                </span>
+            <div class="sr-dial-wrap">
+              <svg class="sr-dial-svg" viewBox="0 0 132 132" aria-hidden="true">
+                <circle class="sr-dial-track" cx="66" cy="66" r="${RING_RADIUS}" />
+                <circle
+                  id="srRingProgress"
+                  class="sr-dial-fill is-${myMember.status}"
+                  cx="66"
+                  cy="66"
+                  r="${RING_RADIUS}"
+                  stroke-dasharray="${RING_CIRCUMFERENCE.toFixed(2)}"
+                  stroke-dashoffset="${ringDashOffset.toFixed(2)}"
+                />
+              </svg>
+              <div class="sr-dial-center">
+                <div id="srMyClockDisplay" class="sr-clock-digits tabular-nums">${myClockDisplay}</div>
+                <div class="sr-status-line is-${myMember.status}">${statusLabel}</div>
                 ${
                   myMember.mode !== 'stopwatch'
-                    ? `<span>${en ? 'Room total' : 'Oda toplamı'}: <strong id="srMyTotalDisplay" class="tabular-nums text-slate-800 dark:text-slate-200">${formatDuration(myTotalSec)}</strong></span>`
+                    ? `<div class="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">${en ? 'Total' : 'Toplam'} <span id="srMyTotalDisplay" class="font-semibold text-slate-700 dark:text-slate-200">${formatDuration(myTotalSec)}</span></div>`
                     : ''
                 }
               </div>
@@ -904,28 +951,28 @@ export function initStudyRooms(): void {
               <button id="btnSrReset" type="button" class="ios-press sr-ctrl-btn is-neutral">${en ? 'Reset' : 'Sıfırla'}</button>
             </div>
 
-            <!-- Current Subject Input -->
-            <div class="pt-2 space-y-1.5">
+            <!-- Current Study Topic -->
+            <div class="pt-1 space-y-2">
               <div class="flex items-center gap-1.5">
                 <input
                   id="srSubjectInput"
                   type="text"
                   maxlength="80"
                   value="${escapeHtml(myMember.subject)}"
-                  placeholder="${en ? 'What are you studying? (e.g. Histology)' : 'Şu an ne çalışıyorsun? (ör. Histoloji)'}"
-                  class="flex-1 min-w-0 ios-pill-control rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+                  placeholder="${en ? 'What are you studying? (e.g. Histology)' : 'Ne çalışıyorsun? (ör. Histoloji)'}"
+                  class="flex-1 min-w-0 ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/35"
                 />
-                <button id="btnSrSaveSubject" type="button" class="ios-press px-3 py-2 rounded-xl bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 text-xs font-bold shrink-0">
+                <button id="btnSrSaveSubject" type="button" class="ios-press sr-subtle-action px-3.5 min-h-[38px] rounded-2xl text-xs font-bold shrink-0">
                   ${en ? 'Set' : 'Kaydet'}
                 </button>
               </div>
               ${
                 quickSubjects.length > 0
-                  ? `<div class="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5">
+                  ? `<div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
                       ${quickSubjects
                         .map(
                           (sub) => `
-                        <button type="button" data-sr-quick-sub="${escapeHtml(sub)}" class="ios-press px-2 py-1 rounded-full ios-pill-control text-[10.5px] font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap shrink-0">
+                        <button type="button" data-sr-quick-sub="${escapeHtml(sub)}" class="ios-press px-2.5 py-1 rounded-full ios-pill-control text-[11px] font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap shrink-0">
                           ${escapeHtml(sub)}
                         </button>
                       `
@@ -937,23 +984,25 @@ export function initStudyRooms(): void {
             </div>
           </div>
 
-          <!-- Friends Live Leaderboard -->
-          <div class="space-y-1.5">
-            <div class="flex items-center justify-between px-1">
+          <!-- Friends Live Board -->
+          <div class="space-y-2">
+            <div class="flex items-center justify-between px-0.5">
               <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                ${en ? 'Live Study Board' : 'Canlı Çalışma Listesi'}
+                ${en ? 'Live Study Board' : 'Canlı Çalışma Sıralaması'}
               </span>
-              <span class="text-[10.5px] font-semibold text-emerald-600 dark:text-emerald-400">
-                ● ${en ? 'Real-time' : 'Anlık'}
+              <span class="text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                ${sorted.length} ${en ? 'members' : 'kişi'}
               </span>
             </div>
-            <div class="space-y-1.5">
+
+            <div class="sr-board-list">
               ${sorted
                 .map((m, idx) => {
                   const isMe = m.memberKey === session.hash;
                   const stale = isMemberStaleStudying(m, now);
                   const effStatus = stale ? 'paused' : m.status;
                   const total = computeLiveTotalSec(m, now);
+                  const pct = Math.max(4, Math.round((total / maxMemberSec) * 100));
                   const statusText =
                     effStatus === 'studying'
                       ? en
@@ -966,29 +1015,30 @@ export function initStudyRooms(): void {
                         : en
                           ? 'Paused'
                           : 'Beklemede';
+                  const metaParts = [statusText, m.group ? `${en ? 'G' : 'Grup-'}${m.group}` : '', m.subject]
+                    .filter(Boolean)
+                    .join(' · ');
                   return `
                     <div class="sr-member-row ${isMe ? 'is-me' : ''}">
-                      <div class="flex items-center gap-2.5 min-w-0">
-                        <span class="sr-rank-badge ${idx === 0 ? 'is-gold' : idx === 1 ? 'is-silver' : idx === 2 ? 'is-bronze' : ''}">
-                          ${idx + 1}
-                        </span>
-                        <div class="sr-avatar">
-                          <span>${escapeHtml(getInitials(m.name))}</span>
-                          <span class="sr-avatar-dot is-${effStatus}"></span>
-                        </div>
-                        <div class="min-w-0">
-                          <div class="flex items-center gap-1.5">
-                            <span class="text-xs font-bold text-slate-900 dark:text-white truncate">${escapeHtml(m.name)}</span>
-                            ${isMe ? `<span class="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">(${en ? 'You' : 'Sen'})</span>` : ''}
-                            ${m.group ? `<span class="px-1.5 py-0.2 rounded-md text-[9.5px] font-semibold bg-slate-500/12 text-slate-600 dark:text-slate-300 shrink-0">${escapeHtml(m.group)}</span>` : ''}
+                      <div class="flex items-center justify-between gap-2.5">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                          <span class="sr-rank-num ${idx === 0 ? 'is-top' : ''} tabular-nums">${idx + 1}</span>
+                          <div class="sr-avatar is-${effStatus}">
+                            <span>${escapeHtml(getInitials(m.name))}</span>
                           </div>
-                          <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                            <span class="sr-inline-status is-${effStatus}">${statusText}</span>${m.subject ? ` · ${escapeHtml(m.subject)}` : ''}
-                          </p>
+                          <div class="min-w-0">
+                            <p class="text-[12.5px] font-bold text-slate-900 dark:text-white truncate">
+                              ${escapeHtml(m.name)}${isMe ? ` <span class="sr-you-tag">(${en ? 'You' : 'Sen'})</span>` : ''}
+                            </p>
+                            <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.25">
+                              <span class="sr-inline-status is-${effStatus}">${escapeHtml(metaParts)}</span>
+                            </p>
+                          </div>
                         </div>
+                        <span data-sr-member-time="${escapeHtml(m.memberKey)}" class="text-[13px] font-bold tabular-nums text-slate-900 dark:text-white shrink-0">${formatDuration(total)}</span>
                       </div>
-                      <div class="text-right shrink-0">
-                        <span data-sr-member-time="${escapeHtml(m.memberKey)}" class="text-xs sm:text-sm font-bold tabular-nums text-slate-900 dark:text-white">${formatDuration(total)}</span>
+                      <div class="sr-member-bar-track" aria-hidden="true">
+                        <div data-sr-member-bar="${escapeHtml(m.memberKey)}" class="sr-member-bar-fill is-${effStatus}" style="width: ${pct}%"></div>
                       </div>
                     </div>
                   `;
@@ -1063,122 +1113,188 @@ export function initStudyRooms(): void {
       return;
     }
 
-    // 3) Lobby View (Join by Code + Create Room + Public Rooms)
+    // 3) Lobby View — Native iOS Segmented Tabs (Join | Create)
+    const quickTopics = getTodayQuickSubjects();
+
     bodyEl.innerHTML = `
-      <div class="space-y-3.5">
-        <!-- Join by Invite Code -->
-        <form id="srJoinCodeForm" class="sr-lobby-card" novalidate>
-          <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
-            ${en ? 'Join with Invite Code' : 'Davet Koduyla Katıl'}
-          </p>
-          <div class="flex items-center gap-2">
-            <input
-              id="srCodeInput"
-              type="text"
-              maxlength="6"
-              autocomplete="off"
-              placeholder="ÖRN: TIP482"
-              class="flex-1 min-w-0 ios-pill-control rounded-xl px-3.5 py-2.5 text-xs sm:text-sm font-mono uppercase tracking-widest text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
-            />
-            <button type="submit" ${busyAction ? 'disabled' : ''} class="ios-press px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shrink-0 transition">
-              ${en ? 'Join' : 'Katıl'}
-            </button>
-          </div>
-          ${
-            lobbyError
-              ? `<p class="text-[11.5px] font-semibold text-rose-600 dark:text-rose-400 mt-2">${escapeHtml(lobbyError)}</p>`
-              : ''
-          }
-        </form>
-
-        <!-- Create New Room -->
-        <div class="sr-lobby-card">
-          <button id="btnSrToggleCreate" type="button" class="ios-press w-full flex items-center justify-between gap-2 text-left">
-            <div class="flex items-center gap-2">
-              <span class="w-7 h-7 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center font-bold text-sm">+</span>
-              <div>
-                <p class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">${en ? 'Create Study Room' : 'Yeni Çalışma Odası Oluştur'}</p>
-                <p class="text-[11px] text-slate-500 dark:text-slate-400">${en ? 'Get a 6-character code to share with friends' : 'Arkadaşlarınla paylaşacağın 6 haneli oda kodu al'}</p>
-              </div>
-            </div>
-            <span class="text-xs font-bold text-emerald-600 dark:text-emerald-400">${showCreateForm ? '−' : '+'}</span>
+      <div class="space-y-4">
+        <div class="admin-seg-group w-full grid grid-cols-2" role="tablist">
+          <button type="button" data-sr-tab="join" role="tab" aria-selected="${lobbyTab === 'join'}" class="admin-seg-chip ios-press text-center ${lobbyTab === 'join' ? 'is-active' : ''}">
+            ${en ? 'Join Room' : 'Odaya Katıl'}
           </button>
-
-          ${
-            showCreateForm
-              ? `<form id="srCreateRoomForm" class="mt-3 pt-3 border-t border-slate-200/60 dark:border-slate-800/80 space-y-2.5" novalidate>
-                  <input
-                    id="srRoomNameInput"
-                    type="text"
-                    maxlength="60"
-                    placeholder="${en ? 'Room name (e.g. Committee 2 Biochem)' : 'Oda adı (ör. Kurul 2 Biyokimya Kampı)'}"
-                    class="w-full ios-pill-control rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
-                  />
-                  <input
-                    id="srRoomTopicInput"
-                    type="text"
-                    maxlength="80"
-                    placeholder="${en ? 'Topic / Committee (optional)' : 'Konu / Kurul etiketi (isteğe bağlı)'}"
-                    class="w-full ios-pill-control rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
-                  />
-                  <label class="flex items-center justify-between gap-2 px-1 py-0.5 cursor-pointer select-none">
-                    <span class="text-xs font-medium text-slate-700 dark:text-slate-300">
-                      ${en ? 'List in public rooms (friends can also join by code)' : 'Açık odalarda göster (gizli odalara sadece kodla girilir)'}
-                    </span>
-                    <input id="srRoomPublicInput" type="checkbox" checked class="w-4 h-4 accent-emerald-600 rounded" />
-                  </label>
-                  <button type="submit" ${busyAction ? 'disabled' : ''} class="ios-press w-full min-h-[40px] py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow-sm transition">
-                    ${busyAction ? (en ? 'Creating...' : 'Oluşturuluyor...') : en ? 'Create & Enter Room' : 'Odayı Kur ve Gir'}
-                  </button>
-                </form>`
-              : ''
-          }
+          <button type="button" data-sr-tab="create" role="tab" aria-selected="${lobbyTab === 'create'}" class="admin-seg-chip ios-press text-center ${lobbyTab === 'create' ? 'is-active' : ''}">
+            ${en ? 'Create Room' : 'Oda Oluştur'}
+          </button>
         </div>
 
-        <!-- Active Public Rooms -->
-        <div class="space-y-1.5">
-          <div class="flex items-center justify-between px-1">
-            <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              ${en ? 'Active Class Rooms' : 'Aktif Çalışma Odaları'}
-            </span>
-            <span class="text-[11px] font-semibold text-slate-400 tabular-nums">${publicRooms.length}</span>
-          </div>
-          ${
-            publicRooms.length === 0
-              ? `<div class="sr-empty-rooms">
-                  <p class="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                    ${en ? 'No active public rooms yet' : 'Şu an açık çalışma odası yok'}
-                  </p>
-                  <p class="text-[11px] text-slate-400 mt-0.5">
-                    ${en ? 'Create the first room and invite your classmates!' : 'İlk odayı sen kur ve arkadaşlarını davet et!'}
-                  </p>
-                </div>`
-              : `<div class="space-y-2">
-                  ${publicRooms
-                    .map(
-                      (r) => `
-                    <button type="button" data-sr-join-id="${escapeHtml(r.id)}" class="ios-press sr-public-room-item">
-                      <div class="min-w-0 text-left">
-                        <div class="flex items-center gap-1.5">
-                          <span class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">${escapeHtml(r.name)}</span>
-                          <span class="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-slate-500/12 text-slate-600 dark:text-slate-300 shrink-0">#${escapeHtml(r.code)}</span>
-                        </div>
-                        <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                          ${escapeHtml(r.creatorName)}${r.topic ? ` · ${escapeHtml(r.topic)}` : ''}
-                        </p>
-                      </div>
-                      <span class="px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold shrink-0 tabular-nums">
-                        ${r.activeCount} ${en ? 'online' : 'kişi'}
-                      </span>
+        ${
+          lobbyError
+            ? `<p class="text-xs font-semibold text-rose-600 dark:text-rose-400 px-1">${escapeHtml(lobbyError)}</p>`
+            : ''
+        }
+
+        ${
+          lobbyTab === 'join'
+            ? `
+          <!-- Join by Code -->
+          <form id="srJoinCodeForm" class="space-y-1.5" novalidate>
+            <label for="srCodeInput" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 px-0.5">
+              ${en ? 'Invite Code' : 'Davet Kodu'}
+            </label>
+            <div class="flex items-center gap-2">
+              <input
+                id="srCodeInput"
+                type="text"
+                maxlength="6"
+                autocomplete="off"
+                placeholder="${en ? 'E.G. TIP482' : 'ÖRN: TIP482'}"
+                class="flex-1 min-w-0 ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-mono uppercase tracking-widest text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/35"
+              />
+              <button type="submit" ${busyAction ? 'disabled' : ''} class="ios-press sr-primary-btn !w-auto px-5 shrink-0">
+                ${en ? 'Join' : 'Katıl'}
+              </button>
+            </div>
+          </form>
+
+          <!-- Active Public Rooms -->
+          <div class="space-y-2 pt-1">
+            <div class="flex items-center justify-between px-0.5">
+              <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                ${en ? 'Active Public Rooms' : 'Açık Çalışma Odaları'}
+              </span>
+              <span class="text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums">${publicRooms.length}</span>
+            </div>
+
+            ${
+              publicRooms.length === 0
+                ? `<div class="sr-empty-rooms">
+                    <p class="text-[13px] font-semibold text-slate-700 dark:text-slate-200">
+                      ${en ? 'No active public rooms yet' : 'Şu an açık çalışma odası yok'}
+                    </p>
+                    <p class="text-[11.5px] text-slate-500 dark:text-slate-400 mt-1">
+                      ${en ? 'Switch to Create Room to start a live session and share the code.' : 'Oda Oluştur sekmesinden ilk odayı kurup kodunu arkadaşlarınla paylaşabilirsin.'}
+                    </p>
+                    <button id="btnSrGoCreate" type="button" class="ios-press sr-subtle-action mt-3 px-4 py-2 rounded-full text-xs font-bold">
+                      ${en ? 'Create first room' : 'İlk odayı oluştur'}
                     </button>
-                  `
-                    )
-                    .join('')}
-                </div>`
-          }
-        </div>
+                  </div>`
+                : `<div class="sr-board-list">
+                    ${publicRooms
+                      .map(
+                        (r) => `
+                      <button type="button" data-sr-join-id="${escapeHtml(r.id)}" class="ios-press sr-public-room-row">
+                        <div class="min-w-0 text-left">
+                          <p class="text-[13px] font-bold text-slate-900 dark:text-white truncate">${escapeHtml(r.name)}</p>
+                          <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                            ${escapeHtml(r.creatorName)}${r.topic ? ` · ${escapeHtml(r.topic)}` : ''} · <span class="font-mono">#${escapeHtml(r.code)}</span>
+                          </p>
+                        </div>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                          <span class="text-xs font-semibold text-slate-600 dark:text-slate-300 tabular-nums">${r.activeCount} ${en ? 'online' : 'kişi'}</span>
+                          <svg class="w-4 h-4 text-slate-400 dark:text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/>
+                          </svg>
+                        </div>
+                      </button>
+                    `
+                      )
+                      .join('')}
+                  </div>`
+            }
+          </div>
+        `
+            : `
+          <!-- Create Room Form -->
+          <form id="srCreateRoomForm" class="space-y-3" novalidate>
+            <div class="space-y-1.5">
+              <label for="srRoomNameInput" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 px-0.5">
+                ${en ? 'Room Name' : 'Oda Adı'}
+              </label>
+              <input
+                id="srRoomNameInput"
+                type="text"
+                maxlength="60"
+                placeholder="${en ? 'e.g. Committee 2 Biochem Sprint' : 'ör. Kurul 2 Biyokimya Kampı'}"
+                class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/35"
+              />
+            </div>
+
+            <div class="space-y-1.5">
+              <label for="srRoomTopicInput" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 px-0.5">
+                ${en ? 'Topic (Optional)' : 'Konu / Ders (İsteğe Bağlı)'}
+              </label>
+              <input
+                id="srRoomTopicInput"
+                type="text"
+                maxlength="80"
+                placeholder="${en ? 'e.g. Histology & Anatomy' : 'ör. Histoloji ve Anatomi'}"
+                class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/35"
+              />
+              ${
+                quickTopics.length > 0
+                  ? `<div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5">
+                      ${quickTopics
+                        .map(
+                          (t) => `
+                        <button type="button" data-sr-create-topic="${escapeHtml(t)}" class="ios-press px-2.5 py-1 rounded-full ios-pill-control text-[11px] font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap shrink-0">
+                          ${escapeHtml(t)}
+                        </button>
+                      `
+                        )
+                        .join('')}
+                    </div>`
+                  : ''
+              }
+            </div>
+
+            <div class="pt-2 border-t border-slate-200/60 dark:border-slate-800/80 flex items-center justify-between gap-3">
+              <div class="min-w-0">
+                <p class="text-xs font-semibold text-slate-900 dark:text-white">
+                  ${en ? 'Public Room' : 'Açık Oda'}
+                </p>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400">
+                  ${en ? 'Listed for classmates; off = invite code only' : 'Listede görünür; kapalıysa sadece 6 haneli kodla girilir'}
+                </p>
+              </div>
+              <button
+                id="btnSrTogglePublic"
+                type="button"
+                role="switch"
+                aria-checked="${createIsPublic}"
+                class="ios-press sr-ios-switch ${createIsPublic ? 'is-on' : ''}"
+              >
+                <span class="sr-ios-switch-knob"></span>
+              </button>
+            </div>
+
+            <button type="submit" ${busyAction ? 'disabled' : ''} class="ios-press sr-primary-btn">
+              ${busyAction ? (en ? 'Creating...' : 'Oluşturuluyor...') : en ? 'Create & Enter Room' : 'Odayı Kur ve Gir'}
+            </button>
+          </form>
+        `
+        }
       </div>
     `;
+
+    bodyEl.querySelectorAll<HTMLButtonElement>('[data-sr-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const next = btn.getAttribute('data-sr-tab') as LobbyTab;
+        if (next && next !== lobbyTab) {
+          getBridge()?.triggerHaptic('selection');
+          lobbyTab = next;
+          lobbyError = '';
+          render();
+        }
+      });
+    });
+
+    document.getElementById('btnSrGoCreate')?.addEventListener('click', () => {
+      getBridge()?.triggerHaptic('selection');
+      lobbyTab = 'create';
+      lobbyError = '';
+      render();
+      (document.getElementById('srRoomNameInput') as HTMLInputElement | null)?.focus();
+    });
 
     document.getElementById('srJoinCodeForm')?.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -1186,22 +1302,30 @@ export function initStudyRooms(): void {
       if (input) void joinByCode(input.value);
     });
 
-    document.getElementById('btnSrToggleCreate')?.addEventListener('click', () => {
+    document.getElementById('btnSrTogglePublic')?.addEventListener('click', () => {
       getBridge()?.triggerHaptic('selection');
-      showCreateForm = !showCreateForm;
-      lobbyError = '';
-      render();
-      if (showCreateForm) {
-        (document.getElementById('srRoomNameInput') as HTMLInputElement | null)?.focus();
+      createIsPublic = !createIsPublic;
+      const sw = document.getElementById('btnSrTogglePublic');
+      if (sw) {
+        sw.setAttribute('aria-checked', String(createIsPublic));
+        sw.classList.toggle('is-on', createIsPublic);
       }
+    });
+
+    bodyEl.querySelectorAll<HTMLButtonElement>('[data-sr-create-topic]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const val = btn.getAttribute('data-sr-create-topic') || '';
+        const topicEl = document.getElementById('srRoomTopicInput') as HTMLInputElement | null;
+        if (topicEl) topicEl.value = val;
+        getBridge()?.triggerHaptic('selection');
+      });
     });
 
     document.getElementById('srCreateRoomForm')?.addEventListener('submit', (e) => {
       e.preventDefault();
       const nameEl = document.getElementById('srRoomNameInput') as HTMLInputElement | null;
       const topicEl = document.getElementById('srRoomTopicInput') as HTMLInputElement | null;
-      const pubEl = document.getElementById('srRoomPublicInput') as HTMLInputElement | null;
-      void createRoom(nameEl?.value || '', topicEl?.value || '', Boolean(pubEl?.checked ?? true));
+      void createRoom(nameEl?.value || '', topicEl?.value || '', createIsPublic);
     });
 
     bodyEl.querySelectorAll<HTMLButtonElement>('[data-sr-join-id]').forEach((btn) => {
@@ -1216,7 +1340,6 @@ export function initStudyRooms(): void {
     });
   };
 
-  // Auto-reconnect if student was in a room before refresh
   const tryRestoreSavedRoom = async () => {
     if (activeRoom || !db || isFirebaseQuotaExceeded()) return;
     const session = getSession();
@@ -1296,7 +1419,6 @@ export function initStudyRooms(): void {
     if (modalOpen) render();
   });
 
-  // Pause active timer cleanly on page hide / tab close so elapsed time is saved
   window.addEventListener('pagehide', () => {
     if (!activeRoom || !myMember || myMember.status !== 'studying') return;
     const now = Date.now();
