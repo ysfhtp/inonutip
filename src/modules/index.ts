@@ -13,6 +13,8 @@ import { initBottomSheet } from './bottomSheet.ts';
 import { initOfflineSupport } from './offlineSupport.ts';
 import { initBackNavigation } from './backNavigation.ts';
 import { initIosEnhancements } from './iosEnhancements.ts';
+import { initAiAssistant } from './aiAssistant.ts';
+import { initStudyRooms } from './studyRooms.ts';
 
 export function initModularMenus(): void {
   initLiveStore();
@@ -29,6 +31,8 @@ export function initModularMenus(): void {
     initStudentFeedback();
     initFoodRatings();
     initAdminExtras();
+    initAiAssistant();
+    initStudyRooms();
     initIosEnhancements();
   });
 }

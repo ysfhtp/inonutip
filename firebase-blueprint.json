@@ -326,6 +326,45 @@
         "updatedAtMs": { "type": "number" }
       },
       "required": ["id", "kind", "count", "revision", "updatedAtMs"]
+    },
+    "StudyRoom": {
+      "title": "StudyRoom",
+      "description": "Collaborative real-time study room where logged-in students track study sessions together",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "maxLength": 6, "pattern": "^[A-Z0-9]{6}$" },
+        "name": { "type": "string", "maxLength": 60 },
+        "topic": { "type": "string", "maxLength": 80 },
+        "isPublic": { "type": "boolean" },
+        "creatorKey": { "type": "string", "maxLength": 32, "pattern": "^[a-f0-9]{32}$" },
+        "creatorName": { "type": "string", "maxLength": 80 },
+        "activeCount": { "type": "number" },
+        "createdAtMs": { "type": "number" },
+        "updatedAtMs": { "type": "number" }
+      },
+      "required": ["id", "code", "name", "topic", "isPublic", "creatorKey", "creatorName", "activeCount", "createdAtMs", "updatedAtMs"]
+    },
+    "StudyRoomMember": {
+      "title": "StudyRoomMember",
+      "description": "Live study timer state and cumulative duration for a logged-in student inside a study room",
+      "type": "object",
+      "properties": {
+        "memberKey": { "type": "string", "maxLength": 32, "pattern": "^[a-f0-9]{32}$" },
+        "name": { "type": "string", "maxLength": 80 },
+        "group": { "type": "string", "maxLength": 12 },
+        "prog": { "type": "string", "enum": ["", "tr", "en"], "maxLength": 2 },
+        "status": { "type": "string", "enum": ["studying", "break", "paused"], "maxLength": 12 },
+        "mode": { "type": "string", "enum": ["stopwatch", "pomodoro25", "pomodoro50"], "maxLength": 16 },
+        "subject": { "type": "string", "maxLength": 80 },
+        "accumulatedSec": { "type": "number" },
+        "startedAtMs": { "type": "number" },
+        "pomodoroEndsAtMs": { "type": "number" },
+        "joinedAtMs": { "type": "number" },
+        "lastHeartbeatMs": { "type": "number" },
+        "updatedAtMs": { "type": "number" }
+      },
+      "required": ["memberKey", "name", "group", "prog", "status", "mode", "subject", "accumulatedSec", "startedAtMs", "pomodoroEndsAtMs", "joinedAtMs", "lastHeartbeatMs", "updatedAtMs"]
     }
   },
   "firestore": {
@@ -418,6 +457,18 @@
         "$ref": "#/entities/ReadStat"
       },
       "description": "Unique read/view counts for announcements and emergency banner"
+    },
+    "/studyRooms/{roomId}": {
+      "schema": {
+        "$ref": "#/entities/StudyRoom"
+      },
+      "description": "Collaborative real-time study rooms created by logged-in students"
+    },
+    "/studyRooms/{roomId}/members/{memberId}": {
+      "schema": {
+        "$ref": "#/entities/StudyRoomMember"
+      },
+      "description": "Real-time study timer and status documents for each member inside a study room"
     }
   }
 }

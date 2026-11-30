@@ -348,8 +348,16 @@ body[data-active-tab="food"] .ambient-bottom {
 }
 
 .ios-glass-bar {
-  background: transparent;
-  border-bottom: 0.5px solid transparent;
+  background: rgba(244, 247, 252, 0.78);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+  border-bottom: 0.5px solid rgba(15, 23, 42, 0.08);
+}
+.dark .ios-glass-bar {
+  background: rgba(11, 15, 25, 0.78);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+  border-bottom: 0.5px solid rgba(255, 255, 255, 0.09);
 }
 
 /* PWA Install Button Visibility Control (Auto-hidden when installed or in standalone mode) */

@@ -284,5 +284,64 @@ service cloud.firestore {
         );
       allow delete: if isValidId(statId);
     }
+
+    function isValidMemberHash(h) {
+      return h is string && h.size() == 32 && h.matches('^[a-f0-9]{32}$');
+    }
+
+    function isValidStudyRoom(data, roomId) {
+      return data.keys().hasAll(['id', 'code', 'name', 'topic', 'isPublic', 'creatorKey', 'creatorName', 'activeCount', 'createdAtMs', 'updatedAtMs']) &&
+        data.keys().hasOnly(['id', 'code', 'name', 'topic', 'isPublic', 'creatorKey', 'creatorName', 'activeCount', 'createdAtMs', 'updatedAtMs']) &&
+        isValidId(data.id) && data.id == roomId &&
+        data.code is string && data.code.size() == 6 && data.code.matches('^[A-Z0-9]{6}$') &&
+        data.name is string && data.name.size() > 0 && data.name.size() <= 60 &&
+        data.topic is string && data.topic.size() <= 80 &&
+        data.isPublic is bool &&
+        isValidMemberHash(data.creatorKey) &&
+        data.creatorName is string && data.creatorName.size() > 0 && data.creatorName.size() <= 80 &&
+        (data.activeCount is int || data.activeCount is float) && data.activeCount >= 0 && data.activeCount <= 200 &&
+        (data.createdAtMs is int || data.createdAtMs is float) && data.createdAtMs >= 0 &&
+        (data.updatedAtMs is int || data.updatedAtMs is float) && data.updatedAtMs >= 0;
+    }
+
+    function isValidStudyRoomMember(data, memberId) {
+      return data.keys().hasAll(['memberKey', 'name', 'group', 'prog', 'status', 'mode', 'subject', 'accumulatedSec', 'startedAtMs', 'pomodoroEndsAtMs', 'joinedAtMs', 'lastHeartbeatMs', 'updatedAtMs']) &&
+        data.keys().hasOnly(['memberKey', 'name', 'group', 'prog', 'status', 'mode', 'subject', 'accumulatedSec', 'startedAtMs', 'pomodoroEndsAtMs', 'joinedAtMs', 'lastHeartbeatMs', 'updatedAtMs']) &&
+        isValidMemberHash(data.memberKey) && data.memberKey == memberId &&
+        data.name is string && data.name.size() > 0 && data.name.size() <= 80 &&
+        data.group is string && data.group.size() <= 12 &&
+        data.prog is string && data.prog.size() <= 2 && data.prog in ['', 'tr', 'en'] &&
+        data.status is string && data.status in ['studying', 'break', 'paused'] &&
+        data.mode is string && data.mode in ['stopwatch', 'pomodoro25', 'pomodoro50'] &&
+        data.subject is string && data.subject.size() <= 80 &&
+        (data.accumulatedSec is int || data.accumulatedSec is float) && data.accumulatedSec >= 0 && data.accumulatedSec <= 864000 &&
+        (data.startedAtMs is int || data.startedAtMs is float) && data.startedAtMs >= 0 &&
+        (data.pomodoroEndsAtMs is int || data.pomodoroEndsAtMs is float) && data.pomodoroEndsAtMs >= 0 &&
+        (data.joinedAtMs is int || data.joinedAtMs is float) && data.joinedAtMs >= 0 &&
+        (data.lastHeartbeatMs is int || data.lastHeartbeatMs is float) && data.lastHeartbeatMs >= 0 &&
+        (data.updatedAtMs is int || data.updatedAtMs is float) && data.updatedAtMs >= 0;
+    }
+
+    match /studyRooms/{roomId} {
+      allow get: if isValidId(roomId);
+      allow list: if true;
+      allow create: if isValidId(roomId) && isValidStudyRoom(request.resource.data, roomId);
+      allow update: if isValidId(roomId) &&
+        isValidStudyRoom(request.resource.data, roomId) &&
+        request.resource.data.creatorKey == resource.data.creatorKey &&
+        request.resource.data.code == resource.data.code &&
+        request.resource.data.createdAtMs == resource.data.createdAtMs;
+      allow delete: if isValidId(roomId);
+
+      match /members/{memberId} {
+        allow get: if isValidId(roomId) && isValidMemberHash(memberId);
+        allow list: if isValidId(roomId);
+        allow create, update: if isValidId(roomId) &&
+          isValidMemberHash(memberId) &&
+          exists(/databases/$(database)/documents/studyRooms/$(roomId)) &&
+          isValidStudyRoomMember(request.resource.data, memberId);
+        allow delete: if isValidId(roomId) && isValidMemberHash(memberId);
+      }
+    }
   }
 }

@@ -147,6 +147,15 @@ declare global {
       close: () => void;
       matchLesson: (slot: { title?: string; code?: string }) => unknown;
     };
+    __INONU_AI_ASSISTANT__?: {
+      open: (prefillPrompt?: string) => void;
+      close: () => void;
+      ask: (prompt: string) => void;
+    };
+    __INONU_STUDY_ROOMS__?: {
+      open: () => void;
+      close: () => void;
+    };
   }
 }
 

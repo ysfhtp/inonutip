@@ -157,6 +157,8 @@ function initUniversalIosSheets(): void {
     { modalId: 'instructorModal', cardId: 'instructorModalCard', close: () => bridge.closeModalById('instructorModal') },
     { modalId: 'studentFeedbackModal', cardId: 'studentFeedbackCard', close: () => window.__INONU_FEEDBACK__?.close() },
     { modalId: 'pdfArchiveModal', cardId: 'pdfArchiveCard', close: () => window.__INONU_PDF_ARCHIVE__?.close() },
+    { modalId: 'aiAssistantModal', cardId: 'aiAssistantCard', close: () => window.__INONU_AI_ASSISTANT__?.close() },
+    { modalId: 'studyRoomsModal', cardId: 'studyRoomsCard', close: () => window.__INONU_STUDY_ROOMS__?.close() },
   ];
 
   // Bind immediately for static DOM modals, and retry once on next frame for dynamically mounted module modals
@@ -258,6 +260,13 @@ function initStudentSlotContextMenu(): {
     }
 
     rows.push({
+      action: 'ask-ai',
+      label: isEn ? 'Ask AI About This Lesson' : 'Bu Dersi Yapay Zekaya Sor',
+      icon: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z"/></svg>',
+      tone: 'text-indigo-600 dark:text-indigo-400',
+    });
+
+    rows.push({
       action: 'copy',
       label: isEn ? 'Copy Lesson Info' : 'Ders Bilgisini Kopyala',
       icon: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>',
@@ -310,6 +319,11 @@ function initStudentSlotContextMenu(): {
       }
     } else if (action === 'instructor' && slot.instructor) {
       bridge.openInstructorModalByName(slot.instructor);
+    } else if (action === 'ask-ai') {
+      const prompt = isEn
+        ? `Summarize key medical concepts for the lesson "${slot.title}"${slot.instructor ? ` by ${slot.instructor}` : ''}.`
+        : `"${slot.title}"${slot.instructor ? ` (${slot.instructor})` : ''} dersinin temel kavramlarını özetler misin?`;
+      window.__INONU_AI_ASSISTANT__?.ask(prompt);
     } else if (action === 'copy') {
       const text = [
         [slot.date, slot.time].filter(Boolean).join(' • '),

@@ -85,6 +85,8 @@ function getActiveLayerCount(): number {
   if (isStandardModalOpen('adminDateTimeModal')) count++;
   if (isStandardModalOpen('adminSlotQuickModal')) count++;
   if (isAnyAdminInlinePickerOpen()) count++;
+  if (isModuleOverlayOpen('aiAssistantModal')) count++;
+  if (isModuleOverlayOpen('studyRoomsModal')) count++;
   if (isModuleOverlayOpen('studentFeedbackModal')) count++;
   if (isModuleOverlayOpen('pdfArchiveModal')) count++;
   if (isStandardModalOpen('foodPhotoModal')) count++;
@@ -137,7 +139,15 @@ function closeTopmostLayer(includeTabs = true): boolean {
     return closedOv || closedLegacy;
   }
 
-  // 2. Modular Liquid-Glass overlays (Anonymous Feedback & PDF Archive)
+  // 2. Modular Liquid-Glass overlays (AI Assistant, Study Rooms, Feedback & PDF Archive)
+  if (isModuleOverlayOpen('aiAssistantModal') && window.__INONU_AI_ASSISTANT__) {
+    window.__INONU_AI_ASSISTANT__.close();
+    return true;
+  }
+  if (isModuleOverlayOpen('studyRoomsModal') && window.__INONU_STUDY_ROOMS__) {
+    window.__INONU_STUDY_ROOMS__.close();
+    return true;
+  }
   if (isModuleOverlayOpen('studentFeedbackModal') && window.__INONU_FEEDBACK__) {
     window.__INONU_FEEDBACK__.close();
     return true;
