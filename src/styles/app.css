@@ -13,7 +13,7 @@ html {
   text-rendering: optimizeLegibility;
 }
 html.dark {
-  background-color: #070b14;
+  background-color: #050507;
 }
 html.modal-open {
   overflow: hidden !important;
@@ -82,7 +82,7 @@ html.modal-open #appNav {
   background: #f4f7fd;
 }
 .dark .ios-ambient-bg {
-  background: #070b14;
+  background: #050507;
 }
 
 /* İki odaklı ambiyans aydınlatması: Biri alttan, biri yukarılardan, derin ve çok yumuşak */
@@ -373,10 +373,10 @@ body[data-active-tab="food"] .ambient-bottom {
     inset 0 1px 0 rgba(255, 255, 255, 0.86);
 
   /* Tier 2: Floating Navigation Chrome (Header, Dock, Toasts, PTR) */
-  --glass-chrome-bg: rgba(255, 255, 255, 0.50);
-  --glass-header-bg: rgba(246, 249, 255, 0.54);
-  --glass-chrome-border: rgba(255, 255, 255, 0.78);
-  --glass-chrome-filter: saturate(210%) blur(30px);
+  --glass-chrome-bg: rgba(255, 255, 255, 0.54);
+  --glass-header-bg: rgba(246, 249, 255, 0.56);
+  --glass-chrome-border: rgba(255, 255, 255, 0.80);
+  --glass-chrome-filter: saturate(155%) blur(28px);
   --glass-chrome-shadow:
     0 12px 32px -10px rgba(15, 23, 42, 0.12),
     0 2px 6px -2px rgba(15, 23, 42, 0.05),
@@ -402,22 +402,22 @@ body[data-active-tab="food"] .ambient-bottom {
 }
 
 html.dark {
-  --ios-separator: rgba(148, 163, 184, 0.22);
+  --ios-separator: rgba(255, 255, 255, 0.12);
 
-  --glass-card-bg: rgba(17, 24, 39, 0.42);
-  --glass-card-border: rgba(255, 255, 255, 0.14);
-  --glass-card-filter: saturate(200%) blur(28px);
+  --glass-card-bg: rgba(10, 10, 14, 0.44);
+  --glass-card-border: rgba(255, 255, 255, 0.13);
+  --glass-card-filter: saturate(175%) blur(26px);
   --glass-card-shadow:
-    0 10px 30px -12px rgba(0, 0, 0, 0.48),
+    0 10px 30px -12px rgba(0, 0, 0, 0.58),
     inset 0 1px 0 rgba(255, 255, 255, 0.11);
 
-  --glass-chrome-bg: rgba(15, 23, 42, 0.48);
-  --glass-header-bg: rgba(11, 17, 30, 0.52);
-  --glass-chrome-border: rgba(255, 255, 255, 0.16);
-  --glass-chrome-filter: saturate(210%) blur(30px);
+  --glass-chrome-bg: rgba(8, 8, 11, 0.64);
+  --glass-header-bg: rgba(7, 7, 10, 0.58);
+  --glass-chrome-border: rgba(255, 255, 255, 0.14);
+  --glass-chrome-filter: saturate(128%) blur(26px);
   --glass-chrome-shadow:
-    0 14px 36px -10px rgba(0, 0, 0, 0.56),
-    inset 0 1px 0 rgba(255, 255, 255, 0.13);
+    0 14px 36px -10px rgba(0, 0, 0, 0.68),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
 
   --glass-sheet-bg: rgba(8, 8, 11, 0.46);
   --glass-sheet-border: rgba(255, 255, 255, 0.14);
@@ -430,9 +430,9 @@ html.dark {
   --glass-backdrop-filter: saturate(145%) blur(13px);
 
   --glass-pill-bg: rgba(255, 255, 255, 0.08);
-  --glass-pill-border: rgba(255, 255, 255, 0.14);
-  --glass-sub-bg: rgba(255, 255, 255, 0.06);
-  --glass-sub-border: rgba(255, 255, 255, 0.10);
+  --glass-pill-border: rgba(255, 255, 255, 0.13);
+  --glass-sub-bg: rgba(255, 255, 255, 0.055);
+  --glass-sub-border: rgba(255, 255, 255, 0.09);
 }
 
 .ios-glass {
@@ -1353,7 +1353,7 @@ body {
   background: rgba(255, 255, 255, 0.30);
 }
 .dark .slot-card-dimmed {
-  background: rgba(15, 23, 42, 0.28);
+  background: rgba(8, 8, 11, 0.32);
 }
 .slot-card-dimmed > div {
   opacity: 0.56;
@@ -1367,7 +1367,7 @@ body {
   background: rgba(255, 255, 255, 0.36);
 }
 .dark .slot-card-secondary {
-  background: rgba(15, 23, 42, 0.34);
+  background: rgba(10, 10, 13, 0.38);
 }
 .slot-card-secondary > div {
   opacity: 0.72;
@@ -1426,8 +1426,8 @@ body {
   transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), width 0.28s cubic-bezier(0.22, 1, 0.36, 1), height 0.28s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease;
 }
 .dark .segmented-pill-indicator {
-  background: rgba(30, 41, 59, 0.95);
-  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.32);
+  background: rgba(26, 26, 30, 0.92);
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.42);
 }
 .segmented-pill-indicator-blue {
   background: var(--palette-accent, #2563eb) !important;

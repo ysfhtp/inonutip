@@ -581,12 +581,12 @@ export function initInonuApp() {
     'medical-blue': {
       lightTop: '#eef2f7',
       lightScrolled: '#f4f7fc',
-      darkTop: '#071022',
-      darkWeekly: '#061326',
-      darkSearch: '#0a0d24',
-      darkInfo: '#080e22',
-      darkFood: '#141008',
-      darkScrolled: '#0e1422',
+      darkTop: '#050507',
+      darkWeekly: '#050507',
+      darkSearch: '#050507',
+      darkInfo: '#050507',
+      darkFood: '#070605',
+      darkScrolled: '#08080b',
     },
     'surgical-navy': {
       lightTop: '#e4ecfb',
@@ -2953,6 +2953,20 @@ export function initInonuApp() {
     return items;
   }
 
+  let searchLazyObserver: IntersectionObserver | null = null;
+  let searchLazyScrollHandler: (() => void) | null = null;
+
+  function teardownSearchLazyLoader() {
+    if (searchLazyObserver) {
+      searchLazyObserver.disconnect();
+      searchLazyObserver = null;
+    }
+    if (searchLazyScrollHandler) {
+      window.removeEventListener('scroll', searchLazyScrollHandler);
+      searchLazyScrollHandler = null;
+    }
+  }
+
   function renderSearchView() {
     const lang = state.lang;
     const loc = I18N[lang];
@@ -2964,6 +2978,7 @@ export function initInonuApp() {
     const resultsContainer = document.getElementById('searchResultsContainer');
     const statsBar = document.getElementById('searchStatsBar');
     const seq = ++searchRenderSeq;
+    teardownSearchLazyLoader();
     resultsContainer.innerHTML = '';
 
     const index = getSearchIndex(lang);
@@ -2985,16 +3000,16 @@ export function initInonuApp() {
       return;
     }
 
-    const FIRST_BATCH = 35;
-    const CHUNK_SIZE = 60;
+    const FIRST_BATCH = 24;
+    const SCROLL_BATCH = 32;
     const firstFrag = document.createDocumentFragment();
     const firstLimit = Math.min(FIRST_BATCH, matches.length);
-    const searchBaseDelay = isTabSwitchRender ? 45 : 0;
+    const searchBaseDelay = isTabSwitchRender ? 36 : 0;
     for (let i = 0; i < firstLimit; i++) {
       const cardEl = createSlotCardElement(matches[i], { showDayFooter: true });
-      if (!suppressEntryStagger && i < 10) {
+      if (!suppressEntryStagger && i < 8) {
         cardEl.classList.add('ios-stagger-item');
-        cardEl.style.setProperty('--stagger-delay', `${searchBaseDelay + i * 28}ms`);
+        cardEl.style.setProperty('--stagger-delay', `${searchBaseDelay + i * 24}ms`);
       }
       firstFrag.appendChild(cardEl);
     }
@@ -3002,20 +3017,66 @@ export function initInonuApp() {
 
     if (matches.length > FIRST_BATCH) {
       let cursor = FIRST_BATCH;
-      const appendNextChunk = () => {
+      const sentinel = document.createElement('div');
+      sentinel.id = 'searchLazySentinel';
+      sentinel.setAttribute('aria-hidden', 'true');
+      sentinel.style.cssText = 'height:1px;width:100%;pointer-events:none;';
+      resultsContainer.appendChild(sentinel);
+
+      const loadMoreIfNeeded = () => {
         if (seq !== searchRenderSeq || state.activeTab !== 'search') return;
-        const end = Math.min(cursor + CHUNK_SIZE, matches.length);
+        if (cursor >= matches.length) {
+          teardownSearchLazyLoader();
+          if (sentinel.parentNode) sentinel.remove();
+          return;
+        }
+        const end = Math.min(cursor + SCROLL_BATCH, matches.length);
         const frag = document.createDocumentFragment();
         for (let i = cursor; i < end; i++) {
           frag.appendChild(createSlotCardElement(matches[i], { showDayFooter: true }));
         }
-        resultsContainer.appendChild(frag);
+        if (sentinel.parentNode === resultsContainer) {
+          resultsContainer.insertBefore(frag, sentinel);
+        } else {
+          resultsContainer.appendChild(frag);
+        }
         cursor = end;
-        if (cursor < matches.length) {
-          requestAnimationFrame(appendNextChunk);
+        if (cursor >= matches.length) {
+          teardownSearchLazyLoader();
+          if (sentinel.parentNode) sentinel.remove();
         }
       };
-      requestAnimationFrame(appendNextChunk);
+
+      const checkNearBottom = () => {
+        if (seq !== searchRenderSeq || state.activeTab !== 'search' || cursor >= matches.length) return;
+        const rect = sentinel.getBoundingClientRect();
+        if (rect.top <= window.innerHeight + 1150) {
+          loadMoreIfNeeded();
+        }
+      };
+
+      if (typeof IntersectionObserver !== 'undefined') {
+        searchLazyObserver = new IntersectionObserver(
+          (entries) => {
+            if (entries.some((e) => e.isIntersecting)) {
+              loadMoreIfNeeded();
+            }
+          },
+          { rootMargin: '1150px 0px' }
+        );
+        searchLazyObserver.observe(sentinel);
+      }
+
+      let scrollTicking = false;
+      searchLazyScrollHandler = () => {
+        if (scrollTicking) return;
+        scrollTicking = true;
+        requestAnimationFrame(() => {
+          scrollTicking = false;
+          checkNearBottom();
+        });
+      };
+      window.addEventListener('scroll', searchLazyScrollHandler, { passive: true });
     }
   }
 
