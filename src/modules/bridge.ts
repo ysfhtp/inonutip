@@ -92,6 +92,15 @@ export interface InonuBridge {
   openLessonPdfsForSlot: (slot: BridgeScheduleSlot) => boolean;
   getMaterialsCountForSlot: (slot: BridgeScheduleSlot) => number;
   hasNoteForSlot: (slot: BridgeScheduleSlot) => boolean;
+  getNoteForSlot?: (slot: BridgeScheduleSlot) => string;
+  openFoodPhotoForDish?: (dish: BridgeFoodDish, originEl?: HTMLElement | null) => void;
+  openAdminSlotQuickForSlot?: (slot: BridgeScheduleSlot) => void;
+  getSlotAdminCancelInfo?: (slot: BridgeScheduleSlot) => { isCancelled: boolean; reason: string };
+  runAdminSlotQuickAction?: (
+    slot: BridgeScheduleSlot,
+    action: 'toggle-cancel' | 'override' | 'add-pdf' | 'announce',
+    reason?: string
+  ) => Promise<boolean>;
   openDateTimePicker: (opts: {
     mode: 'date' | 'datetime';
     title: string;
@@ -106,6 +115,16 @@ export interface InonuBridge {
   };
 }
 
+export interface BridgeFoodDish {
+  title: string;
+  calories: string;
+  isoDate: string;
+  dateLabel?: string;
+  imageUrl?: string;
+  hasPhoto?: boolean;
+  foodTypeLabel?: string;
+}
+
 declare global {
   interface Window {
     __INONU_BRIDGE__?: InonuBridge;
@@ -114,8 +133,10 @@ declare global {
       closeTopmost: (includeTabs?: boolean) => boolean;
     };
     __INONU_IOS__?: {
-      openStudentSlotMenu: (slot: BridgeScheduleSlot) => void;
+      openStudentSlotMenu: (slot: BridgeScheduleSlot, originEl?: HTMLElement | null) => void;
+      openFoodDishMenu: (dish: BridgeFoodDish, originEl?: HTMLElement | null) => void;
       closeStudentSlotMenu: () => void;
+      syncSheetStackDepth: () => void;
     };
     __INONU_BOTTOM_SHEET__?: {
       open: () => void;

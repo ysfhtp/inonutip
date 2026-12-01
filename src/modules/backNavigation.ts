@@ -84,6 +84,7 @@ function getActiveLayerCount(): number {
 
   if (isStandardModalOpen('adminDateTimeModal')) count++;
   if (isStandardModalOpen('adminSlotQuickModal')) count++;
+  if (isModuleOverlayOpen('studentSlotContextModal')) count++;
   if (isAnyAdminInlinePickerOpen()) count++;
   if (isModuleOverlayOpen('aiAssistantModal')) count++;
   if (isModuleOverlayOpen('studyRoomsModal')) count++;
@@ -132,6 +133,10 @@ function closeTopmostLayer(includeTabs = true): boolean {
   }
   if (isStandardModalOpen('adminSlotQuickModal')) {
     return bridge.closeModalById('adminSlotQuickModal');
+  }
+  if (isModuleOverlayOpen('studentSlotContextModal') && window.__INONU_IOS__) {
+    window.__INONU_IOS__.closeStudentSlotMenu();
+    return true;
   }
   if (isAnyAdminInlinePickerOpen()) {
     const closedOv = closeAdminOvSlotPicker();

@@ -77,6 +77,98 @@ html.modal-open #appNav {
   pointer-events: none;
 }
 
+/* ==================== iOS SHEET STACK (BACKGROUND DEPTH RECESSION) ==================== */
+html.ios-sheet-stack-active .ios-ambient-bg,
+html.ios-sheet-stack-closing .ios-ambient-bg {
+  transition: filter 0.42s cubic-bezier(0.32, 0.72, 0, 1);
+}
+html.ios-sheet-stack-active .ios-ambient-bg {
+  filter: brightness(0.78);
+}
+html.dark.ios-sheet-stack-active .ios-ambient-bg {
+  filter: brightness(0.62);
+}
+
+html.ios-sheet-stack-active #appHeader,
+html.ios-sheet-stack-closing #appHeader {
+  transform-origin: 50% 0%;
+  transition:
+    transform 0.42s cubic-bezier(0.32, 0.72, 0, 1),
+    border-radius 0.42s cubic-bezier(0.32, 0.72, 0, 1),
+    filter 0.42s cubic-bezier(0.32, 0.72, 0, 1),
+    box-shadow 0.42s cubic-bezier(0.32, 0.72, 0, 1);
+  will-change: transform, border-radius, filter;
+}
+html.ios-sheet-stack-active #appHeader {
+  transform: translate3d(0, var(--sheet-ty, 10px), 0) scale(var(--sheet-scale, 0.94));
+  border-top-left-radius: var(--sheet-radius, 22px);
+  border-top-right-radius: var(--sheet-radius, 22px);
+  filter: brightness(var(--sheet-dim, 0.84));
+  overflow: hidden;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 12px 32px rgba(15, 23, 42, 0.16);
+}
+html.dark.ios-sheet-stack-active #appHeader {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 14px 36px rgba(0, 0, 0, 0.55);
+}
+html.ios-sheet-stack-closing #appHeader {
+  transform: translate3d(0, 0, 0) scale(1);
+  border-top-left-radius: 0px;
+  border-top-right-radius: 0px;
+  filter: brightness(1);
+}
+
+html.ios-sheet-stack-active #appMain,
+html.ios-sheet-stack-closing #appMain {
+  transform-origin: 50% var(--sheet-origin-y, 0px);
+  transition:
+    transform 0.42s cubic-bezier(0.32, 0.72, 0, 1),
+    border-radius 0.42s cubic-bezier(0.32, 0.72, 0, 1),
+    filter 0.42s cubic-bezier(0.32, 0.72, 0, 1);
+  will-change: transform, filter;
+}
+html.ios-sheet-stack-active #appMain {
+  transform: translate3d(0, var(--sheet-ty, 10px), 0) scale(var(--sheet-scale, 0.94));
+  border-radius: var(--sheet-radius, 22px);
+  filter: brightness(var(--sheet-dim, 0.84));
+}
+html.ios-sheet-stack-closing #appMain {
+  transform: translate3d(0, 0, 0) scale(1);
+  border-radius: 0px;
+  filter: brightness(1);
+}
+
+html.ios-sheet-stack-active #appNav:not(.is-keyboard-open) {
+  transform: translate3d(0, 6px, 0) scale(var(--sheet-scale, 0.94));
+  opacity: var(--sheet-nav-opacity, 0.62);
+}
+html.ios-sheet-stack-closing #appNav:not(.is-keyboard-open) {
+  transform: translate3d(0, 0, 0) scale(1);
+  opacity: 1;
+}
+
+/* Instant 1:1 finger tracking while swiping a mobile bottom sheet down */
+html.ios-sheet-stack-dragging #appHeader,
+html.ios-sheet-stack-dragging #appMain,
+html.ios-sheet-stack-dragging #appNav,
+html.ios-sheet-stack-dragging .ios-ambient-bg {
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.ios-sheet-stack-active #appHeader,
+  html.ios-sheet-stack-active #appMain,
+  html.ios-sheet-stack-active #appNav {
+    transform: none !important;
+    border-radius: 0 !important;
+    filter: none !important;
+    opacity: 1 !important;
+  }
+}
+
 .ios-ambient-bg {
   position: fixed;
   inset: 0;
@@ -2145,45 +2237,47 @@ html.dark .instructor-inline-btn:focus-visible {
 }
 .wa-ctx-overlay {
   background: var(--glass-backdrop-bg);
-  -webkit-backdrop-filter: var(--glass-backdrop-filter);
-  backdrop-filter: var(--glass-backdrop-filter);
+  background-image: radial-gradient(circle at 50% 35%, rgba(255, 255, 255, 0.08) 0%, rgba(15, 23, 42, 0.14) 100%);
+  -webkit-backdrop-filter: saturate(155%) blur(18px);
+  backdrop-filter: saturate(155%) blur(18px);
 }
 .dark .wa-ctx-overlay {
   background: var(--glass-backdrop-bg);
+  background-image: radial-gradient(circle at 50% 32%, color-mix(in oklab, var(--palette-accent, #38bdf8) 10%, transparent) 0%, rgba(0, 0, 0, 0.34) 100%);
 }
 .wa-ctx-overlay.is-entering {
-  animation: waBackdropIn 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: waBackdropIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .wa-ctx-overlay.is-leaving {
-  animation: waBackdropOut 0.16s ease-in forwards;
+  animation: waBackdropOut 0.18s ease-in forwards;
 }
 .wa-ctx-preview {
   transform-origin: center center;
   background: var(--glass-sheet-bg);
   -webkit-backdrop-filter: var(--glass-sheet-filter);
   backdrop-filter: var(--glass-sheet-filter);
-  border-color: var(--glass-sheet-border);
+  border: 1px solid var(--glass-sheet-border);
   box-shadow: var(--glass-sheet-shadow);
 }
 .wa-ctx-overlay.is-entering .wa-ctx-preview {
-  animation: waPreviewPopIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: waPreviewPopIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .wa-ctx-overlay.is-leaving .wa-ctx-preview {
-  animation: waPreviewPopOut 0.15s ease-in forwards;
+  animation: waPreviewPopOut 0.16s ease-in forwards;
 }
 .wa-ctx-menu {
   transform-origin: top left;
   background: var(--glass-sheet-bg);
   -webkit-backdrop-filter: var(--glass-sheet-filter);
   backdrop-filter: var(--glass-sheet-filter);
-  border-color: var(--glass-sheet-border);
+  border: 1px solid var(--glass-sheet-border);
   box-shadow: var(--glass-sheet-shadow);
 }
 .wa-ctx-overlay.is-entering .wa-ctx-menu {
-  animation: waMenuPopIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) 0.02s both;
+  animation: waMenuPopIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) 0.02s both;
 }
 .wa-ctx-overlay.is-leaving .wa-ctx-menu {
-  animation: waMenuPopOut 0.14s ease-in forwards;
+  animation: waMenuPopOut 0.15s ease-in forwards;
 }
 .wa-ctx-row {
   position: relative;
@@ -2216,21 +2310,33 @@ html.dark .instructor-inline-btn:focus-visible {
   background: rgba(148, 163, 184, 0.18);
 }
 
-/* ==================== STUDENT iOS PEEK & POP CONTEXT MENU ==================== */
+/* ==================== UNIFIED iOS CONTEXT MENU (PEEK & POP + ADMIN THEME) ==================== */
+.ios-ctx-source-lifted {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transition: opacity 0.14s ease !important;
+}
 .ios-ctx-overlay {
   position: fixed;
   inset: 0;
   z-index: 65;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   padding: max(1rem, env(safe-area-inset-top, 0px)) 1rem max(1rem, env(safe-area-inset-bottom, 0px));
   background: var(--glass-backdrop-bg);
-  -webkit-backdrop-filter: var(--glass-backdrop-filter);
-  backdrop-filter: var(--glass-backdrop-filter);
+  background-image: radial-gradient(circle at 50% 35%, rgba(255, 255, 255, 0.08) 0%, rgba(15, 23, 42, 0.14) 100%);
+  -webkit-backdrop-filter: saturate(155%) blur(18px);
+  backdrop-filter: saturate(155%) blur(18px);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+  overflow-y: auto;
+}
+.dark .ios-ctx-overlay {
+  background: var(--glass-backdrop-bg);
+  background-image: radial-gradient(circle at 50% 32%, color-mix(in oklab, var(--palette-accent, #38bdf8) 10%, transparent) 0%, rgba(0, 0, 0, 0.34) 100%);
 }
 .ios-ctx-overlay.hidden {
   display: none !important;
@@ -2242,38 +2348,137 @@ html.dark .instructor-inline-btn:focus-visible {
 }
 .ios-ctx-stack {
   width: 100%;
-  max-width: 340px;
+  max-width: 28rem;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  transform: translate3d(0, 12px, 0) scale(0.95);
-  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
-}
-.ios-ctx-overlay.is-open .ios-ctx-stack {
-  transform: translate3d(0, 0, 0) scale(1);
+  align-items: stretch;
+  gap: 0.75rem;
+  margin: auto 0;
 }
 .ios-ctx-peek {
-  border-radius: 22px;
-  padding: 14px 16px;
-  background: var(--glass-sheet-bg);
-  -webkit-backdrop-filter: var(--glass-sheet-filter);
-  backdrop-filter: var(--glass-sheet-filter);
-  border: 1px solid var(--glass-sheet-border);
-  box-shadow: var(--glass-sheet-shadow);
+  position: relative;
+  border-radius: 1.5rem;
+  padding: 1rem;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  will-change: transform;
+}
+.ios-ctx-food-photo-wrap {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 1rem;
+  overflow: hidden;
+  background: rgba(148, 163, 184, 0.14);
+}
+.ios-ctx-food-photo {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 .ios-ctx-menu {
+  width: 100%;
+  max-width: 300px;
+  align-self: flex-start;
   border-radius: 22px;
   overflow: hidden;
-  background: var(--glass-sheet-bg);
-  -webkit-backdrop-filter: var(--glass-sheet-filter);
-  backdrop-filter: var(--glass-sheet-filter);
-  border: 1px solid var(--glass-sheet-border);
-  box-shadow: var(--glass-sheet-shadow);
+  transform-origin: top left;
+  opacity: 0;
+  transform: translate3d(0, -8px, 0) scale(0.92);
+  transition:
+    transform 0.32s cubic-bezier(0.22, 1, 0.36, 1) 0.03s,
+    opacity 0.22s ease 0.03s;
+  will-change: transform, opacity;
+}
+@media (min-width: 640px) {
+  .ios-ctx-menu {
+    max-width: 320px;
+  }
+}
+.ios-ctx-overlay.is-open .ios-ctx-menu {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+@keyframes iosCtxPaneInRight {
+  from {
+    opacity: 0;
+    transform: translate3d(18px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+@keyframes iosCtxPaneInLeft {
+  from {
+    opacity: 0;
+    transform: translate3d(-18px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+.ios-ctx-pane {
+  display: flex;
+  flex-direction: column;
+}
+.ios-ctx-pane-in-right {
+  animation: iosCtxPaneInRight 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.ios-ctx-pane-in-left {
+  animation: iosCtxPaneInLeft 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.ios-ctx-subhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 0.5px solid rgba(148, 163, 184, 0.26);
+  background: rgba(15, 23, 42, 0.025);
+}
+.dark .ios-ctx-subhead {
+  border-bottom-color: rgba(148, 163, 184, 0.16);
+  background: rgba(255, 255, 255, 0.035);
+}
+.ios-ctx-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 8px 4px 4px;
+  margin-left: -4px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--palette-accent-active-light, #2563eb);
+  cursor: pointer;
+  transition: background-color 0.15s ease, transform 0.15s ease;
+}
+.dark .ios-ctx-back-btn {
+  color: var(--palette-accent-active-dark, #38bdf8);
+}
+.ios-ctx-back-btn:active {
+  transform: scale(0.95);
+  background: rgba(148, 163, 184, 0.16);
+}
+.ios-ctx-subhead-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #d97706;
+}
+.dark .ios-ctx-subhead-title {
+  color: #fbbf24;
 }
 .ios-ctx-row {
   position: relative;
   width: 100%;
-  padding: 13px 16px;
+  padding: 13.5px 16px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2282,35 +2487,26 @@ html.dark .instructor-inline-btn:focus-visible {
   border: 0;
   text-align: left;
   cursor: pointer;
-  color: #0f172a;
-  transition: background-color 0.15s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
 }
-.dark .ios-ctx-row {
-  color: #f8fafc;
+.ios-ctx-row.ios-ctx-row-cancel {
+  padding-top: 12px;
+  padding-bottom: 12px;
 }
-.ios-ctx-row + .ios-ctx-row::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 0.5px;
-  background: rgba(148, 163, 184, 0.26);
+.ios-ctx-row.ios-ctx-row-section-gap::before {
+  height: 4px;
+  background: rgba(148, 163, 184, 0.16);
 }
-.dark .ios-ctx-row + .ios-ctx-row::before {
-  background: rgba(255, 255, 255, 0.10);
+.dark .ios-ctx-row.ios-ctx-row-section-gap::before {
+  background: rgba(0, 0, 0, 0.30);
 }
-.ios-ctx-row:hover {
-  background: rgba(15, 23, 42, 0.045);
+.ios-ctx-row.ios-ctx-row-section-gap {
+  padding-top: 17px;
 }
-.dark .ios-ctx-row:hover {
-  background: rgba(255, 255, 255, 0.07);
+.ios-ctx-footer {
+  border-top: 0.5px solid rgba(148, 163, 184, 0.28);
 }
-.ios-ctx-row:active {
-  background: rgba(15, 23, 42, 0.08);
-}
-.dark .ios-ctx-row:active {
-  background: rgba(255, 255, 255, 0.11);
+.dark .ios-ctx-footer {
+  border-top-color: rgba(148, 163, 184, 0.18);
 }
 .ios-ctx-row-main {
   display: inline-flex;
@@ -2319,7 +2515,7 @@ html.dark .instructor-inline-btn:focus-visible {
   min-width: 0;
 }
 .ios-ctx-row-label {
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 600;
   line-height: 1.3;
 }

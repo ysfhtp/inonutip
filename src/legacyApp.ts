@@ -482,6 +482,7 @@ export function initInonuApp() {
   function syncModalScrollLock() {
     const hasOpenModal = Boolean(document.querySelector('.ios-safe-modal:not(.hidden), .ios-popover-backdrop:not(.hidden), #adminModal:not(.hidden), #adminSlotQuickModal:not(.hidden), #adminDateTimeModal:not(.hidden), #studentFeedbackModal:not(.hidden), #pdfArchiveModal:not(.hidden), #aiAssistantModal:not(.hidden), #studyRoomsModal:not(.hidden), #studentSlotContextModal:not(.hidden), #maintenanceGateOverlay:not(.hidden)'));
     document.documentElement.classList.toggle('modal-open', hasOpenModal);
+    window.__INONU_IOS__?.syncSheetStackDepth();
   }
 
   function openAnimatedModal(modal, card, onOpenFocus) {
@@ -2441,10 +2442,16 @@ export function initInonuApp() {
 
     row.appendChild(noteBtn);
 
-    const activeAdminSession = getActiveAuthSession();
-    if (activeAdminSession && activeAdminSession.isAdmin) {
-      bindAdminLongPress(card, () => openAdminSlotQuickModal(slot));
-    }
+    bindAdminLongPress(card, () => {
+      if (window.__INONU_IOS__?.openStudentSlotMenu) {
+        window.__INONU_IOS__.openStudentSlotMenu(slot, card);
+      } else {
+        const activeAdminSession = getActiveAuthSession();
+        if (activeAdminSession && activeAdminSession.isAdmin) {
+          openAdminSlotQuickModal(slot);
+        }
+      }
+    });
 
     card.appendChild(row);
 
@@ -4547,10 +4554,12 @@ export function initInonuApp() {
     const descStr = (item.food_desc || '').trim();
     const imgUrl = getFoodImageUrl(item);
     let hasValidPhoto = Boolean(imgUrl);
+    let dishImgEl = null;
 
     if (imgUrl) {
       placeholder.style.display = 'none';
       const img = document.createElement('img');
+      dishImgEl = img;
       img.src = imgUrl;
       img.alt = titleStr;
       img.loading = 'lazy';
@@ -4635,6 +4644,24 @@ export function initInonuApp() {
 
     card.appendChild(imgWrap);
     card.appendChild(body);
+
+    bindAdminLongPress(card, () => {
+      const fDt = parseISODate(isoDate);
+      const loc = I18N[state.lang];
+      const dateLabel = fDt ? `${fDt.getDate()} ${loc.months[fDt.getMonth()]} ${fDt.getFullYear()}` : isoDate;
+      window.__INONU_IOS__?.openFoodDishMenu(
+        {
+          title: titleStr,
+          calories: descStr,
+          isoDate,
+          dateLabel,
+          imageUrl: hasValidPhoto ? (dishImgEl?.currentSrc || dishImgEl?.src || imgUrl || '') : '',
+          hasPhoto: hasValidPhoto,
+        },
+        card
+      );
+    });
+
     return card;
   }
 
@@ -13261,7 +13288,7 @@ export function initInonuApp() {
         if (document.documentElement.classList.contains('modal-open')) return true;
         return Boolean(
           document.querySelector(
-            '.ios-safe-modal:not(.hidden), #adminModal:not(.hidden), .bs-overlay.is-open, .fb-overlay.is-open, .pdf-arch-overlay.is-open, .maint-overlay.is-open, .anat3d-overlay.is-open, .wa-ctx-overlay:not(.hidden)'
+            '.ios-safe-modal:not(.hidden), #adminModal:not(.hidden), .bs-overlay.is-open, .fb-overlay.is-open, .pdf-arch-overlay.is-open, .maint-overlay.is-open, .anat3d-overlay.is-open, .wa-ctx-overlay:not(.hidden), .ios-ctx-overlay:not(.hidden)'
           )
         );
       };
@@ -13521,6 +13548,9 @@ export function initInonuApp() {
         switch (id) {
           case 'adminDateTimeModal': closeAdminDateTimeModal(); return true;
           case 'adminSlotQuickModal': closeAdminSlotQuickModal(); return true;
+          case 'studentSlotContextModal':
+            window.__INONU_IOS__?.closeStudentSlotMenu();
+            return true;
           case 'adminPickers':
             toggleAdminMatPicker(null, false);
             toggleAdminCancelDatePicker(false);
@@ -13596,6 +13626,150 @@ export function initInonuApp() {
       },
       openMaterial: (mat: any) => {
         if (mat) openOrDownloadLessonMaterial(mat);
+      },
+      openNoteModalForSlot: (slot: any) => {
+        if (slot) openNoteModal(slot);
+      },
+      openInstructorModalByName: (name: string) => {
+        const clean = String(name || '').trim();
+        if (!clean) return;
+        const segments = splitInstructorNameSegments(clean);
+        const firstClickable = segments.find((s: any) => s.clickable);
+        openInstructorModal(firstClickable ? firstClickable.text : clean);
+      },
+      openLessonPdfsForSlot: (slot: any) => {
+        if (!slot) return false;
+        const mats = getSlotMaterials(slot);
+        if (!Array.isArray(mats) || mats.length === 0) return false;
+        if (mats.length === 1) {
+          openOrDownloadLessonMaterial(mats[0]);
+        } else {
+          openLessonPdfsModal(slot, mats);
+        }
+        return true;
+      },
+      getMaterialsCountForSlot: (slot: any) => {
+        if (!slot) return 0;
+        const mats = getSlotMaterials(slot);
+        return Array.isArray(mats) ? mats.length : 0;
+      },
+      hasNoteForSlot: (slot: any) => {
+        if (!slot) return false;
+        return Boolean(state.notes[`${slot.date}_${slot.slotNo}`]);
+      },
+      getNoteForSlot: (slot: any) => {
+        if (!slot) return '';
+        return String(state.notes[`${slot.date}_${slot.slotNo}`] || '').trim();
+      },
+      openFoodPhotoForDish: (dish: any, originEl?: HTMLElement | null) => {
+        if (!dish || !dish.imageUrl) return;
+        openFoodPhotoModal(dish.imageUrl, dish.title || '', dish.calories || '', dish.isoDate || '', originEl || null);
+      },
+      openAdminSlotQuickForSlot: (slot: any) => {
+        const session = getActiveAuthSession();
+        if (!session || !session.isAdmin || !slot) return;
+        openAdminSlotQuickModal(slot);
+      },
+      getSlotAdminCancelInfo: (slot: any) => {
+        if (!slot) return { isCancelled: false, reason: '' };
+        const prog = state.lang === 'en' ? 'en' : 'tr';
+        const info = getCancelledLessonInfo(slot, prog);
+        return {
+          isCancelled: Boolean(info),
+          reason: info?.reason || '',
+        };
+      },
+      runAdminSlotQuickAction: async (
+        slot: any,
+        action: 'toggle-cancel' | 'override' | 'add-pdf' | 'announce',
+        reason?: string
+      ) => {
+        const session = getActiveAuthSession();
+        if (!session || !session.isAdmin || !slot) return false;
+        const isEn = state.lang === 'en';
+        const prog = isEn ? 'en' : 'tr';
+
+        if (action === 'toggle-cancel') {
+          const api = window.__INONU_AUTH__;
+          const secret = ensureAdminSecretReady();
+          if (!api || !secret) return false;
+          const existing = getCancelledLessonInfo(slot, prog);
+          const secArg = secret === 'active' ? undefined : secret;
+          try {
+            if (existing) {
+              await api.deleteCancelledLesson(existing.id, secArg);
+              applyLoadedCancelledLessonsList(cancelledLessonsList.filter((x) => x.id !== existing.id));
+              pushAdminHistory({
+                label: isEn ? 'Lesson restored' : 'Ders geri alındı',
+                sub: `${slot.title} (${slot.date} · ${slot.slotNo}.)`,
+                undoType: 'restore_slot',
+                undoData: { date: slot.date, slotNo: slot.slotNo, targetProg: prog, reason: existing.reason || '' }
+              });
+              showToast(isEn ? 'Lesson restored.' : 'Ders iptali kaldırıldı.');
+            } else {
+              const reasonVal = String(reason || '').trim();
+              const saved = await api.saveCancelledLesson({
+                date: slot.date,
+                slotNo: slot.slotNo,
+                targetProg: prog,
+                reason: reasonVal
+              }, secArg);
+              applyLoadedCancelledLessonsList([...cancelledLessonsList.filter((x) => x.id !== saved.id), saved]);
+              pushAdminHistory({
+                label: isEn ? 'Lesson cancelled' : 'Ders iptal edildi',
+                sub: `${slot.title} (${slot.date} · ${slot.slotNo}.)`,
+                undoType: 'cancel_slot',
+                undoData: { id: saved.id }
+              });
+              showToast(isEn ? 'Lesson marked as cancelled.' : 'Ders iptal edildi.');
+            }
+            return true;
+          } catch (err) {
+            console.warn('Unified quick slot cancel error:', err);
+            showToast(I18N[state.lang].adminSaveErrorToast);
+            return false;
+          }
+        }
+
+        if (action === 'override') {
+          (window as any).__INONU_LIVE_EXTRAS__?.openOverrideEditor?.(slot);
+          return true;
+        }
+
+        if (action === 'add-pdf') {
+          adminState.editingMatId = '';
+          adminState.matProg = prog;
+          openAdminModal();
+          switchAdminTab('materials', false);
+          setAdminMatSelectedDate(slot.date);
+          populateAdminMatSlotSelect(slot.date, slot.slotNo);
+          const titleEl = document.getElementById('adminMatTitleInput') as HTMLInputElement | null;
+          if (titleEl && !titleEl.value) titleEl.value = slot.title || '';
+          return true;
+        }
+
+        if (action === 'announce') {
+          adminState.editingAnnId = '';
+          adminState.annTone = 'warn';
+          adminState.annActive = true;
+          adminState.annTargetGroup = '';
+          adminState.annTargetProg = prog;
+          openAdminModal();
+          switchAdminTab('announcements', false);
+          const tInp = document.getElementById('adminAnnTitleInput') as HTMLInputElement | null;
+          const mInp = document.getElementById('adminAnnMsgInput') as HTMLTextAreaElement | null;
+          if (tInp) tInp.value = `${slot.title}`;
+          if (mInp) {
+            mInp.value = isEn
+              ? `${slot.date} (${slot.time || ''}) - `
+              : `${slot.date} (${slot.time || ''}) dersi hakkında: `;
+          }
+          syncAdminAnnFormUI(false);
+          setTimeout(() => { if (mInp) mInp.focus(); }, 200);
+          return true;
+        }
+
+        return false;
       },
       openDateTimePicker: (opts: any) => openAdminDateTimeModal(opts),
       getLiveSummary: () => {
