@@ -1322,6 +1322,9 @@ export function initInonuApp() {
     if (!btn || !pill) return;
 
     setDockActiveVisual(tabName, !animate);
+    if (animate) {
+      window.__INONU_FX__?.triggerTabIconMorph(btn as HTMLElement);
+    }
     const tabIndex = Math.max(0, TAB_ORDER.indexOf(tabName));
 
     pill.setAttribute('data-active-tab', tabName);
@@ -1786,18 +1789,52 @@ export function initInonuApp() {
     closeAnimatedModal(document.getElementById('instructorModal'), document.getElementById('instructorModalCard'));
   }
 
-  function renderSlotDetailModalContent(mode, value) {
+  let activeInstructorTimeFilter: 'all' | 'upcoming' | 'past' = 'all';
+  let activeInstructorCommitteeFilter: number | null = null;
+
+  function extractInstructorTitleAndInitials(rawName: string, isEn: boolean) {
+    const clean = String(rawName || '').trim();
+    const titlePatterns: Array<{ rx: RegExp; tr: string; en: string }> = [
+      { rx: /^prof\.?\s*dr\.?\s+/i, tr: 'Prof. Dr.', en: 'Prof. Dr.' },
+      { rx: /^do[çc]\.?\s*dr\.?\s+/i, tr: 'Doç. Dr.', en: 'Assoc. Prof.' },
+      { rx: /^dr\.?\s*[öo][ğg]r\.?\s*[üu]yesi\.?\s+/i, tr: 'Dr. Öğr. Üyesi', en: 'Asst. Prof.' },
+      { rx: /^[öo][ğg]r\.?\s*g[öo]r\.?\s*(dr\.?)?\s+/i, tr: 'Öğr. Gör.', en: 'Lecturer' },
+      { rx: /^ar[şs]\.?\s*g[öo]r\.?\s*(dr\.?)?\s+/i, tr: 'Arş. Gör.', en: 'Res. Asst.' },
+      { rx: /^dr\.?\s+/i, tr: 'Dr.', en: 'Dr.' },
+    ];
+    let badge = isEn ? 'Instructor' : 'Öğretim Üyesi';
+    let bareName = clean;
+    for (const p of titlePatterns) {
+      if (p.rx.test(bareName)) {
+        badge = isEn ? p.en : p.tr;
+        bareName = bareName.replace(p.rx, '').trim();
+        break;
+      }
+    }
+    const words = bareName.split(/\s+/).filter(Boolean);
+    const initials =
+      words.length >= 2
+        ? `${words[0][0] || ''}${words[words.length - 1][0] || ''}`.toLocaleUpperCase('tr-TR')
+        : (words[0] || clean).slice(0, 2).toLocaleUpperCase('tr-TR');
+    return { badge, initials: initials || 'ÖÜ' };
+  }
+
+  function renderSlotDetailModalContent(mode, value, resetFilters = true) {
     const cleanVal = String(value || '').trim();
     if (!cleanVal) return;
     const modalMode = mode === 'code' ? 'code' : 'instructor';
     activeDetailModalMode = modalMode;
     activeDetailModalValue = cleanVal;
     activeInstructorModalName = cleanVal;
+    if (resetFilters) {
+      activeInstructorTimeFilter = 'all';
+      activeInstructorCommitteeFilter = null;
+    }
 
     const isEn = state.lang === 'en';
     const normTarget = cleanVal.toLocaleLowerCase('tr-TR');
     const days = getScheduleDays();
-    const matches = [];
+    const matches: Array<{ day: any; slot: any }> = [];
 
     days.forEach((d) => {
       (d.slots || []).forEach((s) => {
@@ -1819,23 +1856,31 @@ export function initInonuApp() {
       });
     });
 
+    const avatarEl = document.getElementById('instructorModalAvatar');
     const badgeEl = document.getElementById('instructorModalBadge');
     const titleEl = document.getElementById('instructorModalTitle');
     const metaEl = document.getElementById('instructorModalMeta');
     const nextBannerEl = document.getElementById('instructorNextBanner');
     const searchBtnEl = document.getElementById('btnInstructorShowInSearch');
+    const summaryEl = document.getElementById('instructorProfileSummary');
+    const filterBarEl = document.getElementById('instructorFilterBar');
     const listEl = document.getElementById('instructorLessonsList');
 
+    const { badge: parsedTitleBadge, initials } = extractInstructorTitleAndInitials(cleanVal, isEn);
+
+    if (avatarEl) {
+      avatarEl.textContent = modalMode === 'code' ? cleanVal.slice(0, 3).toLocaleUpperCase('tr-TR') : initials;
+    }
     if (badgeEl) {
       badgeEl.textContent = modalMode === 'code'
         ? (isEn ? 'Course Code' : 'Ders Kodu')
-        : (isEn ? 'Instructor' : 'Öğretim Üyesi');
+        : parsedTitleBadge;
     }
     if (titleEl) titleEl.textContent = cleanVal;
     if (metaEl) {
       metaEl.textContent = isEn
-        ? `${matches.length} ${matches.length === 1 ? 'Lesson' : 'Lessons'} • EN`
-        : `${matches.length} Ders • TR`;
+        ? `${matches.length} ${matches.length === 1 ? 'Hour' : 'Hours'} • EN`
+        : `${matches.length} Ders Saati • TR`;
     }
     if (searchBtnEl) {
       searchBtnEl.textContent = isEn ? 'Show in Search' : 'Aramada Göster';
@@ -1843,6 +1888,35 @@ export function initInonuApp() {
 
     const todayObj = getTodayDateObj();
     todayObj.setHours(0, 0, 0, 0);
+
+    // Aggregate committee hours, past vs upcoming, and unique uploaded PDFs
+    const committeeCounts = new Map<number, number>();
+    const uniquePdfs = new Map<string, any>();
+    let pastCount = 0;
+    let upcomingCount = 0;
+
+    matches.forEach(({ day, slot }) => {
+      const kNo = Number(day?.kurulNo) || 0;
+      committeeCounts.set(kNo, (committeeCounts.get(kNo) || 0) + 1);
+
+      const dt = parseDMY(slot.date);
+      if (dt && dt < todayObj) pastCount += 1;
+      else upcomingCount += 1;
+
+      const mats = getSlotMaterials(slot);
+      mats.forEach((mat) => {
+        if (!mat) return;
+        const mKey = String(mat.id || mat.pdfUrl || mat.pdfName || mat.title || '');
+        if (mKey && !uniquePdfs.has(mKey)) {
+          uniquePdfs.set(mKey, mat);
+        }
+      });
+    });
+
+    const sortedCommittees = Array.from(committeeCounts.entries()).sort((a, b) => a[0] - b[0]);
+    const pdfList = Array.from(uniquePdfs.values());
+    const maxCommHours = Math.max(1, ...sortedCommittees.map(([, c]) => c));
+
     const nextUpcoming = matches.find((m) => {
       const dt = parseDMY(m.slot.date);
       if (!dt || dt < todayObj) return false;
@@ -1859,28 +1933,186 @@ export function initInonuApp() {
       }
     }
 
+    // Render Profile Summary: 3-stat grid + Committee Distribution + Uploaded PDFs
+    if (summaryEl) {
+      summaryEl.innerHTML = '';
+      if (matches.length > 0) {
+        // 1) Stat Grid
+        const statGrid = document.createElement('div');
+        statGrid.className = 'inst-stat-grid';
+        statGrid.innerHTML = `
+          <div class="inst-stat-card">
+            <div class="text-base font-extrabold tabular-nums text-slate-900 dark:text-white leading-tight">${matches.length}</div>
+            <div class="text-[10px] font-bold text-slate-500 dark:text-slate-400 mt-0.5">${isEn ? 'Total Hours' : 'Toplam Saat'}</div>
+          </div>
+          <div class="inst-stat-card">
+            <div class="text-base font-extrabold tabular-nums text-blue-600 dark:text-sky-400 leading-tight">${sortedCommittees.length}</div>
+            <div class="text-[10px] font-bold text-slate-500 dark:text-slate-400 mt-0.5">${isEn ? 'Committees' : 'Kurul'}</div>
+          </div>
+          <div class="inst-stat-card">
+            <div class="text-base font-extrabold tabular-nums text-rose-600 dark:text-rose-400 leading-tight">${pdfList.length}</div>
+            <div class="text-[10px] font-bold text-slate-500 dark:text-slate-400 mt-0.5">${isEn ? 'Uploaded PDFs' : 'Yüklü PDF'}</div>
+          </div>
+        `;
+        summaryEl.appendChild(statGrid);
+
+        // 2) Committee Distribution Breakdown (click a committee row to filter lessons)
+        if (sortedCommittees.length > 0) {
+          const commSec = document.createElement('div');
+          commSec.className = 'inst-comm-section';
+          const commHdr = document.createElement('div');
+          commHdr.className = 'flex items-center justify-between gap-2 px-1';
+          commHdr.innerHTML = `
+            <span class="text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">${isEn ? 'Hours by Committee' : 'Kurullara Göre Ders Dağılımı'}</span>
+            ${
+              activeInstructorCommitteeFilter !== null
+                ? `<button type="button" id="btnClearInstCommFilter" class="text-[10.5px] font-bold text-blue-600 dark:text-sky-400">${isEn ? 'All' : 'Tümünü Gör'}</button>`
+                : `<span class="text-[10px] font-medium text-slate-400 dark:text-slate-500">${isEn ? 'Tap to filter' : 'Filtrelemek için bas'}</span>`
+            }
+          `;
+          commSec.appendChild(commHdr);
+
+          sortedCommittees.forEach(([kNo, hrs]) => {
+            const pct = Math.max(8, Math.round((hrs / maxCommHours) * 100));
+            const isSelected = activeInstructorCommitteeFilter === kNo;
+            const kLabel = kNo > 0
+              ? (isEn ? `Committee ${kNo}` : `Kurul ${kNo}`)
+              : (isEn ? 'General' : 'Genel');
+            const rowBtn = document.createElement('button');
+            rowBtn.type = 'button';
+            rowBtn.className = `inst-comm-row ${isSelected ? 'is-active' : ''}`;
+            rowBtn.innerHTML = `
+              <div class="flex items-center justify-between gap-2 text-[11.5px]">
+                <span class="font-bold text-slate-800 dark:text-slate-100">${escapeHtml(kLabel)}</span>
+                <span class="font-bold tabular-nums text-slate-600 dark:text-slate-300">${hrs} ${isEn ? (hrs === 1 ? 'hr' : 'hrs') : 'saat'}</span>
+              </div>
+              <div class="inst-comm-bar-track" aria-hidden="true">
+                <div class="inst-comm-bar-fill" style="width:${pct}%"></div>
+              </div>
+            `;
+            rowBtn.addEventListener('click', () => {
+              triggerHaptic('selection');
+              activeInstructorCommitteeFilter = isSelected ? null : kNo;
+              renderSlotDetailModalContent(modalMode, cleanVal, false);
+            });
+            commSec.appendChild(rowBtn);
+          });
+          summaryEl.appendChild(commSec);
+          commSec.querySelector('#btnClearInstCommFilter')?.addEventListener('click', () => {
+            triggerHaptic('selection');
+            activeInstructorCommitteeFilter = null;
+            renderSlotDetailModalContent(modalMode, cleanVal, false);
+          });
+        }
+
+        // 3) Uploaded PDFs for this Instructor / Course
+        if (pdfList.length > 0) {
+          const pdfSec = document.createElement('div');
+          pdfSec.className = 'inst-comm-section';
+          const pdfHdr = document.createElement('div');
+          pdfHdr.className = 'flex items-center justify-between gap-2 px-1';
+          pdfHdr.innerHTML = `
+            <span class="text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">${isEn ? 'Uploaded PDFs' : 'Yüklenen PDF’ler'}</span>
+            <span class="text-[10.5px] font-bold tabular-nums text-rose-600 dark:text-rose-400">${pdfList.length}</span>
+          `;
+          pdfSec.appendChild(pdfHdr);
+
+          pdfList.forEach((mat) => {
+            const pdfLabel = mat.title || mat.pdfName || (isEn ? 'Lesson PDF' : 'Ders PDF');
+            const sizeTxt = typeof mat.fileSize === 'number' && mat.fileSize > 0 ? formatPdfBytesLabel(mat.fileSize) : '';
+            const cached = isPdfCachedOnDevice(mat.id);
+            const pBtn = document.createElement('button');
+            pBtn.type = 'button';
+            pBtn.className = 'inst-pdf-chip ios-press';
+            pBtn.innerHTML = `
+              <div class="flex items-center gap-2 min-w-0">
+                <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+                <span class="text-xs font-bold truncate">${escapeHtml(pdfLabel)}</span>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                ${cached ? `<span class="px-1.5 py-0.5 rounded-full bg-emerald-500/18 text-emerald-700 dark:text-emerald-300 text-[9.5px] font-bold">${escapeHtml(I18N[state.lang].pdfCachedBadge)}</span>` : ''}
+                ${sizeTxt ? `<span class="text-[10px] opacity-80 tabular-nums font-semibold">${escapeHtml(sizeTxt)}</span>` : ''}
+              </div>
+            `;
+            pBtn.addEventListener('click', () => {
+              triggerHaptic('selection');
+              openOrDownloadLessonMaterial(mat);
+            });
+            pdfSec.appendChild(pBtn);
+          });
+          summaryEl.appendChild(pdfSec);
+        }
+      }
+    }
+
+    // 4) Segmented Filter Bar (All | Upcoming | Past)
+    if (filterBarEl) {
+      if (matches.length > 0) {
+        filterBarEl.classList.remove('hidden');
+        filterBarEl.innerHTML = `
+          <div class="admin-seg-group w-full grid grid-cols-3" role="tablist">
+            <button type="button" data-inst-tf="all" class="admin-seg-chip ios-press text-center ${activeInstructorTimeFilter === 'all' ? 'is-active' : ''}">${isEn ? 'All' : 'Tümü'} (${matches.length})</button>
+            <button type="button" data-inst-tf="upcoming" class="admin-seg-chip ios-press text-center ${activeInstructorTimeFilter === 'upcoming' ? 'is-active' : ''}">${isEn ? 'Upcoming' : 'Gelecek'} (${upcomingCount})</button>
+            <button type="button" data-inst-tf="past" class="admin-seg-chip ios-press text-center ${activeInstructorTimeFilter === 'past' ? 'is-active' : ''}">${isEn ? 'Past' : 'Geçmiş'} (${pastCount})</button>
+          </div>
+        `;
+        filterBarEl.querySelectorAll<HTMLButtonElement>('[data-inst-tf]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const tf = btn.getAttribute('data-inst-tf') as 'all' | 'upcoming' | 'past';
+            if (tf && tf !== activeInstructorTimeFilter) {
+              triggerHaptic('selection');
+              activeInstructorTimeFilter = tf;
+              renderSlotDetailModalContent(modalMode, cleanVal, false);
+            }
+          });
+        });
+      } else {
+        filterBarEl.classList.add('hidden');
+        filterBarEl.innerHTML = '';
+      }
+    }
+
     if (!listEl) return;
     listEl.innerHTML = '';
-    if (matches.length === 0) {
+
+    const filteredMatches = matches.filter(({ day, slot }) => {
+      if (activeInstructorCommitteeFilter !== null) {
+        const kNo = Number(day?.kurulNo) || 0;
+        if (kNo !== activeInstructorCommitteeFilter) return false;
+      }
+      if (activeInstructorTimeFilter !== 'all') {
+        const dt = parseDMY(slot.date);
+        const isPastSlot = Boolean(dt && dt < todayObj);
+        if (activeInstructorTimeFilter === 'past' && !isPastSlot) return false;
+        if (activeInstructorTimeFilter === 'upcoming' && isPastSlot) return false;
+      }
+      return true;
+    });
+
+    if (filteredMatches.length === 0) {
       const empty = document.createElement('p');
       empty.className = 'text-xs text-slate-500 dark:text-slate-400 text-center py-6';
-      empty.textContent = isEn ? 'No lessons found in this schedule.' : 'Bu programda ders bulunamadı.';
+      empty.textContent = isEn ? 'No lessons in this filter.' : 'Bu filtrede ders bulunamadı.';
       listEl.appendChild(empty);
       return;
     }
 
     const frag = document.createDocumentFragment();
-    matches.forEach(({ day, slot }) => {
+    filteredMatches.forEach(({ day, slot }) => {
       const cancelInfo = getCancelledLessonInfo(slot);
       const isCancelled = Boolean(cancelInfo);
+      const dt = parseDMY(slot.date);
+      const isPastSlot = Boolean(dt && dt < todayObj);
+      const slotPdfs = getSlotMaterials(slot);
+
       const itemBtn = document.createElement('button');
       itemBtn.type = 'button';
-      itemBtn.className = `ios-press w-full text-left ios-pill-control rounded-2xl px-3 py-2.5 transition hover:bg-slate-500/10 space-y-1 ${isCancelled ? 'slot-card-cancelled' : ''}`;
+      itemBtn.className = `ios-press w-full text-left ios-pill-control rounded-2xl px-3 py-2.5 transition hover:bg-slate-500/10 space-y-1 ${isCancelled ? 'slot-card-cancelled' : ''} ${isPastSlot && !isCancelled ? 'opacity-80' : ''}`;
 
       const topLine = document.createElement('div');
       topLine.className = 'flex items-center justify-between gap-2 flex-wrap';
       const dateSpan = document.createElement('span');
-      dateSpan.className = 'text-[11px] font-bold text-blue-600 dark:text-blue-400 tabular-nums';
+      dateSpan.className = `text-[11px] font-bold tabular-nums ${isPastSlot ? 'text-slate-500 dark:text-slate-400' : 'text-blue-600 dark:text-blue-400'}`;
       dateSpan.textContent = `${slot.date} • ${day.dayName}`;
       const timeSpan = document.createElement('span');
       timeSpan.className = 'text-[11px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums';
@@ -1911,13 +2143,16 @@ export function initInonuApp() {
         itemBtn.appendChild(cancelRow);
       }
 
-      const subParts = [];
+      const subParts: string[] = [];
+      if (day?.kurulNo) subParts.push(isEn ? `Committee ${day.kurulNo}` : `Kurul ${day.kurulNo}`);
       if (modalMode === 'code') {
         if (slot.instructor) subParts.push(slot.instructor);
       } else {
         if (slot.code) subParts.push(slot.code);
       }
       if (slot.group) subParts.push(slot.group.toUpperCase());
+      if (isPastSlot) subParts.push(isEn ? 'Past' : 'Geçti');
+      if (slotPdfs.length > 0) subParts.push(`${slotPdfs.length} PDF`);
       if (subParts.length > 0) {
         const subEl = document.createElement('div');
         subEl.className = 'text-[10.5px] font-medium text-slate-500 dark:text-slate-400 truncate';
@@ -3824,6 +4059,9 @@ export function initInonuApp() {
         const dispTime = nextUpcoming.item.startTime && nextUpcoming.item.endTime
           ? `${nextUpcoming.item.startTime}-${nextUpcoming.item.endTime}`
           : (nextUpcoming.item.rawTime || '');
+        const isUrgentEcg = dCount <= 3;
+        const ecgPath =
+          'M0 12 L52 12 L59 9.5 L65 12 L74 12 L78 15.2 L84 2.5 L90 19.5 L95 12 L105 12 L112 7.5 L120 12 L190 12 L197 9.5 L203 12 L212 12 L216 15.2 L222 2.5 L228 19.5 L233 12 L243 12 L250 7.5 L258 12 L320 12';
         countdownBanner.classList.remove('hidden');
         countdownBanner.innerHTML = '';
         const bannerInner = document.createElement('div');
@@ -3851,6 +4089,13 @@ export function initInonuApp() {
             </div>
           </div>
           ${nextUpcoming.item.note ? `<p class="text-[11.5px] font-semibold text-rose-600 dark:text-rose-300 bg-rose-500/10 rounded-xl px-2.5 py-1.5 leading-snug">${escapeHtml(nextUpcoming.item.note)}</p>` : ''}
+          <div id="examEcgDivider" class="exam-ecg-divider ${isUrgentEcg ? 'is-urgent' : ''}" aria-hidden="true">
+            <svg class="exam-ecg-svg" viewBox="0 0 320 22" preserveAspectRatio="none">
+              <path class="exam-ecg-base" d="${ecgPath}"></path>
+              <path class="exam-ecg-trace" d="${ecgPath}"></path>
+            </svg>
+            <span class="exam-ecg-dot"></span>
+          </div>
         `;
         if (getActiveAuthSession()?.isAdmin) {
           bindAdminLongPress(bannerInner, () => openAdminExamQuickModal(nextUpcoming.item));
@@ -3873,6 +4118,7 @@ export function initInonuApp() {
             fxRollText(document.getElementById('examCdDays'), String(dVal));
             fxRollText(document.getElementById('examCdHours'), String(hVal).padStart(2, '0'));
             fxRollText(document.getElementById('examCdMins'), String(mVal).padStart(2, '0'));
+            document.getElementById('examEcgDivider')?.classList.toggle('is-urgent', dVal <= 3);
           }, 30000);
         }
       } else {

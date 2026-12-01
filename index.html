@@ -342,7 +342,7 @@
     <!-- ==================== TAB 1: GÜNLÜK ==================== -->
     <section id="viewDaily" class="space-y-2.5 hidden">
       <!-- DATE CARD -->
-      <div class="ios-glass ios-tab-card rounded-3xl px-3.5 pt-3.5 min-[360px]:px-4 min-[360px]:pt-4 pb-0 space-y-3" data-tab-stagger="0">
+      <div id="dailyHeroSummaryCard" class="ios-glass ios-tilt-glass ios-tab-card rounded-3xl px-3.5 pt-3.5 min-[360px]:px-4 min-[360px]:pt-4 pb-0 space-y-3" data-tab-stagger="0">
         <div id="dailyWelcomeBar" class="hidden flex items-center justify-between gap-2 pb-2.5 border-b border-slate-200/60 dark:border-slate-800/80">
           <div class="flex items-center gap-2 min-w-0">
             <span class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
@@ -617,7 +617,7 @@
           </span>
           <h2 id="infoExamsTitle" class="text-base font-bold text-slate-900 dark:text-white">Sınav Saatleri</h2>
         </div>
-        <div id="examCountdownBanner" class="hidden rounded-2xl p-3.5 bg-slate-500/8 dark:bg-slate-400/10 border border-slate-300/60 dark:border-slate-700/70 space-y-2"></div>
+        <div id="examCountdownBanner" class="hidden ios-tilt-glass rounded-2xl p-3.5 bg-slate-500/8 dark:bg-slate-400/10 border border-slate-300/60 dark:border-slate-700/70 space-y-2"></div>
         <div id="examsListContainer" class="space-y-2"></div>
       </div>
       <div id="authSessionCard" class="ios-glass ios-tab-card rounded-3xl p-3.5 min-[360px]:p-4 flex items-center justify-between gap-3 flex-wrap" data-tab-stagger="2">
@@ -1979,26 +1979,33 @@
 
   <div id="toastBanner" class="ios-toast pointer-events-none fixed left-1/2 z-50 hidden px-4 py-2 rounded-full ios-glass text-slate-900 dark:text-white text-xs font-semibold shadow-lg"></div>
 
-  <!-- Instructor Lessons Modal -->
+  <!-- Instructor Profile Card Modal -->
   <div id="instructorModal" class="fixed inset-0 z-50 hidden bg-black/45 backdrop-blur-md ios-safe-modal flex items-center justify-center p-2.5 min-[360px]:p-4">
-    <div id="instructorModalCard" class="ios-glass rounded-3xl max-w-lg w-full max-h-[82vh] flex flex-col overflow-hidden shadow-2xl">
+    <div id="instructorModalCard" class="ios-glass rounded-3xl max-w-lg w-full max-h-[85vh] flex flex-col overflow-hidden shadow-2xl">
       <div class="px-4 sm:px-5 pt-4 pb-3 border-b border-slate-200/70 dark:border-slate-700/60 flex items-center justify-between gap-3 shrink-0">
-        <div class="min-w-0">
-          <div class="flex items-center gap-1.5 flex-wrap">
-            <span id="instructorModalBadge" class="inline-block px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-700 dark:text-blue-300 text-[10px] font-bold tracking-wide uppercase">Öğretim Üyesi</span>
-            <span id="instructorModalMeta" class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums"></span>
+        <div class="flex items-center gap-3 min-w-0">
+          <div id="instructorModalAvatar" class="inst-profile-avatar shrink-0" aria-hidden="true">ÖÜ</div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span id="instructorModalBadge" class="inline-block px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-700 dark:text-blue-300 text-[10px] font-bold tracking-wide uppercase">Öğretim Üyesi</span>
+              <span id="instructorModalMeta" class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums"></span>
+            </div>
+            <h3 id="instructorModalTitle" class="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate mt-0.5"></h3>
           </div>
-          <h3 id="instructorModalTitle" class="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate mt-0.5"></h3>
         </div>
         <button id="btnCloseInstructorModal" type="button" aria-label="Kapat" class="ios-press w-9 h-9 rounded-full ios-pill-control flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white shrink-0">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"></path></svg>
         </button>
       </div>
-      <div class="px-4 sm:px-5 pt-3 pb-2 flex items-center justify-between gap-2 flex-wrap shrink-0">
-        <div id="instructorNextBanner" class="hidden flex-1 min-w-[160px] text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 rounded-xl px-2.5 py-1.5 truncate"></div>
-        <button id="btnInstructorShowInSearch" type="button" class="ios-press min-h-[34px] px-3 py-1.5 rounded-xl ios-pill-control text-xs font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-500/10 transition shrink-0">Aramada Göster</button>
+      <div class="flex-1 overflow-y-auto px-4 sm:px-5 pb-4 pt-3 space-y-3 overscroll-contain">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <div id="instructorNextBanner" class="hidden flex-1 min-w-[160px] text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 rounded-xl px-2.5 py-1.5 truncate"></div>
+          <button id="btnInstructorShowInSearch" type="button" class="ios-press min-h-[34px] px-3 py-1.5 rounded-xl ios-pill-control text-xs font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-500/10 transition shrink-0">Aramada Göster</button>
+        </div>
+        <div id="instructorProfileSummary" class="space-y-3"></div>
+        <div id="instructorFilterBar" class="hidden"></div>
+        <div id="instructorLessonsList" class="space-y-2"></div>
       </div>
-      <div id="instructorLessonsList" class="flex-1 overflow-y-auto px-4 sm:px-5 pb-4 pt-1 space-y-2"></div>
     </div>
   </div>
 
@@ -2009,7 +2016,12 @@
 
       <button type="button" data-tab="daily" data-tab-index="0" class="nav-tab-btn is-active w-full min-w-0 py-1.5 px-0.5 sm:px-1 flex flex-col items-center justify-center gap-0.5 font-semibold relative z-10 select-none">
         <div class="nav-icon-wrap flex items-center justify-center h-5">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path class="nav-cal-rings" stroke-linecap="round" stroke-linejoin="round" d="M8 3.5V7m8-3.5V7"></path>
+            <path class="nav-cal-frame" stroke-linecap="round" stroke-linejoin="round" d="M5 20.5h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v11.5a2 2 0 002 2z"></path>
+            <path class="nav-cal-page" stroke-linecap="round" stroke-linejoin="round" d="M3.5 10.5h17"></path>
+            <circle class="nav-cal-dot" cx="12" cy="15.2" r="1.5" fill="currentColor" stroke="none"></circle>
+          </svg>
         </div>
         <span id="navLabelDaily" class="nav-tab-label text-[9.5px] sm:text-[10.5px] tracking-tight whitespace-nowrap truncate max-w-full">Bugün</span>
       </button>
@@ -2027,7 +2039,12 @@
 
       <button type="button" data-tab="search" data-tab-index="2" class="nav-tab-btn w-full min-w-0 py-1.5 px-0.5 sm:px-1 flex flex-col items-center justify-center gap-0.5 font-semibold relative z-10 select-none">
         <div class="nav-icon-wrap flex items-center justify-center h-5">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+            <g class="nav-search-scope">
+              <circle class="nav-search-lens" cx="10.5" cy="10.5" r="6.5" stroke-linecap="round" stroke-linejoin="round"></circle>
+              <path class="nav-search-handle" stroke-linecap="round" stroke-linejoin="round" d="M20.5 20.5l-5.2-5.2"></path>
+            </g>
+          </svg>
         </div>
         <span id="navLabelSearch" class="nav-tab-label text-[9.5px] sm:text-[10.5px] tracking-tight whitespace-nowrap truncate max-w-full">Arama</span>
       </button>
@@ -2035,7 +2052,7 @@
       <button type="button" data-tab="info" data-tab-index="3" class="nav-tab-btn w-full min-w-0 py-1.5 px-0.5 sm:px-1 flex flex-col items-center justify-center gap-0.5 font-semibold relative z-10 select-none">
         <div class="nav-icon-wrap flex items-center justify-center h-5">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M15 20.5H5.5a2 2 0 01-2-2v-13a2 2 0 012-2h9a2 2 0 012 2V9"></path>
+            <path class="nav-exam-sheet" stroke-linecap="round" stroke-linejoin="round" d="M15 20.5H5.5a2 2 0 01-2-2v-13a2 2 0 012-2h9a2 2 0 012 2V9"></path>
             <path class="nav-exam-lines" stroke-linecap="round" d="M7 7.5h6M7 10.5h6M7 13.5h4.2M7 16.5h2.5"></path>
             <g class="nav-exam-pencil">
               <path stroke-linecap="round" stroke-linejoin="round" d="M19.8 7.6a1.4 1.4 0 012 2l-6.6 6.6-2.9.9.9-2.9 6.6-6.6z"></path>
@@ -2049,6 +2066,7 @@
       <button type="button" data-tab="food" data-tab-index="4" class="nav-tab-btn w-full min-w-0 py-1.5 px-0.5 sm:px-1 flex flex-col items-center justify-center gap-0.5 font-semibold relative z-10 select-none">
         <div class="nav-icon-wrap flex items-center justify-center h-5">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+            <path class="nav-food-steam" stroke-linecap="round" d="M9.5 5.4c0-.9.7-1.4.7-2.2M14.5 5.4c0-.9.7-1.4.7-2.2" opacity="0"></path>
             <path class="nav-food-dome" stroke-linecap="round" stroke-linejoin="round" d="M4.5 14h15M5 14a7 7 0 0114 0M12 4.5V7"></path>
             <path class="nav-food-tray" stroke-linecap="round" stroke-linejoin="round" d="M3 14h18M6 14v2a3 3 0 003 3h6a3 3 0 003-3v-2"></path>
           </svg>

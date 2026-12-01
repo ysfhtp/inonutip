@@ -28,6 +28,7 @@ export interface InonuFxApi {
   ) => boolean;
   registerScrollCards: (root?: ParentNode) => void;
   triggerSpecularSweep: (el: HTMLElement | null) => void;
+  triggerTabIconMorph: (btn: HTMLElement | null) => void;
 }
 
 declare global {
@@ -697,6 +698,143 @@ function initScrollCardReveal(): void {
   scheduleScan();
 }
 
+/* ==================== 6. 3D TILT / GYROSCOPE SPECULAR GLASS PARALLAX ==================== */
+function initTiltSpecularParallax(): void {
+  if (prefersReducedMotion()) return;
+
+  const TARGET_SELECTOR = '.ios-tilt-glass';
+  let curAngle = 132;
+  let targetAngle = 132;
+  let curGx = 50;
+  let targetGx = 50;
+  let curGy = 22;
+  let targetGy = 22;
+  let curStrength = 0.25;
+  let targetStrength = 0.25;
+  let rafId = 0;
+  let gyroAttached = false;
+  let iosPermissionAttempted = false;
+
+  const applyTiltVars = () => {
+    rafId = 0;
+    curAngle += (targetAngle - curAngle) * 0.14;
+    curGx += (targetGx - curGx) * 0.14;
+    curGy += (targetGy - curGy) * 0.14;
+    curStrength += (targetStrength - curStrength) * 0.14;
+
+    const nodes = document.querySelectorAll<HTMLElement>(TARGET_SELECTOR);
+    nodes.forEach((el) => {
+      if (el.classList.contains('hidden')) return;
+      el.style.setProperty('--tilt-angle', `${curAngle.toFixed(1)}deg`);
+      el.style.setProperty('--tilt-gx', `${curGx.toFixed(1)}%`);
+      el.style.setProperty('--tilt-gy', `${curGy.toFixed(1)}%`);
+      el.style.setProperty('--tilt-strength', curStrength.toFixed(3));
+    });
+
+    const stillMoving =
+      Math.abs(targetAngle - curAngle) > 0.25 ||
+      Math.abs(targetGx - curGx) > 0.2 ||
+      Math.abs(targetGy - curGy) > 0.2 ||
+      Math.abs(targetStrength - curStrength) > 0.008;
+
+    if (stillMoving) {
+      rafId = requestAnimationFrame(applyTiltVars);
+    }
+  };
+
+  const scheduleApply = () => {
+    if (!rafId) rafId = requestAnimationFrame(applyTiltVars);
+  };
+
+  const handleOrientation = (ev: DeviceOrientationEvent) => {
+    if (document.hidden) return;
+    const gamma = typeof ev.gamma === 'number' ? ev.gamma : null;
+    const beta = typeof ev.beta === 'number' ? ev.beta : null;
+    if (gamma === null || beta === null) return;
+
+    // Normalize comfortable hand-held tilt (gamma: -35..35, beta around 42deg)
+    const nx = Math.max(-1, Math.min(1, gamma / 32));
+    const ny = Math.max(-1, Math.min(1, (beta - 42) / 36));
+    const mag = Math.min(1, Math.hypot(nx, ny));
+
+    targetAngle = (Math.atan2(ny, nx) * 180) / Math.PI + 135;
+    targetGx = 50 + nx * 36;
+    targetGy = 28 + ny * 34;
+    targetStrength = 0.22 + mag * 0.78;
+    scheduleApply();
+  };
+
+  const attachGyro = () => {
+    if (gyroAttached || typeof window === 'undefined' || !('DeviceOrientationEvent' in window)) return;
+    gyroAttached = true;
+    window.addEventListener('deviceorientation', handleOrientation, { passive: true });
+  };
+
+  // Android / browsers without explicit permission dialog: activate immediately
+  const DOE = (window as unknown as { DeviceOrientationEvent?: { requestPermission?: () => Promise<string> } })
+    .DeviceOrientationEvent;
+  if (DOE && typeof DOE.requestPermission === 'function') {
+    const requestOnceOnCardTap = (e: Event) => {
+      if (iosPermissionAttempted) return;
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest(TARGET_SELECTOR)) return;
+      iosPermissionAttempted = true;
+      try {
+        if (sessionStorage.getItem('inonu_gyro_asked_v1') === '1') return;
+        sessionStorage.setItem('inonu_gyro_asked_v1', '1');
+      } catch {
+        // ignore storage errors
+      }
+      DOE.requestPermission?.()
+        .then((res) => {
+          if (res === 'granted') attachGyro();
+        })
+        .catch(() => {
+          // user declined or unsupported
+        });
+    };
+    document.addEventListener('click', requestOnceOnCardTap, { passive: true });
+  } else if (DOE) {
+    attachGyro();
+  }
+
+  // Subtle pointer parallax on desktop / mouse devices
+  if (window.matchMedia?.('(hover: hover)').matches) {
+    document.addEventListener(
+      'pointermove',
+      (e) => {
+        const card = (e.target as HTMLElement | null)?.closest<HTMLElement>(TARGET_SELECTOR);
+        if (!card) return;
+        const r = card.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) return;
+        const nx = Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width) * 2 - 1));
+        const ny = Math.max(-1, Math.min(1, ((e.clientY - r.top) / r.height) * 2 - 1));
+        targetAngle = (Math.atan2(ny, nx) * 180) / Math.PI + 135;
+        targetGx = 50 + nx * 38;
+        targetGy = 50 + ny * 38;
+        targetStrength = 0.85;
+        scheduleApply();
+      },
+      { passive: true }
+    );
+  }
+}
+
+/* ==================== 7. MICRO-KINETIC TAB ICON MORPH TRIGGER ==================== */
+export function triggerTabIconMorph(btn: HTMLElement | null): void {
+  if (!btn || prefersReducedMotion()) return;
+  btn.classList.remove('is-icon-morph');
+  void btn.offsetWidth;
+  btn.classList.add('is-icon-morph');
+  const prevTimer = Number(btn.dataset.fxIconTimer || '0');
+  if (prevTimer) window.clearTimeout(prevTimer);
+  const timer = window.setTimeout(() => {
+    btn.classList.remove('is-icon-morph');
+    delete btn.dataset.fxIconTimer;
+  }, 640);
+  btn.dataset.fxIconTimer = String(timer);
+}
+
 export function initVisualEffects(): void {
   if (initialized) return;
   initialized = true;
@@ -707,9 +845,11 @@ export function initVisualEffects(): void {
     closeSharedElement,
     registerScrollCards,
     triggerSpecularSweep,
+    triggerTabIconMorph,
   };
 
   initEdgeSwipePager();
   initLiquidSpecularButtons();
   initScrollCardReveal();
+  initTiltSpecularParallax();
 }
