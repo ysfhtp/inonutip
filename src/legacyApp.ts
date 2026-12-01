@@ -579,44 +579,56 @@ export function initInonuApp() {
 
   const PALETTE_STATUS_BAR_COLORS = {
     'medical-blue': {
-      lightTop: '#eef2f7',
-      lightScrolled: '#f4f7fc',
-      darkTop: '#050507',
-      darkWeekly: '#050507',
-      darkSearch: '#050507',
-      darkInfo: '#050507',
-      darkFood: '#070605',
-      darkScrolled: '#08080b',
+      lightTop: '#e7effd',
+      lightWeekly: '#e2f2fc',
+      lightScrolled: '#eff4fc',
+      lightWeeklyScrolled: '#ebf5fc',
+      darkTop: '#07152e',
+      darkWeekly: '#061a2e',
+      darkSearch: '#0a0d24',
+      darkInfo: '#080e22',
+      darkFood: '#141008',
+      darkScrolled: '#0b1526',
+      darkWeeklyScrolled: '#091826',
     },
     'surgical-navy': {
       lightTop: '#e4ecfb',
+      lightWeekly: '#e1effd',
       lightScrolled: '#eef4fd',
-      darkTop: '#040b1e',
-      darkWeekly: '#05102b',
+      lightWeeklyScrolled: '#ecf4fd',
+      darkTop: '#050d24',
+      darkWeekly: '#05122e',
       darkSearch: '#080e28',
       darkInfo: '#060d24',
       darkFood: '#120e09',
       darkScrolled: '#0a1533',
+      darkWeeklyScrolled: '#091734',
     },
     'biochem-mint': {
       lightTop: '#e2f5f1',
+      lightWeekly: '#def4f3',
       lightScrolled: '#ecf9f6',
+      lightWeeklyScrolled: '#eaf8f7',
       darkTop: '#041b18',
-      darkWeekly: '#041e1d',
+      darkWeekly: '#041f1f',
       darkSearch: '#07191a',
       darkInfo: '#051a17',
       darkFood: '#111309',
-      darkScrolled: '#092723',
+      darkScrolled: '#092421',
+      darkWeeklyScrolled: '#082524',
     },
     'anatomy-crimson': {
       lightTop: '#fbe8ec',
+      lightWeekly: '#fae7f0',
       lightScrolled: '#fdf1f4',
+      lightWeeklyScrolled: '#fcf0f6',
       darkTop: '#1f060e',
-      darkWeekly: '#210711',
+      darkWeekly: '#210714',
       darkSearch: '#1b0714',
       darkInfo: '#1d070f',
       darkFood: '#180b0b',
-      darkScrolled: '#2d0b16',
+      darkScrolled: '#290b16',
+      darkWeeklyScrolled: '#2a0b19',
     },
   };
 
@@ -625,19 +637,19 @@ export function initInonuApp() {
       lightTop: '#eeeff8',
       lightScrolled: '#f4f7fc',
       darkTop: '#0a0d24',
-      darkScrolled: '#0e1422',
+      darkScrolled: '#0d1022',
     },
     info: {
       lightTop: '#edeff8',
       lightScrolled: '#f4f7fc',
       darkTop: '#080e22',
-      darkScrolled: '#0e1422',
+      darkScrolled: '#0b1021',
     },
     food: {
       lightTop: '#f6f1e8',
-      lightScrolled: '#f4f7fc',
+      lightScrolled: '#f8f5ef',
       darkTop: '#141008',
-      darkScrolled: '#0e1422',
+      darkScrolled: '#120f09',
     },
   };
 
@@ -652,17 +664,24 @@ export function initInonuApp() {
       return y > 20 ? tabTheme.darkScrolled : tabTheme.darkTop;
     }
     const pal = PALETTE_STATUS_BAR_COLORS[normalizePaletteKey(state.palette)] || PALETTE_STATUS_BAR_COLORS['medical-blue'];
+    const isWeekly = tab === 'weekly';
     if (!state.darkMode) {
-      return y > 15 ? pal.lightScrolled : pal.lightTop;
+      if (y > 15) {
+        return isWeekly ? (pal.lightWeeklyScrolled || pal.lightScrolled) : pal.lightScrolled;
+      }
+      return isWeekly ? (pal.lightWeekly || pal.lightTop) : pal.lightTop;
     }
     if (y > 20) {
-      return pal.darkScrolled;
+      return isWeekly ? (pal.darkWeeklyScrolled || pal.darkScrolled) : pal.darkScrolled;
     }
-    return tab === 'weekly' ? pal.darkWeekly : pal.darkTop;
+    return isWeekly ? pal.darkWeekly : pal.darkTop;
   }
 
+  let lastSyncedThemeColor = '';
   function syncSystemBarsThemeColor() {
     const color = getSystemThemeColor();
+    if (color === lastSyncedThemeColor) return;
+    lastSyncedThemeColor = color;
     document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
       meta.setAttribute('content', color);
     });
