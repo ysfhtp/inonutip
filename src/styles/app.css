@@ -622,8 +622,8 @@ body {
   user-select: none;
   -webkit-user-select: none;
   transition:
-    color 0.14s ease,
-    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    color 0.24s ease,
+    transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .nav-tab-label {
   display: block;
@@ -684,134 +684,125 @@ body {
 }
 
 .nav-tab-btn:active .nav-icon-wrap {
-  transform: scale(0.86) !important;
+  transform: scale(0.9) !important;
 }
 .nav-icon-wrap {
-  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform;
 }
 
-/* Micro-Kinetic SVG Morph Tab Icon Animations (Lottie-style one-shot choreography) */
+/* Micro-Kinetic SVG Morph Tab Icon Animations (Soft, fluid one-shot choreography) */
 @keyframes dockDailyPageFlip {
   0% { transform: scaleY(1) skewX(0deg); }
-  32% { transform: scaleY(0.74) skewX(-9deg) translateY(-1.2px); }
-  66% { transform: scaleY(1.06) skewX(3deg); }
+  36% { transform: scaleY(0.84) skewX(-5deg) translateY(-0.8px); }
+  70% { transform: scaleY(1.03) skewX(1.5deg); }
   100% { transform: scaleY(1) skewX(0deg); }
-}
-@keyframes dockDailyDotPop {
-  0% { transform: scale(0.35); opacity: 0.3; }
-  55% { transform: scale(1.38); opacity: 1; }
-  100% { transform: scale(1); opacity: 1; }
 }
 @keyframes dockDailyFrameNudge {
   0%, 100% { transform: translateY(0) rotate(0deg); }
-  35% { transform: translateY(-1.8px) rotate(-3deg); }
-  70% { transform: translateY(0.4px) rotate(1.5deg); }
+  38% { transform: translateY(-1.4px) rotate(-2.2deg); }
+  74% { transform: translateY(0.3px) rotate(0.8deg); }
 }
 .nav-tab-btn[data-tab="daily"].is-icon-morph svg {
   transform-origin: 50% 60%;
-  animation: dockDailyFrameNudge 0.48s cubic-bezier(0.34, 1.56, 0.64, 1) 1;
+  animation: dockDailyFrameNudge 0.82s cubic-bezier(0.22, 1, 0.36, 1) 1;
 }
 .nav-tab-btn[data-tab="daily"].is-icon-morph .nav-cal-page {
   transform-origin: 12px 10.5px;
-  animation: dockDailyPageFlip 0.48s cubic-bezier(0.34, 1.56, 0.64, 1) 1;
-}
-.nav-tab-btn[data-tab="daily"].is-icon-morph .nav-cal-dot {
-  transform-origin: 12px 15.2px;
-  animation: dockDailyDotPop 0.44s cubic-bezier(0.34, 1.56, 0.64, 1) 70ms both;
+  animation: dockDailyPageFlip 0.82s cubic-bezier(0.22, 1, 0.36, 1) 1;
 }
 
 @keyframes dockWeeklyWave {
   0% { transform: translateX(0) scaleX(1); opacity: 1; }
-  38% { transform: translateX(2.6px) scaleX(0.84); opacity: 0.72; }
-  74% { transform: translateX(-0.8px) scaleX(1.04); opacity: 1; }
+  40% { transform: translateX(2px) scaleX(0.9); opacity: 0.78; }
+  76% { transform: translateX(-0.5px) scaleX(1.02); opacity: 1; }
   100% { transform: translateX(0) scaleX(1); opacity: 1; }
 }
 .nav-tab-btn[data-tab="weekly"].is-icon-morph .nav-week-line-1 {
   transform-origin: 4px 6px;
-  animation: dockWeeklyWave 0.46s cubic-bezier(0.34, 1.56, 0.64, 1) 0ms 1;
+  animation: dockWeeklyWave 0.78s cubic-bezier(0.22, 1, 0.36, 1) 0ms 1;
 }
 .nav-tab-btn[data-tab="weekly"].is-icon-morph .nav-week-line-2 {
   transform-origin: 4px 12px;
-  animation: dockWeeklyWave 0.46s cubic-bezier(0.34, 1.56, 0.64, 1) 55ms 1;
+  animation: dockWeeklyWave 0.78s cubic-bezier(0.22, 1, 0.36, 1) 85ms 1;
 }
 .nav-tab-btn[data-tab="weekly"].is-icon-morph .nav-week-line-3 {
   transform-origin: 4px 18px;
-  animation: dockWeeklyWave 0.46s cubic-bezier(0.34, 1.56, 0.64, 1) 110ms 1;
+  animation: dockWeeklyWave 0.78s cubic-bezier(0.22, 1, 0.36, 1) 170ms 1;
 }
 
 @keyframes dockSearchWobble {
   0% { transform: rotate(0deg) scale(1); }
-  28% { transform: rotate(-16deg) scale(1.08); }
-  62% { transform: rotate(9deg) scale(1.03); }
+  34% { transform: rotate(-11deg) scale(1.05); }
+  68% { transform: rotate(5deg) scale(1.015); }
   100% { transform: rotate(0deg) scale(1); }
 }
 @keyframes dockSearchLensPulse {
   0%, 100% { transform: scale(1); }
-  40% { transform: scale(1.1); }
+  45% { transform: scale(1.065); }
 }
 .nav-tab-btn[data-tab="search"].is-icon-morph .nav-search-scope {
   transform-origin: 11px 11px;
-  animation: dockSearchWobble 0.52s cubic-bezier(0.34, 1.56, 0.64, 1) 1;
+  animation: dockSearchWobble 0.86s cubic-bezier(0.22, 1, 0.36, 1) 1;
 }
 .nav-tab-btn[data-tab="search"].is-icon-morph .nav-search-lens {
   transform-origin: 10.5px 10.5px;
-  animation: dockSearchLensPulse 0.48s cubic-bezier(0.22, 1, 0.36, 1) 1;
+  animation: dockSearchLensPulse 0.82s cubic-bezier(0.22, 1, 0.36, 1) 1;
 }
 
 @keyframes dockExamScribble {
   0%, 100% { transform: translate(0, 0) rotate(0deg); }
-  25% { transform: translate(-1.8px, 1.1px) rotate(-10deg); }
-  50% { transform: translate(0.6px, -0.4px) rotate(4deg); }
-  75% { transform: translate(-1.2px, 0.8px) rotate(-6deg); }
+  30% { transform: translate(-1.3px, 0.8px) rotate(-6.5deg); }
+  58% { transform: translate(0.4px, -0.3px) rotate(2.5deg); }
+  80% { transform: translate(-0.7px, 0.4px) rotate(-3deg); }
 }
 @keyframes dockExamSheetNod {
   0%, 100% { transform: rotate(0deg); }
-  45% { transform: rotate(-3deg) translateY(-0.8px); }
+  45% { transform: rotate(-2deg) translateY(-0.6px); }
 }
 @keyframes dockExamLinesDraw {
-  0% { opacity: 1; stroke-dashoffset: 0; }
-  40% { opacity: 0.55; }
+  0% { opacity: 1; }
+  45% { opacity: 0.65; }
   100% { opacity: 1; }
 }
 .nav-tab-btn[data-tab="info"].is-icon-morph .nav-exam-sheet {
   transform-origin: 10px 12px;
-  animation: dockExamSheetNod 0.48s cubic-bezier(0.34, 1.56, 0.64, 1) 1;
+  animation: dockExamSheetNod 0.82s cubic-bezier(0.22, 1, 0.36, 1) 1;
 }
 .nav-tab-btn[data-tab="info"].is-icon-morph .nav-exam-pencil {
   transform-origin: 15px 15px;
-  animation: dockExamScribble 0.52s cubic-bezier(0.22, 1, 0.36, 1) 1;
+  animation: dockExamScribble 0.88s cubic-bezier(0.22, 1, 0.36, 1) 1;
 }
 .nav-tab-btn[data-tab="info"].is-icon-morph .nav-exam-lines {
-  animation: dockExamLinesDraw 0.48s ease 1;
+  animation: dockExamLinesDraw 0.82s ease-in-out 1;
 }
 
 @keyframes dockFoodDomeHop {
   0% { transform: translateY(0) rotate(0deg); }
-  30% { transform: translateY(-3.4px) rotate(-7deg); }
-  62% { transform: translateY(0.6px) rotate(3.5deg); }
-  84% { transform: translateY(-0.8px) rotate(-1deg); }
+  34% { transform: translateY(-2.4px) rotate(-4.5deg); }
+  66% { transform: translateY(0.4px) rotate(2deg); }
+  86% { transform: translateY(-0.4px) rotate(-0.6deg); }
   100% { transform: translateY(0) rotate(0deg); }
 }
 @keyframes dockFoodTrayCushion {
   0%, 100% { transform: translateY(0) scaleX(1); }
-  55% { transform: translateY(0.9px) scaleX(1.05); }
+  55% { transform: translateY(0.6px) scaleX(1.035); }
 }
 @keyframes dockFoodSteamPuff {
-  0% { opacity: 0; transform: translateY(2px); }
-  45% { opacity: 0.85; transform: translateY(-1.2px); }
-  100% { opacity: 0; transform: translateY(-3.2px); }
+  0% { opacity: 0; transform: translateY(1.8px); }
+  45% { opacity: 0.72; transform: translateY(-0.9px); }
+  100% { opacity: 0; transform: translateY(-2.6px); }
 }
 .nav-tab-btn[data-tab="food"].is-icon-morph .nav-food-dome {
   transform-origin: 12px 13px;
-  animation: dockFoodDomeHop 0.54s cubic-bezier(0.34, 1.56, 0.64, 1) 1;
+  animation: dockFoodDomeHop 0.88s cubic-bezier(0.22, 1, 0.36, 1) 1;
 }
 .nav-tab-btn[data-tab="food"].is-icon-morph .nav-food-tray {
   transform-origin: 12px 16px;
-  animation: dockFoodTrayCushion 0.52s cubic-bezier(0.22, 1, 0.36, 1) 1;
+  animation: dockFoodTrayCushion 0.86s cubic-bezier(0.22, 1, 0.36, 1) 1;
 }
 .nav-tab-btn[data-tab="food"].is-icon-morph .nav-food-steam {
-  animation: dockFoodSteamPuff 0.56s ease-out 60ms 1;
+  animation: dockFoodSteamPuff 0.9s ease-out 70ms 1;
 }
 
 @keyframes iosCardIn {

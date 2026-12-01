@@ -831,7 +831,7 @@ export function triggerTabIconMorph(btn: HTMLElement | null): void {
   const timer = window.setTimeout(() => {
     btn.classList.remove('is-icon-morph');
     delete btn.dataset.fxIconTimer;
-  }, 640);
+  }, 1050);
   btn.dataset.fxIconTimer = String(timer);
 }
 
