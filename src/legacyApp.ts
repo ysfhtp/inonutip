@@ -2526,6 +2526,37 @@ export function initInonuApp() {
   let dailyCalAnchorMonthNum = 2026 * 12 + 8;
   let dailyCalNavTargetMonthNum = null;
   let dailyCalSuppressClick = false;
+  let dailyCalFocusedDmy: string | null = null;
+  let dailyCalActiveKurulNo: number | null = null;
+
+  function syncDailyCalKurulPills() {
+    [1, 2, 3, 4, 5].forEach((kNo) => {
+      const btn = document.getElementById(`btnDailyCalJumpK${kNo}`);
+      if (!btn) return;
+      const isActive = dailyCalActiveKurulNo === kNo;
+      btn.className = isActive
+        ? 'ios-press px-2.5 py-1 rounded-full bg-blue-500/20 text-blue-600 dark:text-blue-300 ring-1 ring-blue-500/45 text-[11px] font-bold transition'
+        : 'ios-press px-2.5 py-1 rounded-full ios-pill-control text-slate-700 dark:text-slate-200 text-[11px] font-semibold transition';
+    });
+  }
+
+  function getDailyCalDayClassName(isSelected: boolean, isFocused: boolean, isToday: boolean, isClassDay: boolean) {
+    let cls = 'food-cal-day ';
+    if (isSelected) {
+      cls += isFocused
+        ? 'bg-blue-600 text-white shadow-sm ring-2 ring-blue-300 dark:ring-blue-400/90'
+        : 'bg-blue-600 text-white shadow-sm';
+    } else if (isFocused) {
+      cls += 'bg-blue-500/20 text-blue-700 dark:text-blue-200 ring-2 ring-blue-500/80 font-bold shadow-sm';
+    } else if (isToday) {
+      cls += 'bg-blue-500/15 text-blue-600 dark:text-blue-300 border border-blue-500/35';
+    } else if (isClassDay) {
+      cls += 'text-slate-800 dark:text-slate-100 hover:bg-slate-500/15';
+    } else {
+      cls += 'text-slate-400/65 dark:text-slate-600 cursor-default';
+    }
+    return cls;
+  }
 
   function getScheduleDaysLookupMap() {
     const map = Object.create(null);
@@ -2571,22 +2602,17 @@ export function initInonuApp() {
       const info = dayMap[dmy] || null;
       const isClassDay = Boolean(info);
       const isSelected = dmy === selectedDmy;
+      const isFocused = Boolean(dailyCalFocusedDmy && dmy === dailyCalFocusedDmy);
       const isToday = dmy === todayDmy;
 
       const btn = document.createElement('button');
       btn.type = 'button';
-      let cls = 'food-cal-day ';
-      if (isSelected) {
-        cls += 'bg-blue-600 text-white shadow-sm';
-      } else if (isToday) {
-        cls += 'bg-blue-500/15 text-blue-600 dark:text-blue-300 border border-blue-500/35';
-      } else if (isClassDay) {
-        cls += 'text-slate-800 dark:text-slate-100 hover:bg-slate-500/15';
-      } else {
-        cls += 'text-slate-400/65 dark:text-slate-600 cursor-default';
+      btn.setAttribute('data-dmy', dmy);
+      btn.setAttribute('data-class-day', isClassDay ? '1' : '0');
+      if (!isClassDay && !isSelected && !isToday && !isFocused) {
         btn.disabled = true;
       }
-      btn.className = cls;
+      btn.className = getDailyCalDayClassName(isSelected, isFocused, isToday, isClassDay);
 
       const numSpan = document.createElement('span');
       numSpan.textContent = String(day);
@@ -2622,7 +2648,7 @@ export function initInonuApp() {
     return slide;
   }
 
-  function renderDailyDateModalCarousel(instantSync = true) {
+  function renderDailyDateModalCarousel(instantSync = true, labelDirection = 0) {
     const loc = I18N[state.lang];
     const weekdaysEl = document.getElementById('dailyCalWeekdays');
     const carousel = document.getElementById('dailyCalCarousel');
@@ -2639,7 +2665,7 @@ export function initInonuApp() {
 
     const activeMonthNum = dailyPickerYear * 12 + dailyPickerMonth;
     dailyCalAnchorMonthNum = activeMonthNum;
-    updateDailyCalMonthLabel(0);
+    updateDailyCalMonthLabel(labelDirection);
 
     const selectedDmy = state.selectedDate || getBestDefaultDate();
     const todayDmy = formatDMY(getTodayDateObj());
@@ -2662,6 +2688,68 @@ export function initInonuApp() {
       void carousel.offsetWidth;
       carousel.style.scrollSnapType = prevSnap || '';
       carousel.style.scrollBehavior = prevBeh || '';
+    }
+  }
+
+  function pulseDailyCalDayButton(dmy: string) {
+    const carousel = document.getElementById('dailyCalCarousel');
+    if (!carousel) return;
+    const btn = carousel.querySelector(`[data-dmy="${dmy}"]`) as HTMLElement | null;
+    if (!btn || typeof btn.animate !== 'function') return;
+    try {
+      btn.animate(
+        [
+          { transform: 'scale(1)' },
+          { transform: 'scale(1.16)' },
+          { transform: 'scale(1)' },
+        ],
+        { duration: 380, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+      );
+    } catch {}
+  }
+
+  function focusDailyCalDateInModal(targetDmy: string, kurulNo: number | null = null) {
+    const carousel = document.getElementById('dailyCalCarousel');
+    const dt = parseDMY(targetDmy);
+    const targetMonthNum = dt.getFullYear() * 12 + dt.getMonth();
+    const curMonthNum = dailyPickerYear * 12 + dailyPickerMonth;
+    const dir = targetMonthNum === curMonthNum ? 0 : (targetMonthNum > curMonthNum ? 1 : -1);
+    const prevFocusedDmy = dailyCalFocusedDmy;
+
+    dailyCalFocusedDmy = targetDmy;
+    dailyCalActiveKurulNo = kurulNo;
+    syncDailyCalKurulPills();
+
+    const targetIdx = targetMonthNum - (dailyCalAnchorMonthNum - DAILY_CAL_RADIUS);
+    if (carousel && carousel.clientWidth > 0 && targetIdx >= 0 && targetIdx <= DAILY_CAL_RADIUS * 2) {
+      const selectedDmy = state.selectedDate || getBestDefaultDate();
+      const todayDmy = formatDMY(getTodayDateObj());
+      [prevFocusedDmy, targetDmy].forEach((dmy) => {
+        if (!dmy) return;
+        const btn = carousel.querySelector(`[data-dmy="${dmy}"]`) as HTMLButtonElement | null;
+        if (!btn) return;
+        const isClassDay = btn.getAttribute('data-class-day') === '1';
+        btn.className = getDailyCalDayClassName(
+          dmy === selectedDmy,
+          dmy === dailyCalFocusedDmy,
+          dmy === todayDmy,
+          isClassDay
+        );
+      });
+
+      if (targetMonthNum !== curMonthNum) {
+        dailyCalNavTargetMonthNum = targetMonthNum;
+        carousel.scrollTo({ left: targetIdx * carousel.clientWidth, behavior: 'smooth' });
+        setTimeout(() => pulseDailyCalDayButton(targetDmy), 260);
+      } else {
+        pulseDailyCalDayButton(targetDmy);
+      }
+    } else {
+      dailyCalNavTargetMonthNum = null;
+      dailyPickerYear = dt.getFullYear();
+      dailyPickerMonth = dt.getMonth();
+      renderDailyDateModalCarousel(true, dir);
+      pulseDailyCalDayButton(targetDmy);
     }
   }
 
@@ -2755,6 +2843,9 @@ export function initInonuApp() {
     dailyPickerYear = dt.getFullYear();
     dailyPickerMonth = dt.getMonth();
     dailyCalNavTargetMonthNum = null;
+    dailyCalFocusedDmy = null;
+    dailyCalActiveKurulNo = null;
+    syncDailyCalKurulPills();
     const modal = document.getElementById('dailyDateModal');
     const card = document.getElementById('dailyDateModalCard');
     openAnimatedModal(modal, card);
@@ -4293,8 +4384,112 @@ export function initInonuApp() {
 
   let lastFoodRenderedISO = '';
   let lastFoodRenderedMode = '';
+  let foodNearestLookupSeq = 0;
 
-  async function renderFoodView(forceRefresh = false) {
+  function findNearestCachedFoodIso(cache: Record<string, any>, anchorIso: string): string | null {
+    if (!cache || typeof cache !== 'object') return null;
+    const exact = cache[anchorIso];
+    if (exact && Array.isArray(exact.items) && exact.items.length > 0) return anchorIso;
+    const anchorMs = parseISODate(anchorIso).getTime();
+    let bestIso: string | null = null;
+    let bestAbsDiff = Infinity;
+    let bestIsFuture = false;
+    for (const [iso, entry] of Object.entries(cache)) {
+      if (!entry || !Array.isArray(entry.items) || entry.items.length === 0) continue;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) continue;
+      const diff = parseISODate(iso).getTime() - anchorMs;
+      const absDiff = Math.abs(diff);
+      const isFuture = diff >= 0;
+      if (absDiff < bestAbsDiff || (absDiff === bestAbsDiff && isFuture && !bestIsFuture)) {
+        bestAbsDiff = absDiff;
+        bestIsFuture = isFuture;
+        bestIso = iso;
+      }
+    }
+    return bestIso;
+  }
+
+  async function refreshFoodToTodayOrNearest() {
+    const lookupSeq = ++foodNearestLookupSeq;
+    const startFetchSeq = foodFetchSeq;
+    const todayIso = getTodayIso();
+    const refreshIcon = document.getElementById('iconFoodRefresh');
+    if (refreshIcon) refreshIcon.classList.add('animate-spin-ios');
+    foodAnnouncementsLoaded = false;
+
+    const isStale = () => lookupSeq !== foodNearestLookupSeq || foodFetchSeq !== startFetchSeq;
+
+    try {
+      const isOfflineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
+      if (isOfflineNow) {
+        const cache = getFoodCacheMap();
+        state.foodDateISO = findNearestCachedFoodIso(cache, todayIso) || todayIso;
+        await renderFoodView(true);
+        return;
+      }
+
+      let resolvedIso = todayIso;
+      let resolvedItems: any[] | null = null;
+
+      try {
+        const todayItems = await fetchFoodDay(todayIso);
+        if (isStale()) return;
+        if (Array.isArray(todayItems) && todayItems.length > 0) {
+          resolvedIso = todayIso;
+          resolvedItems = todayItems;
+        }
+      } catch {}
+
+      if (resolvedItems === null) {
+        const waves = [
+          [1, -1, 2, -2, 3, -3],
+          [4, -4, 5, -5, 6, -6],
+          [7, -7, 8, -8, 9, -9, 10, -10],
+          [11, -11, 12, -12, 13, -13, 14, -14],
+        ];
+        for (const offsets of waves) {
+          if (isStale()) return;
+          const candidates = offsets.map((delta) => shiftISODate(todayIso, delta));
+          const results = await Promise.all(
+            candidates.map(async (iso) => {
+              try {
+                const items = await fetchFoodDay(iso);
+                return { iso, items: Array.isArray(items) ? items : [] };
+              } catch {
+                return { iso, items: [] as any[] };
+              }
+            })
+          );
+          if (isStale()) return;
+          const hit = results.find((r) => r.items.length > 0);
+          if (hit) {
+            resolvedIso = hit.iso;
+            resolvedItems = hit.items;
+            break;
+          }
+        }
+      }
+
+      if (isStale()) return;
+
+      if (resolvedItems === null) {
+        const nearestCached = findNearestCachedFoodIso(getFoodCacheMap(), todayIso);
+        resolvedIso = nearestCached || todayIso;
+      }
+
+      state.foodDateISO = resolvedIso;
+      await renderFoodView(
+        true,
+        resolvedItems !== null ? { iso: resolvedIso, items: resolvedItems } : null
+      );
+    } finally {
+      if (refreshIcon && lookupSeq === foodNearestLookupSeq) {
+        refreshIcon.classList.remove('animate-spin-ios');
+      }
+    }
+  }
+
+  async function renderFoodView(forceRefresh = false, prefetchedDaily: { iso: string; items: any[] } | null = null) {
     const todayDate = getTodayDateObj();
     const todayIso = formatISODate(todayDate);
 
@@ -4310,8 +4505,8 @@ export function initInonuApp() {
 
     let foodAnimClass = '';
     let foodHdrAnimClass = '';
-    if (!suppressEntryStagger && !isTabSwitchRender && !forceRefresh) {
-      if (lastFoodRenderedMode && lastFoodRenderedMode !== state.foodViewMode) {
+    if (!suppressEntryStagger && !isTabSwitchRender) {
+      if (!forceRefresh && lastFoodRenderedMode && lastFoodRenderedMode !== state.foodViewMode) {
         foodAnimClass = 'food-mode-morph';
       } else if (lastFoodRenderedISO && lastFoodRenderedISO !== targetIso) {
         const isNext = targetIso > lastFoodRenderedISO;
@@ -4492,6 +4687,20 @@ export function initInonuApp() {
       }
       triggerFoodTransition();
       if (refreshIcon) refreshIcon.classList.remove('animate-spin-ios');
+      return;
+    }
+
+    if (prefetchedDaily && prefetchedDaily.iso === targetIso) {
+      renderFoodItems(prefetchedDaily.items, targetIso);
+      triggerFoodTransition();
+      if (forceRefresh) showToast(loc.foodRefreshedToast);
+      if (refreshIcon) refreshIcon.classList.remove('animate-spin-ios');
+      const freshCache = getFoodCacheMap();
+      weekdays.forEach((w) => {
+        if (w.iso !== targetIso && !freshCache[w.iso]) {
+          fetchFoodDay(w.iso).catch(() => {});
+        }
+      });
       return;
     }
 
@@ -9817,9 +10026,7 @@ export function initInonuApp() {
         jumpBtn.addEventListener('click', () => {
           const firstK = getScheduleDays().find((d) => Number(d.kurulNo) === kNo);
           if (firstK) {
-            state.selectedDate = firstK.date;
-            closeDailyDateModal();
-            renderDailyView();
+            focusDailyCalDateInModal(firstK.date, kNo);
           }
         });
       }
@@ -9931,8 +10138,7 @@ export function initInonuApp() {
     document.getElementById('btnFoodCalPrevMonth').addEventListener('click', () => stepFoodCalMonth(-1));
     document.getElementById('btnFoodCalNextMonth').addEventListener('click', () => stepFoodCalMonth(1));
     document.getElementById('btnFoodRefresh').addEventListener('click', () => {
-      foodAnnouncementsLoaded = false;
-      renderFoodView(true);
+      refreshFoodToTodayOrNearest();
     });
 
     const searchInputEl = document.getElementById('inputSearchQuery') as HTMLInputElement | null;
