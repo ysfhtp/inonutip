@@ -29,8 +29,8 @@ function attachSwipeToDismissSheet(spec: SheetSpec): void {
   modal.classList.add('ios-sheet-modal');
   card.classList.add('ios-sheet-card');
 
-  // Inject translucent iOS grab handle pill at top of card (mobile only via CSS)
-  let handle = card.querySelector<HTMLDivElement>(':scope > .ios-sheet-grab');
+  // Inject translucent iOS grab handle pill at top of card (mobile only via CSS) unless card already renders its own grabber
+  let handle = card.querySelector<HTMLDivElement>(':scope > .ios-sheet-grab, :scope > .ai-sheet-grabber-wrap');
   if (!handle) {
     handle = document.createElement('div');
     handle.className = 'ios-sheet-grab';
@@ -41,41 +41,54 @@ function attachSwipeToDismissSheet(spec: SheetSpec): void {
 
   let tracking = false;
   let dragging = false;
+  let dismissing = false;
   let startX = 0;
   let startY = 0;
   let startTime = 0;
   let currentDy = 0;
+  let dragRaf = 0;
 
   const isScrollableAtTop = (targetEl: HTMLElement | null): boolean => {
     if (card.scrollTop > 2) return false;
     let node: HTMLElement | null = targetEl;
     while (node && node !== card) {
-      const style = window.getComputedStyle(node);
-      const oy = style.overflowY;
-      if ((oy === 'auto' || oy === 'scroll') && node.scrollHeight > node.clientHeight + 2) {
-        if (node.scrollTop > 2) return false;
-      }
+      if (node.scrollTop > 2) return false;
       node = node.parentElement;
     }
     return true;
   };
 
+  const clearBackdropOverride = () => {
+    modal.style.removeProperty('opacity');
+    modal.style.removeProperty('transition');
+  };
+
   const resetCardStyle = () => {
+    if (dragRaf) {
+      cancelAnimationFrame(dragRaf);
+      dragRaf = 0;
+    }
+    card.style.animation = '';
     card.style.transition = '';
     card.style.transform = '';
-    modal.style.backgroundColor = '';
-    card.classList.remove('is-sheet-dragging', 'is-sheet-snapping');
+    clearBackdropOverride();
+    card.classList.remove('is-sheet-dragging', 'is-sheet-snapping', 'is-sheet-dismissing');
+  };
+
+  const flushDragTransform = () => {
+    dragRaf = 0;
+    if (!dragging) return;
+    card.style.transform = `translate3d(0, ${currentDy.toFixed(1)}px, 0)`;
   };
 
   card.addEventListener(
     'touchstart',
     (e) => {
-      if (window.innerWidth >= 640) return;
+      if (dismissing || window.innerWidth >= 640) return;
       if (!e.touches || e.touches.length !== 1) return;
       const target = e.target as HTMLElement | null;
-      const onHandle = Boolean(target?.closest('.ios-sheet-grab'));
+      const onHandle = Boolean(target?.closest('.ios-sheet-grab, .ai-sheet-grabber-wrap'));
       if (!onHandle) {
-        // Ignore interactive controls or horizontal carousels unless starting directly on the grab handle
         if (target?.closest('button, a, input, textarea, select, [contenteditable], .snap-x')) return;
         if (!isScrollableAtTop(target)) return;
       }
@@ -92,17 +105,17 @@ function attachSwipeToDismissSheet(spec: SheetSpec): void {
   card.addEventListener(
     'touchmove',
     (e) => {
-      if (!tracking || !e.touches || e.touches.length !== 1) return;
+      if (!tracking || dismissing || !e.touches || e.touches.length !== 1) return;
       const dx = Math.abs(e.touches[0].clientX - startX);
       const dy = e.touches[0].clientY - startY;
       if (!dragging) {
-        if (Math.abs(dy) < 7 && dx < 7) return;
-        if (dx > Math.abs(dy) * 0.85 || dy < -6) {
+        if (Math.abs(dy) < 5 && dx < 5) return;
+        if (dx > Math.abs(dy) * 0.85 || dy < -5) {
           tracking = false;
           return;
         }
         dragging = true;
-        card.classList.remove('is-sheet-snapping');
+        card.classList.remove('is-sheet-snapping', 'is-sheet-dismissing');
         card.classList.add('is-sheet-dragging');
       }
       if (dy <= 0) {
@@ -111,9 +124,9 @@ function attachSwipeToDismissSheet(spec: SheetSpec): void {
         currentDy = dy;
         if (e.cancelable) e.preventDefault();
       }
-      card.style.transform = `translate3d(0, ${currentDy.toFixed(1)}px, 0)`;
-      const fadeRatio = Math.max(0.06, 0.38 * (1 - Math.min(Math.max(dy, 0) / 340, 0.86)));
-      modal.style.backgroundColor = `rgba(0, 0, 0, ${fadeRatio.toFixed(3)})`;
+      if (!dragRaf) {
+        dragRaf = requestAnimationFrame(flushDragTransform);
+      }
     },
     { passive: false }
   );
@@ -122,18 +135,37 @@ function attachSwipeToDismissSheet(spec: SheetSpec): void {
     tracking = false;
     if (!dragging) return;
     dragging = false;
+    if (dragRaf) {
+      cancelAnimationFrame(dragRaf);
+      dragRaf = 0;
+      card.style.transform = `translate3d(0, ${currentDy.toFixed(1)}px, 0)`;
+    }
     card.classList.remove('is-sheet-dragging');
     const elapsed = Math.max(1, Date.now() - startTime);
     const velocity = currentDy / elapsed;
-    if (currentDy > 86 || (currentDy > 38 && velocity > 0.42)) {
-      resetCardStyle();
+    if (currentDy > 82 || (currentDy > 36 && velocity > 0.4)) {
+      dismissing = true;
       getBridge()?.triggerHaptic('light');
-      spec.close();
+      card.classList.add('is-sheet-dismissing');
+      modal.style.transition = 'opacity 0.19s ease';
+      requestAnimationFrame(() => {
+        card.style.transform = 'translate3d(0, 105%, 0)';
+        modal.style.opacity = '0';
+      });
+      window.setTimeout(() => {
+        modal.classList.remove('is-open', 'modal-backdrop-in', 'modal-backdrop-out');
+        modal.classList.add('hidden');
+        card.classList.remove('modal-card-in', 'modal-card-out');
+        resetCardStyle();
+        dismissing = false;
+        spec.close();
+        getBridge()?.syncModalScrollLock();
+        window.__INONU_BACK_NAV__?.sync('close');
+      }, 215);
     } else {
       card.classList.add('is-sheet-snapping');
       card.style.transform = 'translate3d(0, 0, 0)';
-      modal.style.backgroundColor = '';
-      window.setTimeout(resetCardStyle, 320);
+      window.setTimeout(resetCardStyle, 290);
     }
   };
 
@@ -145,14 +177,12 @@ function initUniversalIosSheets(): void {
   const bridge = getBridge();
   if (!bridge) return;
 
+  // Date pickers (dailyDateModal, foodDateModal) & MBU/LAB groupModal stay centered modals
   const specs: SheetSpec[] = [
     { modalId: 'settingsMenuModal', cardId: 'settingsMenuCard', close: () => bridge.closeModalById('settingsMenuModal') },
-    { modalId: 'groupModal', cardId: 'groupModalCard', close: () => bridge.closeModalById('groupModal') },
     { modalId: 'noteModal', cardId: 'noteModalCard', close: () => bridge.closeModalById('noteModal') },
     { modalId: 'lessonPdfsModal', cardId: 'lessonPdfsModalCard', close: () => bridge.closeModalById('lessonPdfsModal') },
     { modalId: 'paletteModal', cardId: 'paletteModalCard', close: () => bridge.closeModalById('paletteModal') },
-    { modalId: 'dailyDateModal', cardId: 'dailyDateModalCard', close: () => bridge.closeModalById('dailyDateModal') },
-    { modalId: 'foodDateModal', cardId: 'foodDateModalCard', close: () => bridge.closeModalById('foodDateModal') },
     { modalId: 'installModal', cardId: 'installModalCard', close: () => bridge.closeModalById('installModal') },
     { modalId: 'instructorModal', cardId: 'instructorModalCard', close: () => bridge.closeModalById('instructorModal') },
     { modalId: 'studentFeedbackModal', cardId: 'studentFeedbackCard', close: () => window.__INONU_FEEDBACK__?.close() },
@@ -363,12 +393,8 @@ export function initIosEnhancements(): void {
   initUniversalIosSheets();
   const ctxMenu = initStudentSlotContextMenu();
 
-  // Remove any stale large title bar if present
-  document.getElementById('iosLargeTitleBar')?.remove();
-
   window.__INONU_IOS__ = {
     openStudentSlotMenu: ctxMenu.open,
     closeStudentSlotMenu: ctxMenu.close,
-    syncLargeTitle: () => {},
   };
 }

@@ -116,7 +116,6 @@ declare global {
     __INONU_IOS__?: {
       openStudentSlotMenu: (slot: BridgeScheduleSlot) => void;
       closeStudentSlotMenu: () => void;
-      syncLargeTitle: () => void;
     };
     __INONU_BOTTOM_SHEET__?: {
       open: () => void;

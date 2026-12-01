@@ -561,40 +561,39 @@ function buildAttemptPlan(wantSearch: boolean): ModelAttempt[] {
   const now = Date.now();
   const candidates: ModelAttempt[] = wantSearch
     ? [
-        { key: 'lite:search', model: 'gemini-3.1-flash-lite', useSearch: true, timeoutMs: 11_000 },
+        { key: 'lite:search', model: 'gemini-3.1-flash-lite', useSearch: true, timeoutMs: 18_000 },
         {
           key: 'hydrogen:search',
           model: 'gemini-4-hydrogen',
           useSearch: true,
           thinkingLevel: ThinkingLevel.LOW,
-          timeoutMs: 12_000,
+          timeoutMs: 22_000,
         },
-        { key: 'lite:direct', model: 'gemini-3.1-flash-lite', useSearch: false, timeoutMs: 14_000 },
+        { key: 'lite:direct', model: 'gemini-3.1-flash-lite', useSearch: false, timeoutMs: 20_000 },
         {
           key: 'hydrogen:direct',
           model: 'gemini-4-hydrogen',
           useSearch: false,
           thinkingLevel: ThinkingLevel.LOW,
-          timeoutMs: 16_000,
+          timeoutMs: 24_000,
         },
       ]
     : [
-        { key: 'lite:direct', model: 'gemini-3.1-flash-lite', useSearch: false, timeoutMs: 14_000 },
+        { key: 'lite:direct', model: 'gemini-3.1-flash-lite', useSearch: false, timeoutMs: 22_000 },
         {
           key: 'hydrogen:direct',
           model: 'gemini-4-hydrogen',
           useSearch: false,
           thinkingLevel: ThinkingLevel.LOW,
-          timeoutMs: 16_000,
+          timeoutMs: 26_000,
         },
       ];
 
   const active = candidates.filter((c) => (comboCooldownUntil.get(c.key) || 0) <= now);
   if (active.length > 0) return active;
 
-  // If every combo is in cooldown, probe the lightest non-search model once
   return [
-    { key: 'lite:direct', model: 'gemini-3.1-flash-lite', useSearch: false, timeoutMs: 14_000 },
+    { key: 'lite:direct', model: 'gemini-3.1-flash-lite', useSearch: false, timeoutMs: 22_000 },
   ];
 }
 

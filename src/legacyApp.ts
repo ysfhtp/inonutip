@@ -468,7 +468,7 @@ export function initInonuApp() {
   }
 
   function syncModalScrollLock() {
-    const hasOpenModal = Boolean(document.querySelector('.ios-safe-modal:not(.hidden), .ios-popover-backdrop:not(.hidden), #adminModal:not(.hidden), #adminSlotQuickModal:not(.hidden), #adminDateTimeModal:not(.hidden), #studentFeedbackModal:not(.hidden), #pdfArchiveModal:not(.hidden), #maintenanceGateOverlay:not(.hidden)'));
+    const hasOpenModal = Boolean(document.querySelector('.ios-safe-modal:not(.hidden), .ios-popover-backdrop:not(.hidden), #adminModal:not(.hidden), #adminSlotQuickModal:not(.hidden), #adminDateTimeModal:not(.hidden), #studentFeedbackModal:not(.hidden), #pdfArchiveModal:not(.hidden), #aiAssistantModal:not(.hidden), #studyRoomsModal:not(.hidden), #studentSlotContextModal:not(.hidden), #maintenanceGateOverlay:not(.hidden)'));
     document.documentElement.classList.toggle('modal-open', hasOpenModal);
   }
 
@@ -478,6 +478,14 @@ export function initInonuApp() {
     if (prevTimer) {
       clearTimeout(prevTimer);
       modalCloseTimers.delete(modal);
+    }
+    modal.style.removeProperty('opacity');
+    modal.style.removeProperty('transition');
+    modal.style.removeProperty('background-color');
+    if (card) {
+      card.style.removeProperty('animation');
+      card.style.removeProperty('transition');
+      card.style.removeProperty('transform');
     }
     modal.classList.remove('hidden', 'modal-backdrop-out', 'modal-backdrop-in');
     if (card) card.classList.remove('modal-card-out', 'modal-card-in');
@@ -514,7 +522,7 @@ export function initInonuApp() {
       if (card) card.classList.remove('modal-card-out');
       syncModalScrollLock();
       if (typeof onClosed === 'function') onClosed();
-    }, 205);
+    }, 210);
     modalCloseTimers.set(modal, timer);
   }
 
@@ -1223,7 +1231,7 @@ export function initInonuApp() {
   // ==================== iOS 18 LIQUID GLASS DOCK INDICATOR ====================
   const TAB_ORDER = ['daily', 'weekly', 'search', 'info', 'food'];
 
-  const PILL_SPRING = 'transform 0.36s cubic-bezier(0.22, 1, 0.36, 1), width 0.36s cubic-bezier(0.22, 1, 0.36, 1)';
+  const PILL_SPRING = 'transform 0.42s cubic-bezier(0.32, 0.72, 0, 1), width 0.42s cubic-bezier(0.32, 0.72, 0, 1)';
   let lastVisualActiveTab = null;
 
   function getDockPillBounds(dock, btn) {
@@ -1376,7 +1384,9 @@ export function initInonuApp() {
         updateHeaderScrollState();
       });
     } else {
-      requestAnimationFrame(updateHeaderScrollState);
+      requestAnimationFrame(() => {
+        updateHeaderScrollState();
+      });
     }
   }
 
@@ -10129,31 +10139,62 @@ export function initInonuApp() {
       });
     }
 
-    // Feature 4: Mobile Bottom-Sheet Swipe-to-Dismiss on Grab Handle & Header (with scrollTop & horizontal intent guards)
+    // Feature 4: Mobile Bottom-Sheet Swipe-to-Dismiss (zero-repaint GPU compositor glide)
     (() => {
       const sheetCard = document.getElementById('adminModalCard');
       const sheetOverlay = document.getElementById('adminModal');
       const scrollBody = document.getElementById('adminModalScrollBody');
-      const dragTargets = [
-        document.getElementById('adminSheetHandle'),
-        document.getElementById('adminModalHeader')
-      ].filter(Boolean);
-      if (!sheetCard || !sheetOverlay || dragTargets.length === 0) return;
+      if (!sheetCard || !sheetOverlay) return;
 
       let tracking = false;
       let dragging = false;
+      let dismissing = false;
       let startX = 0;
       let startY = 0;
       let startTime = 0;
       let currentDy = 0;
+      let dragRaf = 0;
+
+      const isInnerScrollAtTop = (targetEl) => {
+        if (scrollBody && scrollBody.scrollTop > 2) return false;
+        let node = targetEl;
+        while (node && node !== sheetCard) {
+          if (node.scrollTop > 2) return false;
+          node = node.parentElement;
+        }
+        return true;
+      };
+
+      const clearSheetDragStyles = () => {
+        if (dragRaf) {
+          cancelAnimationFrame(dragRaf);
+          dragRaf = 0;
+        }
+        sheetCard.classList.remove('is-dragging', 'is-snapping-back', 'is-dismissing');
+        sheetCard.style.removeProperty('animation');
+        sheetCard.style.removeProperty('transition');
+        sheetCard.style.removeProperty('transform');
+        sheetOverlay.style.removeProperty('opacity');
+        sheetOverlay.style.removeProperty('transition');
+      };
+
+      const flushDragTransform = () => {
+        dragRaf = 0;
+        if (!dragging) return;
+        sheetCard.style.transform = `translate3d(0, ${currentDy.toFixed(1)}px, 0)`;
+      };
 
       const onTouchStart = (e) => {
-        if (window.innerWidth >= 640) return;
+        if (dismissing || window.innerWidth >= 640) return;
         if (!e.touches || e.touches.length !== 1) return;
         const targetEl = e.target;
-        if (targetEl && typeof targetEl.closest === 'function' && targetEl.closest('button, input, textarea, select, a')) return;
-        const onHandle = Boolean(targetEl && typeof targetEl.closest === 'function' && targetEl.closest('#adminSheetHandle'));
-        if (!onHandle && scrollBody && scrollBody.scrollTop > 2) return;
+        const onHandle = Boolean(targetEl && typeof targetEl.closest === 'function' && targetEl.closest('#adminSheetHandle, #adminModalHeader'));
+        if (!onHandle) {
+          if (targetEl && typeof targetEl.closest === 'function' && targetEl.closest('button, input, textarea, select, a, [contenteditable]')) return;
+          if (!isInnerScrollAtTop(targetEl)) return;
+        } else if (targetEl && typeof targetEl.closest === 'function' && targetEl.closest('button, a')) {
+          return;
+        }
         tracking = true;
         dragging = false;
         startX = e.touches[0].clientX;
@@ -10163,17 +10204,17 @@ export function initInonuApp() {
       };
 
       const onTouchMove = (e) => {
-        if (!tracking || !e.touches || e.touches.length !== 1) return;
+        if (!tracking || dismissing || !e.touches || e.touches.length !== 1) return;
         const dx = Math.abs(e.touches[0].clientX - startX);
         const dy = e.touches[0].clientY - startY;
         if (!dragging) {
-          if (Math.abs(dy) < 6 && dx < 6) return;
-          if (dx > Math.abs(dy) * 0.9 || dy < -8) {
+          if (Math.abs(dy) < 5 && dx < 5) return;
+          if (dx > Math.abs(dy) * 0.9 || dy < -5) {
             tracking = false;
             return;
           }
           dragging = true;
-          sheetCard.classList.remove('is-snapping-back');
+          sheetCard.classList.remove('is-snapping-back', 'is-dismissing');
           sheetCard.classList.add('is-dragging');
         }
         if (dy <= 0) {
@@ -10182,39 +10223,54 @@ export function initInonuApp() {
           currentDy = dy;
           if (e.cancelable) e.preventDefault();
         }
-        sheetCard.style.transform = `translate3d(0, ${currentDy}px, 0)`;
-        const fadeRatio = Math.max(0.08, 0.4 * (1 - Math.min(Math.max(dy, 0) / 360, 0.85)));
-        sheetOverlay.style.backgroundColor = `rgba(0, 0, 0, ${fadeRatio.toFixed(3)})`;
+        if (!dragRaf) {
+          dragRaf = requestAnimationFrame(flushDragTransform);
+        }
       };
 
       const onTouchEnd = () => {
         tracking = false;
         if (!dragging) return;
         dragging = false;
+        if (dragRaf) {
+          cancelAnimationFrame(dragRaf);
+          dragRaf = 0;
+          sheetCard.style.transform = `translate3d(0, ${currentDy.toFixed(1)}px, 0)`;
+        }
         sheetCard.classList.remove('is-dragging');
         const elapsed = Math.max(1, Date.now() - startTime);
         const velocity = currentDy / elapsed;
-        if (currentDy > 95 || (currentDy > 42 && velocity > 0.45)) {
-          sheetCard.style.transform = '';
-          sheetOverlay.style.backgroundColor = '';
-          closeAdminModal();
+        if (currentDy > 86 || (currentDy > 38 && velocity > 0.4)) {
+          dismissing = true;
+          triggerHaptic('light');
+          sheetCard.classList.add('is-dismissing');
+          sheetOverlay.style.transition = 'opacity 0.19s ease';
+          requestAnimationFrame(() => {
+            sheetCard.style.transform = 'translate3d(0, 105%, 0)';
+            sheetOverlay.style.opacity = '0';
+          });
+          setTimeout(() => {
+            sheetOverlay.classList.add('hidden');
+            sheetOverlay.classList.remove('modal-backdrop-in', 'modal-backdrop-out');
+            sheetCard.classList.remove('modal-card-in', 'modal-card-out');
+            clearSheetDragStyles();
+            dismissing = false;
+            syncModalScrollLock();
+            window.__INONU_BACK_NAV__?.sync('close');
+          }, 215);
         } else {
           sheetCard.classList.add('is-snapping-back');
           sheetCard.style.transform = 'translate3d(0, 0, 0)';
-          sheetOverlay.style.backgroundColor = '';
           setTimeout(() => {
-            sheetCard.classList.remove('is-snapping-back');
-            sheetCard.style.transform = '';
-          }, 330);
+            clearSheetDragStyles();
+          }, 270);
         }
       };
 
-      dragTargets.forEach((el) => {
-        el.addEventListener('touchstart', onTouchStart, { passive: true });
-        el.addEventListener('touchmove', onTouchMove, { passive: false });
-        el.addEventListener('touchend', onTouchEnd, { passive: true });
-        el.addEventListener('touchcancel', onTouchEnd, { passive: true });
-      });
+      sheetCard.addEventListener('touchstart', onTouchStart, { passive: true });
+      sheetCard.addEventListener('touchmove', onTouchMove, { passive: false });
+      sheetCard.addEventListener('touchend', onTouchEnd, { passive: true });
+      sheetCard.addEventListener('touchcancel', onTouchEnd, { passive: true });
     })();
 
     const adminReunlockBar = document.getElementById('adminReunlockBar');

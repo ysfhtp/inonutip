@@ -481,7 +481,7 @@ export function initAiAssistant(): void {
     const timeoutId = window.setTimeout(() => {
       timedOut = true;
       ctrl.abort();
-    }, 26_000);
+    }, 32_000);
 
     try {
       const resp = await fetch('/api/ai/chat', {
