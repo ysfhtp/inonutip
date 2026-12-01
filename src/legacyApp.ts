@@ -71,6 +71,8 @@ export function initInonuApp() {
     modalSlotKey: null,
     darkMode: loadStore('darkMode', true),
     palette: loadStore('palette', 'medical-blue'),
+    glassDensity: loadStore('glassDensity', 'balanced'),
+    spotlightCategory: 'all',
     hapticsEnabled: loadStore('hapticsEnabled', true) !== false,
     myMbuGroup: loadStore('myMbuGroup', ''),
     myLabGroup: loadStore('myLabGroup', ''),
@@ -82,6 +84,16 @@ export function initInonuApp() {
     calcKurulOrt: loadStore('calcKurulOrt', null),
     calcHedefYil: loadStore('calcHedefYil', 60)
   };
+
+  function fxRollText(el, text) {
+    if (!el) return;
+    const str = String(text ?? '');
+    if (window.__INONU_FX__ && typeof window.__INONU_FX__.rollText === 'function') {
+      window.__INONU_FX__.rollText(el, str);
+    } else {
+      el.textContent = str;
+    }
+  }
 
   const VALID_NAV_TABS = new Set(['daily', 'weekly', 'food', 'search', 'info']);
   let navStateReady = false;
@@ -751,6 +763,48 @@ export function initInonuApp() {
     syncPaletteModalUI();
   }
 
+  const GLASS_DENSITY_LEVELS = ['ultra', 'balanced', 'frosted'];
+  function normalizeGlassDensity(val) {
+    if (val === 'ultra' || val === 'balanced' || val === 'frosted') return val;
+    const idx = Number(val);
+    if (Number.isInteger(idx) && idx >= 0 && idx < GLASS_DENSITY_LEVELS.length) {
+      return GLASS_DENSITY_LEVELS[idx];
+    }
+    return 'balanced';
+  }
+
+  function applyGlassDensity(densityKey, animate = false) {
+    const key = normalizeGlassDensity(densityKey);
+    state.glassDensity = key;
+    if (animate) triggerThemeTransitionWindow();
+    document.documentElement.setAttribute('data-glass-density', key);
+    saveStore('glassDensity', key);
+    syncGlassDensityUI();
+  }
+
+  function syncGlassDensityUI() {
+    const key = normalizeGlassDensity(state.glassDensity);
+    const idx = GLASS_DENSITY_LEVELS.indexOf(key);
+    const isEn = state.lang === 'en';
+    const labels = isEn
+      ? { title: 'Glass Density', ultra: 'Ultra Clear', balanced: 'Balanced', frosted: 'Deep Frost' }
+      : { title: 'Cam Yoğunluğu', ultra: 'Ultra Saydam', balanced: 'Dengeli', frosted: 'Yoğun Buzlu' };
+    const titleEl = document.getElementById('lblSettingsGlassDensity');
+    if (titleEl) titleEl.textContent = labels.title;
+    const curEl = document.getElementById('lblGlassDensityCurrent');
+    if (curEl) curEl.textContent = labels[key] || labels.balanced;
+    const stopUltra = document.getElementById('lblGlassStopUltra');
+    const stopBalanced = document.getElementById('lblGlassStopBalanced');
+    const stopFrosted = document.getElementById('lblGlassStopFrosted');
+    if (stopUltra) { stopUltra.textContent = labels.ultra; stopUltra.classList.toggle('is-active', idx === 0); }
+    if (stopBalanced) { stopBalanced.textContent = labels.balanced; stopBalanced.classList.toggle('is-active', idx === 1); }
+    if (stopFrosted) { stopFrosted.textContent = labels.frosted; stopFrosted.classList.toggle('is-active', idx === 2); }
+    const slider = document.getElementById('glassDensitySlider') as HTMLInputElement | null;
+    if (slider && slider.value !== String(idx)) {
+      slider.value = String(idx);
+    }
+  }
+
   function syncPaletteModalUI() {
     const key = normalizePaletteKey(state.palette);
 
@@ -795,6 +849,7 @@ export function initInonuApp() {
     }
     renderPdfCacheSettingsRow();
     syncPaletteModalUI();
+    syncGlassDensityUI();
   }
 
   let cachedPdfIds = new Set();
@@ -1190,6 +1245,7 @@ export function initInonuApp() {
     }
     syncSettingsMenuUI(false);
     syncPaletteModalUI();
+    syncSpotlightCategoryChips();
     updateOfflineBannerUI();
 
     const foodDatePickerBtn = document.getElementById('btnFoodDatePicker');
@@ -1250,7 +1306,7 @@ export function initInonuApp() {
   // ==================== iOS 18 LIQUID GLASS DOCK INDICATOR ====================
   const TAB_ORDER = ['daily', 'weekly', 'search', 'info', 'food'];
 
-  const PILL_SPRING = 'transform 0.42s cubic-bezier(0.32, 0.72, 0, 1), width 0.42s cubic-bezier(0.32, 0.72, 0, 1)';
+  const PILL_SPRING = 'transform 0.42s cubic-bezier(0.32, 0.72, 0, 1), top 0.34s cubic-bezier(0.32, 0.72, 0, 1), bottom 0.34s cubic-bezier(0.32, 0.72, 0, 1)';
   let lastVisualActiveTab = null;
 
   function getDockPillBounds(dock, btn) {
@@ -1266,11 +1322,11 @@ export function initInonuApp() {
     if (!btn || !pill) return;
 
     setDockActiveVisual(tabName, !animate);
-    if (btn.offsetWidth === 0) return;
-    const bounds = getDockPillBounds(dock, btn);
+    const tabIndex = Math.max(0, TAB_ORDER.indexOf(tabName));
 
     pill.setAttribute('data-active-tab', tabName);
     pill.classList.remove('is-dragging');
+    pill.style.width = '';
 
     if (!animate) {
       pill.style.transition = 'none';
@@ -1278,8 +1334,7 @@ export function initInonuApp() {
       pill.style.transition = PILL_SPRING;
     }
 
-    pill.style.transform = `translate3d(${bounds.left}px, 0, 0)`;
-    pill.style.width = `${bounds.width}px`;
+    pill.style.transform = `translate3d(${tabIndex * 100}%, 0, 0)`;
 
     if (!animate) {
       pill.getBoundingClientRect();
@@ -1302,9 +1357,11 @@ export function initInonuApp() {
   }
 
   function updateHeaderScrollState() {
+    const y = Math.max(0, window.scrollY || document.documentElement.scrollTop || 0);
     const headerEl = document.getElementById('appHeader');
     if (headerEl) {
-      const y = window.scrollY || document.documentElement.scrollTop || 0;
+      const p = Math.max(0, Math.min(1, y / 40));
+      headerEl.style.setProperty('--header-scroll-p', p.toFixed(3));
       headerEl.classList.toggle('is-scrolled', y > 8);
     }
     syncSystemBarsThemeColor();
@@ -1417,10 +1474,8 @@ export function initInonuApp() {
 
     document.querySelectorAll('.nav-tab-btn').forEach((b) => {
       const isAct = b.getAttribute('data-tab') === tabName;
-      const iconWrap = b.querySelector('.nav-icon-wrap');
       const svg = b.querySelector('svg');
       b.classList.toggle('is-active', isAct);
-      if (iconWrap) iconWrap.style.transform = isAct ? 'scale(1.1)' : 'scale(1)';
       if (svg) svg.setAttribute('stroke-width', isAct ? '2.2' : '1.9');
       if (!isAct && typeof b.blur === 'function') {
         b.blur();
@@ -1500,7 +1555,8 @@ export function initInonuApp() {
       }
       const diff = targetPillX - currentPillX;
       currentPillX += Math.abs(diff) < 0.2 ? diff : diff * 0.45;
-      pill.style.transform = `translate3d(${currentPillX.toFixed(2)}px, 0, 0)`;
+      const pct = pillWidth > 0 ? Math.max(0, Math.min(400, ((currentPillX - 4) / pillWidth) * 100)) : 0;
+      pill.style.transform = `translate3d(${pct.toFixed(2)}%, 0, 0)`;
       rafId = requestAnimationFrame(tickDrag);
     }
 
@@ -1635,7 +1691,10 @@ export function initInonuApp() {
       if (didMove) {
         triggerHaptic('tick');
         if (currentTargetTab === state.activeTab) {
-          if (window.scrollY > 12) window.scrollTo({ top: 0, behavior: 'smooth' });
+          if (window.scrollY > 12) {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }
+          updateTabIndicator(state.activeTab, true);
         } else {
           switchTab(currentTargetTab, true);
         }
@@ -2052,7 +2111,7 @@ export function initInonuApp() {
         moreBtn.setAttribute('aria-label', state.lang === 'en' ? `Show ${matList.length} PDFs` : `${matList.length} PDF'i göster`);
         moreBtn.addEventListener('click', (e) => {
           e.stopPropagation();
-          openLessonPdfsModal(slot, matList);
+          openLessonPdfsModal(slot, matList, moreBtn);
         });
         pdfWrap.appendChild(moreBtn);
       }
@@ -2400,7 +2459,10 @@ export function initInonuApp() {
     const hdrWeekday = document.getElementById('selectedDayHeaderWeekday');
     hdrTitle.textContent = formatDateDayMonthYear(dayObj.date);
     hdrWeekday.textContent = formatDateWeekday(dayObj.date);
-    document.getElementById('selectedDaySubInfo').textContent = `${loc.committeeShort(dayObj.kurulNo)} • ${loc.weekLabel(dayObj.haftaNo)} • ${loc.slotCount(dayObj.slots.length)}`;
+    fxRollText(
+      document.getElementById('selectedDaySubInfo'),
+      `${loc.committeeShort(dayObj.kurulNo)} • ${loc.weekLabel(dayObj.haftaNo)} • ${loc.slotCount(dayObj.slots.length)}`
+    );
 
     const dailyDateBtnLabel = document.getElementById('dailyDateBtnLabel');
     if (dailyDateBtnLabel) {
@@ -3077,10 +3139,34 @@ export function initInonuApp() {
     }
   }
 
+  function syncSpotlightCategoryChips(counts = null) {
+    const isEn = state.lang === 'en';
+    const labels = isEn
+      ? { all: 'All', lessons: 'Lessons', instructors: 'Instructors', pdfs: 'PDFs', notes: 'Notes', food: 'Dining' }
+      : { all: 'Tümü', lessons: 'Dersler', instructors: 'Hocalar', pdfs: 'PDF', notes: 'Notlar', food: 'Yemekhane' };
+    document.querySelectorAll('#spotlightCategoryBar [data-spotlight-cat]').forEach((btn) => {
+      const cat = btn.getAttribute('data-spotlight-cat') || 'all';
+      const isActive = cat === (state.spotlightCategory || 'all');
+      btn.classList.toggle('is-active', isActive);
+      btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+      const baseLabel = labels[cat] || cat;
+      const cnt = counts && typeof counts[cat] === 'number' ? counts[cat] : null;
+      if (cnt !== null && cnt > 0 && cat !== 'all') {
+        btn.innerHTML = `${escapeHtml(baseLabel)} <span class="spotlight-cat-count">${cnt}</span>`;
+      } else {
+        btn.textContent = baseLabel;
+      }
+    });
+  }
+
   function renderSearchView() {
     const lang = state.lang;
+    const isEn = lang === 'en';
     const loc = I18N[lang];
     const q = document.getElementById('inputSearchQuery').value.trim();
+    const locale = isEn ? 'en-US' : 'tr-TR';
+    const norm = q.toLocaleLowerCase(locale);
+    const activeCat = state.spotlightCategory || 'all';
     persistNavViewState();
     const clearBtn = document.getElementById('btnClearSearch');
     clearBtn.classList.toggle('hidden', q.length === 0);
@@ -3092,101 +3178,383 @@ export function initInonuApp() {
     resultsContainer.innerHTML = '';
 
     const index = getSearchIndex(lang);
-    let matches;
+
+    // 1. Lessons matches
+    let lessonMatches;
     if (!q) {
-      matches = index.map((item) => item.slot);
-      statsBar.textContent = loc.searchAllStats(matches.length);
+      lessonMatches = index.map((item) => item.slot);
     } else {
-      const norm = q.toLocaleLowerCase(lang === 'tr' ? 'tr-TR' : 'en-US');
-      matches = [];
+      lessonMatches = [];
       for (let i = 0; i < index.length; i++) {
-        if (index[i].hay.includes(norm)) matches.push(index[i].slot);
+        if (index[i].hay.includes(norm)) lessonMatches.push(index[i].slot);
       }
-      statsBar.textContent = loc.searchStats(q, matches.length);
     }
 
-    if (matches.length === 0) {
-      resultsContainer.innerHTML = `<div class="ios-glass rounded-3xl p-6 text-center text-xs text-slate-500">${loc.searchNoResults}</div>`;
-      return;
+    // 2. Instructors (unique from schedule index)
+    const instructorCounts = new Map();
+    const slotByKey = new Map();
+    for (let i = 0; i < index.length; i++) {
+      const s = index[i].slot;
+      slotByKey.set(`${s.date}_${s.slotNo}`, s);
+      const rawInst = String(s.instructor || '').trim();
+      if (!rawInst) continue;
+      const parts = rawInst.split(/\s*(?:,|\/|;|\s+-\s+|\s+ve\s+|\s+&\s+)\s*/i).map((p) => p.trim()).filter((p) => p.length > 2);
+      const names = parts.length > 0 ? parts : [rawInst];
+      for (const n of names) {
+        if (!q || n.toLocaleLowerCase(locale).includes(norm)) {
+          instructorCounts.set(n, (instructorCounts.get(n) || 0) + 1);
+        }
+      }
+    }
+    const instructorMatches = Array.from(instructorCounts.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, locale));
+
+    // 3. Uploaded PDFs
+    const allMats = lessonMaterialsMap ? Object.values(lessonMaterialsMap).flat() : [];
+    const seenMatIds = new Set();
+    const pdfMatches = [];
+    for (const mat of allMats) {
+      if (!mat) continue;
+      const idKey = mat.id || `${mat.pdfName || ''}_${mat.lessonTitle || ''}_${mat.date || ''}`;
+      if (seenMatIds.has(idKey)) continue;
+      seenMatIds.add(idKey);
+      const hay = `${mat.title || ''} ${mat.pdfName || ''} ${mat.lessonTitle || ''} ${mat.code || ''} ${mat.date || ''}`.toLocaleLowerCase(locale);
+      if (!q || hay.includes(norm)) {
+        pdfMatches.push(mat);
+      }
     }
 
-    const FIRST_BATCH = 24;
-    const SCROLL_BATCH = 32;
-    const firstFrag = document.createDocumentFragment();
-    const firstLimit = Math.min(FIRST_BATCH, matches.length);
-    const searchBaseDelay = isTabSwitchRender ? 36 : 0;
-    for (let i = 0; i < firstLimit; i++) {
-      const cardEl = createSlotCardElement(matches[i], { showDayFooter: true });
-      if (!suppressEntryStagger && i < 8) {
-        cardEl.classList.add('ios-stagger-item');
-        cardEl.style.setProperty('--stagger-delay', `${searchBaseDelay + i * 24}ms`);
+    // 4. Student Notes
+    const noteMatches = [];
+    const notesObj = state.notes || {};
+    for (const [key, rawText] of Object.entries(notesObj)) {
+      const text = String(rawText || '').trim();
+      if (!text) continue;
+      const slot = slotByKey.get(key) || null;
+      const hay = `${text} ${slot ? `${slot.title || ''} ${slot.code || ''} ${slot.instructor || ''} ${slot.date || ''}` : key}`.toLocaleLowerCase(locale);
+      if (!q || hay.includes(norm)) {
+        noteMatches.push({ key, text, slot });
       }
-      firstFrag.appendChild(cardEl);
     }
-    resultsContainer.appendChild(firstFrag);
 
-    if (matches.length > FIRST_BATCH) {
-      let cursor = FIRST_BATCH;
-      const sentinel = document.createElement('div');
-      sentinel.id = 'searchLazySentinel';
-      sentinel.setAttribute('aria-hidden', 'true');
-      sentinel.style.cssText = 'height:1px;width:100%;pointer-events:none;';
-      resultsContainer.appendChild(sentinel);
-
-      const loadMoreIfNeeded = () => {
-        if (seq !== searchRenderSeq || state.activeTab !== 'search') return;
-        if (cursor >= matches.length) {
-          teardownSearchLazyLoader();
-          if (sentinel.parentNode) sentinel.remove();
-          return;
-        }
-        const end = Math.min(cursor + SCROLL_BATCH, matches.length);
-        const frag = document.createDocumentFragment();
-        for (let i = cursor; i < end; i++) {
-          frag.appendChild(createSlotCardElement(matches[i], { showDayFooter: true }));
-        }
-        if (sentinel.parentNode === resultsContainer) {
-          resultsContainer.insertBefore(frag, sentinel);
-        } else {
-          resultsContainer.appendChild(frag);
-        }
-        cursor = end;
-        if (cursor >= matches.length) {
-          teardownSearchLazyLoader();
-          if (sentinel.parentNode) sentinel.remove();
-        }
-      };
-
-      const checkNearBottom = () => {
-        if (seq !== searchRenderSeq || state.activeTab !== 'search' || cursor >= matches.length) return;
-        const rect = sentinel.getBoundingClientRect();
-        if (rect.top <= window.innerHeight + 1150) {
-          loadMoreIfNeeded();
-        }
-      };
-
-      if (typeof IntersectionObserver !== 'undefined') {
-        searchLazyObserver = new IntersectionObserver(
-          (entries) => {
-            if (entries.some((e) => e.isIntersecting)) {
-              loadMoreIfNeeded();
-            }
-          },
-          { rootMargin: '1150px 0px' }
-        );
-        searchLazyObserver.observe(sentinel);
-      }
-
-      let scrollTicking = false;
-      searchLazyScrollHandler = () => {
-        if (scrollTicking) return;
-        scrollTicking = true;
-        requestAnimationFrame(() => {
-          scrollTicking = false;
-          checkNearBottom();
+    // 5. Cafeteria Menus (from cached days)
+    const foodCache = getFoodCacheMap() || {};
+    const foodMatches = [];
+    for (const [iso, entry] of Object.entries(foodCache)) {
+      if (!entry || !Array.isArray(entry.items) || entry.items.length === 0) continue;
+      const dmy = isoToDMY(iso);
+      const dateLbl = formatDateLong(dmy);
+      const dishNames = entry.items.map((it) => String(it.food_name || '').trim()).filter(Boolean);
+      const matchedDishes = q
+        ? entry.items.filter((it) =>
+            `${it.food_name || ''} ${it.food_desc || ''} ${dateLbl} ${dmy}`.toLocaleLowerCase(locale).includes(norm)
+          )
+        : entry.items;
+      if (matchedDishes.length > 0) {
+        const { totalKcal } = computeFoodDayStats(entry.items);
+        foodMatches.push({
+          iso,
+          dateLbl,
+          dishes: matchedDishes.map((it) => String(it.food_name || '').trim()).filter(Boolean),
+          allDishes: dishNames,
+          totalKcal,
         });
+      }
+    }
+    foodMatches.sort((a, b) => b.iso.localeCompare(a.iso));
+
+    const totalAll = lessonMatches.length + instructorMatches.length + pdfMatches.length + noteMatches.length + foodMatches.length;
+    syncSpotlightCategoryChips(
+      q
+        ? {
+            all: totalAll,
+            lessons: lessonMatches.length,
+            instructors: instructorMatches.length,
+            pdfs: pdfMatches.length,
+            notes: noteMatches.length,
+            food: foodMatches.length,
+          }
+        : {
+            all: totalAll,
+            lessons: lessonMatches.length,
+            instructors: instructorMatches.length,
+            pdfs: pdfMatches.length,
+            notes: noteMatches.length,
+            food: foodMatches.length,
+          }
+    );
+
+    if (!q && activeCat === 'all') {
+      fxRollText(statsBar, loc.searchAllStats(lessonMatches.length));
+    } else if (activeCat === 'all') {
+      fxRollText(
+        statsBar,
+        isEn
+          ? `"${q}" • ${totalAll} Spotlight results (${lessonMatches.length} lessons, ${instructorMatches.length} instructors, ${pdfMatches.length} PDFs, ${noteMatches.length} notes, ${foodMatches.length} dining)`
+          : `"${q}" • ${totalAll} sonuç (${lessonMatches.length} ders, ${instructorMatches.length} hoca, ${pdfMatches.length} PDF, ${noteMatches.length} not, ${foodMatches.length} yemek)`
+      );
+    } else {
+      const activeCountMap = {
+        lessons: lessonMatches.length,
+        instructors: instructorMatches.length,
+        pdfs: pdfMatches.length,
+        notes: noteMatches.length,
+        food: foodMatches.length,
       };
-      window.addEventListener('scroll', searchLazyScrollHandler, { passive: true });
+      const c = activeCountMap[activeCat] ?? 0;
+      fxRollText(statsBar, q ? loc.searchStats(q, c) : (isEn ? `${c} items` : `${c} kayıt`));
+    }
+
+    const appendSectionHeader = (title, count, targetCat) => {
+      const hdr = document.createElement('div');
+      hdr.className = 'spotlight-section-hdr';
+      hdr.innerHTML = `<span>${escapeHtml(title)} (${count})</span>`;
+      if (activeCat === 'all' && count > 4 && targetCat) {
+        const moreBtn = document.createElement('button');
+        moreBtn.type = 'button';
+        moreBtn.className = 'text-[11px] font-bold text-blue-600 dark:text-blue-400 normal-case tracking-normal cursor-pointer';
+        moreBtn.textContent = isEn ? 'See all →' : 'Tümünü gör →';
+        moreBtn.addEventListener('click', () => {
+          state.spotlightCategory = targetCat;
+          triggerHaptic('selection');
+          renderSearchView();
+        });
+        hdr.appendChild(moreBtn);
+      }
+      resultsContainer.appendChild(hdr);
+    };
+
+    const showSpotlightExtras = activeCat !== 'lessons' && (q.length > 0 || activeCat !== 'all');
+    let renderedAnything = false;
+
+    // Render Instructors
+    if (showSpotlightExtras && (activeCat === 'all' || activeCat === 'instructors') && instructorMatches.length > 0) {
+      renderedAnything = true;
+      appendSectionHeader(isEn ? 'Instructors' : 'Öğretim Üyeleri', instructorMatches.length, 'instructors');
+      const limit = activeCat === 'all' ? 4 : 60;
+      const frag = document.createDocumentFragment();
+      for (let i = 0; i < Math.min(limit, instructorMatches.length); i++) {
+        const inst = instructorMatches[i];
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'ios-glass spotlight-card';
+        btn.innerHTML = `
+          <span class="spotlight-card-icon vibrant-tone-indigo">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"></path></svg>
+          </span>
+          <div class="min-w-0 flex-1">
+            <p class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">${escapeHtml(inst.name)}</p>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">${isEn ? `${inst.count} scheduled lessons` : `${inst.count} ders saati`}</p>
+          </div>
+          <span class="text-xs font-semibold text-blue-600 dark:text-blue-400 shrink-0">›</span>
+        `;
+        btn.addEventListener('click', () => {
+          triggerHaptic('selection');
+          openInstructorModal(inst.name);
+        });
+        frag.appendChild(btn);
+      }
+      resultsContainer.appendChild(frag);
+    }
+
+    // Render PDFs
+    if (showSpotlightExtras && (activeCat === 'all' || activeCat === 'pdfs') && pdfMatches.length > 0) {
+      renderedAnything = true;
+      appendSectionHeader(isEn ? 'Uploaded PDFs' : 'Yüklü PDF\'ler', pdfMatches.length, 'pdfs');
+      const limit = activeCat === 'all' ? 4 : 60;
+      const frag = document.createDocumentFragment();
+      for (let i = 0; i < Math.min(limit, pdfMatches.length); i++) {
+        const mat = pdfMatches[i];
+        const label = mat.title || mat.pdfName || 'PDF';
+        const sub = [mat.lessonTitle, mat.date, mat.fileSize ? formatPdfBytesLabel(mat.fileSize) : ''].filter(Boolean).join(' • ');
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'ios-glass spotlight-card';
+        btn.innerHTML = `
+          <span class="spotlight-card-icon vibrant-tone-rose">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path></svg>
+          </span>
+          <div class="min-w-0 flex-1">
+            <p class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">${escapeHtml(label)}</p>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums">${escapeHtml(sub)}</p>
+          </div>
+          <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-300 shrink-0">PDF</span>
+        `;
+        btn.addEventListener('click', () => {
+          triggerHaptic('selection');
+          openOrDownloadLessonMaterial(mat);
+        });
+        frag.appendChild(btn);
+      }
+      resultsContainer.appendChild(frag);
+    }
+
+    // Render Student Notes
+    if (showSpotlightExtras && (activeCat === 'all' || activeCat === 'notes') && noteMatches.length > 0) {
+      renderedAnything = true;
+      appendSectionHeader(isEn ? 'My Lesson Notes' : 'Ders Notlarım', noteMatches.length, 'notes');
+      const limit = activeCat === 'all' ? 4 : 60;
+      const frag = document.createDocumentFragment();
+      for (let i = 0; i < Math.min(limit, noteMatches.length); i++) {
+        const item = noteMatches[i];
+        const title = item.slot ? item.slot.title : item.key;
+        const meta = item.slot ? `${item.slot.date} • ${item.slot.time}` : '';
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'ios-glass spotlight-card';
+        btn.innerHTML = `
+          <span class="spotlight-card-icon vibrant-tone-emerald">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg>
+          </span>
+          <div class="min-w-0 flex-1">
+            <p class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">${escapeHtml(title)}</p>
+            <p class="text-[11px] text-slate-600 dark:text-slate-300 line-clamp-2">${escapeHtml(item.text)}</p>
+            ${meta ? `<p class="text-[10px] text-slate-400 dark:text-slate-500 mt-0.5 tabular-nums">${escapeHtml(meta)}</p>` : ''}
+          </div>
+        `;
+        btn.addEventListener('click', () => {
+          triggerHaptic('selection');
+          if (item.slot) {
+            openNoteModal(item.slot);
+          }
+        });
+        frag.appendChild(btn);
+      }
+      resultsContainer.appendChild(frag);
+    }
+
+    // Render Cafeteria Menus
+    if (showSpotlightExtras && (activeCat === 'all' || activeCat === 'food') && foodMatches.length > 0) {
+      renderedAnything = true;
+      appendSectionHeader(isEn ? 'Cafeteria Menus' : 'Yemekhane Menüleri', foodMatches.length, 'food');
+      const limit = activeCat === 'all' ? 4 : 40;
+      const frag = document.createDocumentFragment();
+      for (let i = 0; i < Math.min(limit, foodMatches.length); i++) {
+        const fm = foodMatches[i];
+        const preview = (q ? fm.dishes : fm.allDishes).slice(0, 3).join(' • ');
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'ios-glass spotlight-card';
+        btn.innerHTML = `
+          <span class="spotlight-card-icon vibrant-tone-amber">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 14h18M5 14a7 7 0 0114 0M12 4v3"></path></svg>
+          </span>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center justify-between gap-2">
+              <p class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">${escapeHtml(fm.dateLbl)}</p>
+              ${fm.totalKcal > 0 ? `<span class="text-[10px] font-bold text-amber-600 dark:text-amber-300 tabular-nums shrink-0">${fm.totalKcal} kcal</span>` : ''}
+            </div>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${escapeHtml(preview)}</p>
+          </div>
+        `;
+        btn.addEventListener('click', () => {
+          triggerHaptic('selection');
+          state.foodDateISO = fm.iso;
+          state.foodViewMode = 'daily';
+          switchTab('food', true);
+        });
+        frag.appendChild(btn);
+      }
+      resultsContainer.appendChild(frag);
+    }
+
+    // Render Lessons (with fast lazy infinite scroll!)
+    const shouldRenderLessons = activeCat === 'all' || activeCat === 'lessons';
+    if (shouldRenderLessons && lessonMatches.length > 0) {
+      renderedAnything = true;
+      if (activeCat === 'all' && q.length > 0) {
+        appendSectionHeader(isEn ? 'Lessons' : 'Ders Programı', lessonMatches.length, 'lessons');
+      }
+
+      const FIRST_BATCH = 24;
+      const SCROLL_BATCH = 32;
+      const firstFrag = document.createDocumentFragment();
+      const firstLimit = Math.min(FIRST_BATCH, lessonMatches.length);
+      const searchBaseDelay = isTabSwitchRender ? 36 : 0;
+      for (let i = 0; i < firstLimit; i++) {
+        const cardEl = createSlotCardElement(lessonMatches[i], { showDayFooter: true });
+        if (!suppressEntryStagger && i < 8) {
+          cardEl.classList.add('ios-stagger-item');
+          cardEl.style.setProperty('--stagger-delay', `${searchBaseDelay + i * 24}ms`);
+        }
+        firstFrag.appendChild(cardEl);
+      }
+      resultsContainer.appendChild(firstFrag);
+
+      if (lessonMatches.length > FIRST_BATCH) {
+        let cursor = FIRST_BATCH;
+        const sentinel = document.createElement('div');
+        sentinel.id = 'searchLazySentinel';
+        sentinel.setAttribute('aria-hidden', 'true');
+        sentinel.style.cssText = 'height:1px;width:100%;pointer-events:none;';
+        resultsContainer.appendChild(sentinel);
+
+        const loadMoreIfNeeded = () => {
+          if (seq !== searchRenderSeq || state.activeTab !== 'search') return;
+          if (cursor >= lessonMatches.length) {
+            teardownSearchLazyLoader();
+            if (sentinel.parentNode) sentinel.remove();
+            return;
+          }
+          const end = Math.min(cursor + SCROLL_BATCH, lessonMatches.length);
+          const frag = document.createDocumentFragment();
+          for (let i = cursor; i < end; i++) {
+            frag.appendChild(createSlotCardElement(lessonMatches[i], { showDayFooter: true }));
+          }
+          if (sentinel.parentNode === resultsContainer) {
+            resultsContainer.insertBefore(frag, sentinel);
+          } else {
+            resultsContainer.appendChild(frag);
+          }
+          cursor = end;
+          if (cursor >= lessonMatches.length) {
+            teardownSearchLazyLoader();
+            if (sentinel.parentNode) sentinel.remove();
+          }
+        };
+
+        const checkNearBottom = () => {
+          if (seq !== searchRenderSeq || state.activeTab !== 'search' || cursor >= lessonMatches.length) return;
+          const rect = sentinel.getBoundingClientRect();
+          if (rect.top <= window.innerHeight + 1150) {
+            loadMoreIfNeeded();
+          }
+        };
+
+        if (typeof IntersectionObserver !== 'undefined') {
+          searchLazyObserver = new IntersectionObserver(
+            (entries) => {
+              if (entries.some((e) => e.isIntersecting)) {
+                loadMoreIfNeeded();
+              }
+            },
+            { rootMargin: '1150px 0px' }
+          );
+          searchLazyObserver.observe(sentinel);
+        }
+
+        let scrollTicking = false;
+        searchLazyScrollHandler = () => {
+          if (scrollTicking) return;
+          scrollTicking = true;
+          requestAnimationFrame(() => {
+            scrollTicking = false;
+            checkNearBottom();
+          });
+        };
+        window.addEventListener('scroll', searchLazyScrollHandler, { passive: true });
+      }
+    }
+
+    if (!renderedAnything) {
+      const emptyMsg =
+        !q && activeCat === 'notes'
+          ? (isEn ? 'You have not saved any lesson notes yet.' : 'Henüz kayıtlı ders notun bulunmuyor.')
+          : !q && activeCat === 'food'
+            ? (isEn ? 'Open the Dining tab first to cache menus for Spotlight search.' : 'Yemekhane menülerini aramak için önce Yemekhane sekmesini açın.')
+            : loc.searchNoResults;
+      resultsContainer.innerHTML = `<div class="ios-glass rounded-3xl p-6 text-center text-xs text-slate-500">${escapeHtml(emptyMsg)}</div>`;
     }
   }
 
@@ -3255,8 +3623,8 @@ export function initInonuApp() {
 
       const teorik = a * 0.15 + s * 0.85;
       const kurulScore = teorik * (1 - w) + p * w;
-      outTeorik.textContent = teorik.toFixed(2);
-      out.textContent = kurulScore.toFixed(2);
+      fxRollText(outTeorik, teorik.toFixed(2));
+      fxRollText(out, kurulScore.toFixed(2));
 
       // Required Committee Final score for 60.0 overall committee score
       const teorikNeeded = w < 1 ? (60 - p * w) / (1 - w) : 60;
@@ -3469,15 +3837,15 @@ export function initInonuApp() {
             </div>
             <div class="flex items-center gap-1 shrink-0 tabular-nums">
               <div class="ios-pill-control rounded-xl px-2 py-1 text-center min-w-[42px]">
-                <div class="text-sm font-extrabold text-indigo-600 dark:text-indigo-300 leading-none">${dCount}</div>
+                <div id="examCdDays" class="text-sm font-extrabold text-indigo-600 dark:text-indigo-300 leading-none">${dCount}</div>
                 <div class="text-[9px] font-bold text-slate-500 dark:text-slate-400 mt-0.5">${isEn ? 'DAY' : 'GÜN'}</div>
               </div>
               <div class="ios-pill-control rounded-xl px-2 py-1 text-center min-w-[42px]">
-                <div class="text-sm font-extrabold text-slate-900 dark:text-white leading-none">${String(hCount).padStart(2, '0')}</div>
+                <div id="examCdHours" class="text-sm font-extrabold text-slate-900 dark:text-white leading-none">${String(hCount).padStart(2, '0')}</div>
                 <div class="text-[9px] font-bold text-slate-500 dark:text-slate-400 mt-0.5">${isEn ? 'HR' : 'SA'}</div>
               </div>
               <div class="ios-pill-control rounded-xl px-2 py-1 text-center min-w-[42px]">
-                <div class="text-sm font-extrabold text-slate-900 dark:text-white leading-none">${String(mCount).padStart(2, '0')}</div>
+                <div id="examCdMins" class="text-sm font-extrabold text-slate-900 dark:text-white leading-none">${String(mCount).padStart(2, '0')}</div>
                 <div class="text-[9px] font-bold text-slate-500 dark:text-slate-400 mt-0.5">${isEn ? 'MIN' : 'DK'}</div>
               </div>
             </div>
@@ -3488,9 +3856,29 @@ export function initInonuApp() {
           bindAdminLongPress(bannerInner, () => openAdminExamQuickModal(nextUpcoming.item));
         }
         countdownBanner.appendChild(bannerInner);
+        countdownBanner.dataset.targetMs = String(nextUpcoming.targetMs);
+        fxRollText(document.getElementById('examCdDays'), String(dCount));
+        fxRollText(document.getElementById('examCdHours'), String(hCount).padStart(2, '0'));
+        fxRollText(document.getElementById('examCdMins'), String(mCount).padStart(2, '0'));
+        if (!window.__examCdTickerStarted) {
+          window.__examCdTickerStarted = true;
+          window.setInterval(() => {
+            const b = document.getElementById('examCountdownBanner');
+            if (!b || b.classList.contains('hidden') || !b.dataset.targetMs) return;
+            const diff = Math.max(0, Number(b.dataset.targetMs) - Date.now());
+            const tMins = Math.floor(diff / 60000);
+            const dVal = Math.floor(tMins / (60 * 24));
+            const hVal = Math.floor((tMins % (60 * 24)) / 60);
+            const mVal = tMins % 60;
+            fxRollText(document.getElementById('examCdDays'), String(dVal));
+            fxRollText(document.getElementById('examCdHours'), String(hVal).padStart(2, '0'));
+            fxRollText(document.getElementById('examCdMins'), String(mVal).padStart(2, '0'));
+          }, 30000);
+        }
       } else {
         countdownBanner.classList.add('hidden');
         countdownBanner.innerHTML = '';
+        delete countdownBanner.dataset.targetMs;
       }
     }
 
@@ -3854,7 +4242,7 @@ export function initInonuApp() {
     }, { passive: true });
   }
 
-  function openFoodPhotoModal(imgUrl, title, desc, isoDate) {
+  function openFoodPhotoModal(imgUrl, title, desc, isoDate, originEl = null) {
     const modal = document.getElementById('foodPhotoModal');
     const card = document.getElementById('foodPhotoModalCard');
     const img = document.getElementById('foodPhotoModalImg');
@@ -3873,11 +4261,22 @@ export function initInonuApp() {
       descEl.textContent = '';
       descEl.classList.add('hidden');
     }
+    if (originEl && window.__INONU_FX__?.openSharedElement(modal, card, { originEl })) {
+      syncModalScrollLock();
+      window.__INONU_BACK_NAV__?.sync('open');
+      return;
+    }
     openAnimatedModal(modal, card);
   }
 
   function closeFoodPhotoModal() {
-    closeAnimatedModal(document.getElementById('foodPhotoModal'), document.getElementById('foodPhotoModalCard'));
+    const modal = document.getElementById('foodPhotoModal');
+    const card = document.getElementById('foodPhotoModalCard');
+    if (window.__INONU_FX__?.closeSharedElement(modal, card, () => syncModalScrollLock())) {
+      window.__INONU_BACK_NAV__?.sync('close');
+      return;
+    }
+    closeAnimatedModal(modal, card);
   }
 
   function createFoodDishCard(item, isoDate = '', animIndex = 0, options = {}) {
@@ -3961,7 +4360,7 @@ export function initInonuApp() {
       card.setAttribute('role', 'button');
       card.setAttribute('tabindex', '0');
       const handleOpen = () => {
-        if (hasValidPhoto) openFoodPhotoModal(img.currentSrc || img.src || imgUrl, titleStr, descStr, isoDate);
+        if (hasValidPhoto) openFoodPhotoModal(img.currentSrc || img.src || imgUrl, titleStr, descStr, isoDate, imgWrap);
       };
       card.addEventListener('click', handleOpen);
       card.addEventListener('keydown', (e) => {
@@ -4117,7 +4516,7 @@ export function initInonuApp() {
     const { regular, grouped, primaryList, totalKcal } = computeFoodDayStats(items);
     const statsParts = [loc.foodDishCount(primaryList.length)];
     if (totalKcal > 0) statsParts.push(loc.foodCalorieTotal(totalKcal));
-    subInfo.textContent = statsParts.join(' • ');
+    fxRollText(subInfo, statsParts.join(' • '));
 
     const foodBaseDelay = isTabSwitchRender ? 45 : 0;
     if (regular.length > 0) {
@@ -4194,7 +4593,7 @@ export function initInonuApp() {
       return;
     }
 
-    subInfo.textContent = loc.foodWeekSummary(activeDaysCount, totalPrimaryDishes);
+    fxRollText(subInfo, loc.foodWeekSummary(activeDaysCount, totalPrimaryDishes));
 
     const weekFoodOffset = isTabSwitchRender ? 45 : 0;
     weekdays.forEach(({ iso }, idx) => {
@@ -5039,7 +5438,7 @@ export function initInonuApp() {
   }
 
   // ==================== MULTIPLE LESSON PDFs MODAL ====================
-  function openLessonPdfsModal(slot, matList) {
+  function openLessonPdfsModal(slot, matList, originEl = null) {
     const modal = document.getElementById('lessonPdfsModal');
     const card = document.getElementById('lessonPdfsModalCard');
     const titleEl = document.getElementById('lessonPdfsModalTitle');
@@ -5101,11 +5500,22 @@ export function initInonuApp() {
       listEl.appendChild(row);
     });
 
+    if (originEl && window.__INONU_FX__?.openSharedElement(modal, card, { originEl })) {
+      syncModalScrollLock();
+      window.__INONU_BACK_NAV__?.sync('open');
+      return;
+    }
     openAnimatedModal(modal, card);
   }
 
   function closeLessonPdfsModal() {
-    closeAnimatedModal(document.getElementById('lessonPdfsModal'), document.getElementById('lessonPdfsModalCard'));
+    const modal = document.getElementById('lessonPdfsModal');
+    const card = document.getElementById('lessonPdfsModalCard');
+    if (window.__INONU_FX__?.closeSharedElement(modal, card, () => syncModalScrollLock())) {
+      window.__INONU_BACK_NAV__?.sync('close');
+      return;
+    }
+    closeAnimatedModal(modal, card);
   }
 
   // ==================== CALENDAR (.ics) ====================
@@ -9392,6 +9802,7 @@ export function initInonuApp() {
   // ==================== BOOTSTRAP ====================
   onDomReady(() => {
     applyPalette(state.palette, false);
+    applyGlassDensity(state.glassDensity, false);
     applyTheme();
     try { localStorage.removeItem(STORE_KEY + 'navViewState'); } catch (e) {}
     const savedNav = loadSessionStore('navViewState', null);
@@ -9720,6 +10131,23 @@ export function initInonuApp() {
         const loc = I18N[state.lang];
         const pName = (loc.paletteNames && loc.paletteNames[choice]) || choice;
         showToast(loc.paletteChangedToast(pName));
+      });
+    });
+
+    const glassSlider = document.getElementById('glassDensitySlider') as HTMLInputElement | null;
+    if (glassSlider) {
+      glassSlider.addEventListener('input', () => {
+        const nextLevel = normalizeGlassDensity(glassSlider.value);
+        triggerHaptic('selection');
+        applyGlassDensity(nextLevel, true);
+      });
+    }
+    document.querySelectorAll('[data-glass-stop]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = btn.getAttribute('data-glass-stop');
+        const nextLevel = normalizeGlassDensity(idx);
+        triggerHaptic('selection');
+        applyGlassDensity(nextLevel, true);
       });
     });
 
@@ -10206,6 +10634,15 @@ export function initInonuApp() {
         triggerHaptic('selection');
       });
     }
+    document.querySelectorAll('#spotlightCategoryBar [data-spotlight-cat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const cat = btn.getAttribute('data-spotlight-cat') || 'all';
+        if (state.spotlightCategory === cat) return;
+        state.spotlightCategory = cat;
+        triggerHaptic('selection');
+        renderSearchView();
+      });
+    });
     // iOS keyboardDismissMode = .onDrag inside search results
     const searchResultsEl = document.getElementById('searchResultsContainer');
     if (searchResultsEl && searchInputEl) {

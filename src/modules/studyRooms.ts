@@ -21,7 +21,11 @@ import { getBridge } from './bridge.ts';
 
 type StudyStatus = 'studying' | 'break' | 'paused';
 type TimerMode = 'stopwatch' | 'pomodoro25' | 'pomodoro50';
-type LobbyTab = 'join' | 'create';
+type LobbyTab = 'join' | 'create' | 'spots';
+type SharedPhase = 'idle' | 'focus' | 'break';
+type SharedMode = '25_5' | '50_10';
+type SpotLevel = 'empty' | 'moderate' | 'full';
+type SpotQuietTag = '' | 'quiet' | 'seats' | 'busy';
 
 interface StudyRoomDoc {
   id: string;
@@ -32,6 +36,12 @@ interface StudyRoomDoc {
   creatorKey: string;
   creatorName: string;
   activeCount: number;
+  sharedPhase: SharedPhase;
+  sharedMode: SharedMode;
+  sharedEndsAtMs: number;
+  sharedDurationSec: number;
+  sharedStartedBy: string;
+  sharedCycleCount: number;
   createdAtMs: number;
   updatedAtMs: number;
 }
@@ -47,12 +57,48 @@ interface StudyRoomMemberDoc {
   accumulatedSec: number;
   startedAtMs: number;
   pomodoroEndsAtMs: number;
+  streakDays: number;
   joinedAtMs: number;
   lastHeartbeatMs: number;
   updatedAtMs: number;
 }
 
+interface StudyRoomReactionDoc {
+  id: string;
+  memberKey: string;
+  senderName: string;
+  emoji: string;
+  text: string;
+  createdAtMs: number;
+}
+
+interface CampusSpotDoc {
+  id: string;
+  level: SpotLevel;
+  quietTag: SpotQuietTag;
+  reporterName: string;
+  reporterKey: string;
+  reportCount: number;
+  updatedAtMs: number;
+}
+
+interface CampusSpotMeta {
+  id: string;
+  nameTr: string;
+  nameEn: string;
+  subTr: string;
+  subEn: string;
+}
+
+const CAMPUS_SPOTS: CampusSpotMeta[] = [
+  { id: 'merkez_kutuphane', nameTr: 'Merkez Kütüphane', nameEn: 'Central Library', subTr: 'Ana bina çalışma salonları', subEn: 'Main building reading halls' },
+  { id: 'tip_okuma_salonu', nameTr: 'Tıp Okuma Salonu', nameEn: 'Med Reading Hall', subTr: 'Tıp Fakültesi sessiz salon', subEn: 'Faculty quiet study room' },
+  { id: 'donem1_amfi', nameTr: 'Dönem 1 Amfisi', nameEn: 'Year 1 Amphitheater', subTr: 'Ders sonrası çalışma alanı', subEn: 'Post-lecture study seating' },
+  { id: 'tip_calisma_alani', nameTr: 'Tıp Çalışma Alanı', nameEn: 'Med Study Lounge', subTr: 'Grup çalışma ve masa alanı', subEn: 'Group desks & lounge' },
+];
+
 const ACTIVE_ROOM_LS_KEY = 'inonu_active_study_room_v1';
+const FOCUS_STREAK_LS_KEY = 'inonu_focus_streak_dates_v1';
 const HEARTBEAT_MS = 30_000;
 const STALE_STUDY_MS = 150_000; // 2.5 min heartbeat grace window
 const RING_RADIUS = 58;
@@ -63,6 +109,10 @@ let modalOpen = false;
 let publicRooms: StudyRoomDoc[] = [];
 let activeRoom: StudyRoomDoc | null = null;
 let roomMembers: StudyRoomMemberDoc[] = [];
+let roomReactions: StudyRoomReactionDoc[] = [];
+let seenReactionIds = new Set<string>();
+let reactionsInitialized = false;
+let campusSpotsMap = new Map<string, CampusSpotDoc>();
 let myMember: StudyRoomMemberDoc | null = null;
 let lobbyTab: LobbyTab = 'join';
 let createIsPublic = true;
@@ -72,9 +122,98 @@ let busyAction = false;
 let unsubPublicRooms: Unsubscribe | null = null;
 let unsubActiveRoom: Unsubscribe | null = null;
 let unsubRoomMembers: Unsubscribe | null = null;
+let unsubRoomReactions: Unsubscribe | null = null;
+let unsubCampusSpots: Unsubscribe | null = null;
 let tickIntervalId: number | null = null;
 let heartbeatIntervalId: number | null = null;
 let pomodoroNotifiedEndMs = 0;
+let sharedPhaseNotifiedEndMs = 0;
+let lastRenderKey = '';
+let closeAnimTimer: number | null = null;
+
+function rollTextSafe(el: HTMLElement | null, val: string): void {
+  if (!el) return;
+  if (window.__INONU_FX__?.rollText) {
+    window.__INONU_FX__.rollText(el, val);
+  } else {
+    el.textContent = val;
+  }
+}
+
+function getLocalIsoDate(offsetDays = 0): string {
+  const dt = new Date();
+  dt.setDate(dt.getDate() + offsetDays);
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function loadFocusDates(): string[] {
+  try {
+    const raw = localStorage.getItem(FOCUS_STREAK_LS_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(arr)) return [];
+    return arr.filter((x) => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x));
+  } catch {
+    return [];
+  }
+}
+
+function recordFocusDayToday(): number {
+  const today = getLocalIsoDate(0);
+  const set = new Set(loadFocusDates());
+  set.add(today);
+  const sorted = Array.from(set).sort().slice(-120);
+  try {
+    localStorage.setItem(FOCUS_STREAK_LS_KEY, JSON.stringify(sorted));
+  } catch {
+    // ignore storage quota
+  }
+  return computeCurrentStreakDays();
+}
+
+function computeCurrentStreakDays(): number {
+  const set = new Set(loadFocusDates());
+  if (set.size === 0) return 0;
+  let offset = set.has(getLocalIsoDate(0)) ? 0 : set.has(getLocalIsoDate(-1)) ? -1 : 1;
+  if (offset > 0) return 0;
+  let streak = 0;
+  while (set.has(getLocalIsoDate(offset))) {
+    streak += 1;
+    offset -= 1;
+    if (streak >= 3650) break;
+  }
+  return streak;
+}
+
+function formatRelativeAgo(tsMs: number, en: boolean): string {
+  if (!tsMs) return en ? 'No reports yet' : 'Henüz bildirim yok';
+  const diffSec = Math.max(0, Math.floor((Date.now() - tsMs) / 1000));
+  if (diffSec < 60) return en ? 'Just now' : 'Az önce';
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) return en ? `${mins}m ago` : `${mins} dk önce`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return en ? `${hrs}h ago` : `${hrs} sa önce`;
+  const days = Math.floor(hrs / 24);
+  return en ? `${days}d ago` : `${days} gün önce`;
+}
+
+function spawnEmojiBurst(emoji: string): void {
+  if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    return;
+  }
+  const el = document.createElement('div');
+  el.className = 'sr-emoji-burst';
+  el.textContent = emoji;
+  const startX = Math.max(24, Math.min(window.innerWidth - 48, window.innerWidth * (0.3 + Math.random() * 0.4)));
+  const startY = Math.max(100, window.innerHeight * 0.56);
+  el.style.left = `${startX.toFixed(0)}px`;
+  el.style.top = `${startY.toFixed(0)}px`;
+  el.style.setProperty('--bx', `${((Math.random() - 0.5) * 64).toFixed(0)}px`);
+  document.body.appendChild(el);
+  window.setTimeout(() => el.remove(), 1200);
+}
 
 function escapeHtml(s: string): string {
   return String(s || '')
@@ -188,6 +327,9 @@ function normalizeRoomDoc(id: string, raw: Record<string, unknown>): StudyRoomDo
   const name = String(raw.name || '').trim();
   const creatorKey = String(raw.creatorKey || '').trim().toLowerCase();
   if (!name || !/^[A-Z0-9]{6}$/.test(code) || !/^[a-f0-9]{32}$/.test(creatorKey)) return null;
+  const sharedPhase: SharedPhase =
+    raw.sharedPhase === 'focus' ? 'focus' : raw.sharedPhase === 'break' ? 'break' : 'idle';
+  const sharedMode: SharedMode = raw.sharedMode === '50_10' ? '50_10' : '25_5';
   return {
     id,
     code,
@@ -197,6 +339,12 @@ function normalizeRoomDoc(id: string, raw: Record<string, unknown>): StudyRoomDo
     creatorKey,
     creatorName: String(raw.creatorName || 'Öğrenci').trim().slice(0, 80) || 'Öğrenci',
     activeCount: Math.max(0, Math.min(200, Math.floor(Number(raw.activeCount) || 0))),
+    sharedPhase,
+    sharedMode,
+    sharedEndsAtMs: Math.max(0, Math.floor(Number(raw.sharedEndsAtMs) || 0)),
+    sharedDurationSec: Math.max(0, Math.min(7200, Math.floor(Number(raw.sharedDurationSec) || 0))),
+    sharedStartedBy: String(raw.sharedStartedBy || '').trim().slice(0, 80),
+    sharedCycleCount: Math.max(0, Math.min(1000, Math.floor(Number(raw.sharedCycleCount) || 0))),
     createdAtMs: Number(raw.createdAtMs) || 0,
     updatedAtMs: Number(raw.updatedAtMs) || 0,
   };
@@ -225,8 +373,40 @@ function normalizeMemberDoc(memberId: string, raw: Record<string, unknown>): Stu
     accumulatedSec: Math.max(0, Math.min(864000, Math.floor(Number(raw.accumulatedSec) || 0))),
     startedAtMs: Math.max(0, Math.floor(Number(raw.startedAtMs) || 0)),
     pomodoroEndsAtMs: Math.max(0, Math.floor(Number(raw.pomodoroEndsAtMs) || 0)),
+    streakDays: Math.max(0, Math.min(3650, Math.floor(Number(raw.streakDays) || 0))),
     joinedAtMs: Math.max(0, Math.floor(Number(raw.joinedAtMs) || 0)),
     lastHeartbeatMs: Math.max(0, Math.floor(Number(raw.lastHeartbeatMs) || 0)),
+    updatedAtMs: Math.max(0, Math.floor(Number(raw.updatedAtMs) || 0)),
+  };
+}
+
+function normalizeReactionDoc(id: string, raw: Record<string, unknown>): StudyRoomReactionDoc | null {
+  const memberKey = String(raw.memberKey || '').trim().toLowerCase();
+  const emoji = String(raw.emoji || '').trim().slice(0, 12);
+  if (!/^[a-f0-9]{32}$/.test(memberKey) || !emoji) return null;
+  return {
+    id,
+    memberKey,
+    senderName: String(raw.senderName || 'Öğrenci').trim().slice(0, 80) || 'Öğrenci',
+    emoji,
+    text: String(raw.text || '').trim().slice(0, 120),
+    createdAtMs: Math.max(0, Math.floor(Number(raw.createdAtMs) || 0)),
+  };
+}
+
+function normalizeCampusSpotDoc(id: string, raw: Record<string, unknown>): CampusSpotDoc | null {
+  const level: SpotLevel = raw.level === 'full' ? 'full' : raw.level === 'moderate' ? 'moderate' : 'empty';
+  const quietTag: SpotQuietTag =
+    raw.quietTag === 'quiet' ? 'quiet' : raw.quietTag === 'seats' ? 'seats' : raw.quietTag === 'busy' ? 'busy' : '';
+  const reporterKey = String(raw.reporterKey || '').trim().toLowerCase();
+  if (!/^[a-f0-9]{32}$/.test(reporterKey)) return null;
+  return {
+    id,
+    level,
+    quietTag,
+    reporterName: String(raw.reporterName || 'Öğrenci').trim().slice(0, 80) || 'Öğrenci',
+    reporterKey,
+    reportCount: Math.max(0, Math.min(1000000, Math.floor(Number(raw.reportCount) || 0))),
     updatedAtMs: Math.max(0, Math.floor(Number(raw.updatedAtMs) || 0)),
   };
 }
@@ -368,6 +548,11 @@ export function initStudyRooms(): void {
     unsubActiveRoom = null;
     unsubRoomMembers?.();
     unsubRoomMembers = null;
+    unsubRoomReactions?.();
+    unsubRoomReactions = null;
+    roomReactions = [];
+    seenReactionIds = new Set();
+    reactionsInitialized = false;
     if (heartbeatIntervalId !== null) {
       window.clearInterval(heartbeatIntervalId);
       heartbeatIntervalId = null;
@@ -378,6 +563,161 @@ export function initStudyRooms(): void {
     if (tickIntervalId !== null) {
       window.clearInterval(tickIntervalId);
       tickIntervalId = null;
+    }
+  };
+
+  const ensureCampusSpotsListener = () => {
+    if (unsubCampusSpots || !db || isFirebaseQuotaExceeded()) return;
+    try {
+      unsubCampusSpots = onSnapshot(
+        collection(db, 'campusSpots'),
+        (snap) => {
+          const nextMap = new Map<string, CampusSpotDoc>();
+          snap.forEach((d) => {
+            const parsed = normalizeCampusSpotDoc(d.id, d.data() as Record<string, unknown>);
+            if (parsed) nextMap.set(parsed.id, parsed);
+          });
+          campusSpotsMap = nextMap;
+          if (modalOpen && !activeRoom) render();
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, 'campusSpots')
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'campusSpots');
+    }
+  };
+
+  const reportCampusSpot = async (spotId: string, level: SpotLevel, quietTag?: SpotQuietTag) => {
+    const session = getSession();
+    if (!session || !session.hash || !db || isFirebaseQuotaExceeded()) return;
+    const prev = campusSpotsMap.get(spotId);
+    const nextTag: SpotQuietTag = quietTag !== undefined ? quietTag : (prev?.quietTag || (level === 'empty' ? 'seats' : level === 'moderate' ? 'quiet' : 'busy'));
+    const payload: CampusSpotDoc = {
+      id: spotId,
+      level,
+      quietTag: nextTag,
+      reporterName: String(session.name || 'Öğrenci').trim().slice(0, 80) || 'Öğrenci',
+      reporterKey: session.hash,
+      reportCount: Math.min(1000000, (prev?.reportCount || 0) + 1),
+      updatedAtMs: Date.now(),
+    };
+    campusSpotsMap.set(spotId, payload);
+    getBridge()?.triggerHaptic('selection');
+    render();
+    try {
+      await setDoc(doc(db, 'campusSpots', spotId), payload);
+      const spotMeta = CAMPUS_SPOTS.find((s) => s.id === spotId);
+      const en = isEn();
+      getBridge()?.showToast(
+        en
+          ? `Updated ${spotMeta?.nameEn || spotId}`
+          : `${spotMeta?.nameTr || spotId} durumu güncellendi`
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `campusSpots/${spotId}`);
+    }
+  };
+
+  const clearCampusSpotReport = async (spotId: string) => {
+    const session = getSession();
+    if (!session || !session.hash || !db || isFirebaseQuotaExceeded()) return;
+    const prev = campusSpotsMap.get(spotId);
+    if (!prev) return;
+    if (prev.reporterKey !== session.hash && !session.isAdmin) return;
+
+    campusSpotsMap.delete(spotId);
+    getBridge()?.triggerHaptic('light');
+    render();
+    try {
+      await deleteDoc(doc(db, 'campusSpots', spotId));
+      const spotMeta = CAMPUS_SPOTS.find((s) => s.id === spotId);
+      const en = isEn();
+      getBridge()?.showToast(
+        en
+          ? `Removed report for ${spotMeta?.nameEn || spotId}`
+          : `${spotMeta?.nameTr || spotId} bildirimin kaldırıldı`
+      );
+    } catch (err) {
+      campusSpotsMap.set(spotId, prev);
+      render();
+      handleFirestoreError(err, OperationType.DELETE, `campusSpots/${spotId}`);
+    }
+  };
+
+  const setSharedPomodoroPhase = async (
+    phase: SharedPhase,
+    mode: SharedMode = activeRoom?.sharedMode || '25_5'
+  ) => {
+    const session = getSession();
+    if (!activeRoom || !session || !db || isFirebaseQuotaExceeded()) return;
+    const now = Date.now();
+    const durationSec =
+      phase === 'focus'
+        ? mode === '50_10'
+          ? 50 * 60
+          : 25 * 60
+        : phase === 'break'
+          ? mode === '50_10'
+            ? 10 * 60
+            : 5 * 60
+          : 0;
+    const nextCycle =
+      phase === 'break' && activeRoom.sharedPhase === 'focus'
+        ? Math.min(1000, (activeRoom.sharedCycleCount || 0) + 1)
+        : activeRoom.sharedCycleCount || 0;
+    const updated: StudyRoomDoc = {
+      ...activeRoom,
+      sharedPhase: phase,
+      sharedMode: mode,
+      sharedDurationSec: durationSec,
+      sharedEndsAtMs: durationSec > 0 ? now + durationSec * 1000 : 0,
+      sharedStartedBy: String(session.name || 'Öğrenci').trim().slice(0, 80),
+      sharedCycleCount: nextCycle,
+      updatedAtMs: now,
+    };
+    sharedPhaseNotifiedEndMs = 0;
+    activeRoom = updated;
+    getBridge()?.triggerHaptic(phase === 'focus' ? 'success' : 'selection');
+    if (phase === 'focus') {
+      recordFocusDayToday();
+    }
+    try {
+      await setDoc(doc(db, 'studyRooms', updated.id), updated);
+      if (myMember) {
+        if (phase === 'focus' && myMember.status !== 'studying') {
+          await setTimerStatus('studying');
+        } else if (phase === 'break' && myMember.status === 'studying') {
+          await setTimerStatus('break');
+        }
+      }
+      render();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `studyRooms/${updated.id}`);
+    }
+  };
+
+  const sendRoomCheer = async (emoji: string, text = '') => {
+    const session = getSession();
+    if (!activeRoom || !session?.hash || !db || isFirebaseQuotaExceeded()) return;
+    const cleanEmoji = emoji.trim().slice(0, 12);
+    const cleanText = text.trim().slice(0, 120);
+    if (!cleanEmoji) return;
+    const id = `rx_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`.replace(/[^a-zA-Z0-9_-]/g, '_');
+    const payload: StudyRoomReactionDoc = {
+      id,
+      memberKey: session.hash,
+      senderName: String(session.name || 'Öğrenci').trim().slice(0, 80) || 'Öğrenci',
+      emoji: cleanEmoji,
+      text: cleanText,
+      createdAtMs: Date.now(),
+    };
+    seenReactionIds.add(id);
+    spawnEmojiBurst(cleanEmoji);
+    getBridge()?.triggerHaptic('selection');
+    try {
+      await setDoc(doc(db, 'studyRooms', activeRoom.id, 'reactions', id), payload);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `studyRooms/${activeRoom.id}/reactions/${id}`);
     }
   };
 
@@ -432,7 +772,15 @@ export function initStudyRooms(): void {
         }
         const parsed = normalizeRoomDoc(snap.id, snap.data() as Record<string, unknown>);
         if (parsed) {
+          const prevPhase = activeRoom?.sharedPhase;
           activeRoom = parsed;
+          if (prevPhase === 'focus' && parsed.sharedPhase === 'break') {
+            playGentleChime();
+            getBridge()?.triggerHaptic('success');
+            getBridge()?.showToast(
+              isEn() ? 'Shared break started! Send a cheer 🎉' : 'Ortak mola zili çaldı! Tebrik emojisi gönder 🎉'
+            );
+          }
           syncStaticLabels();
           if (modalOpen) render();
         }
@@ -463,11 +811,42 @@ export function initStudyRooms(): void {
       (err) => handleFirestoreError(err, OperationType.LIST, `studyRooms/${room.id}/members`)
     );
 
+    unsubRoomReactions = onSnapshot(
+      collection(db, 'studyRooms', room.id, 'reactions'),
+      (snap) => {
+        const list: StudyRoomReactionDoc[] = [];
+        snap.forEach((d) => {
+          const rx = normalizeReactionDoc(d.id, d.data() as Record<string, unknown>);
+          if (rx) list.push(rx);
+        });
+        list.sort((a, b) => b.createdAtMs - a.createdAtMs);
+        const recent = list.slice(0, 12);
+        if (reactionsInitialized) {
+          for (const rx of recent) {
+            if (!seenReactionIds.has(rx.id)) {
+              seenReactionIds.add(rx.id);
+              if (modalOpen && Date.now() - rx.createdAtMs < 15_000) {
+                spawnEmojiBurst(rx.emoji);
+              }
+            }
+          }
+        } else {
+          recent.forEach((rx) => seenReactionIds.add(rx.id));
+          reactionsInitialized = true;
+        }
+        roomReactions = recent;
+        if (modalOpen && activeRoom) render();
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, `studyRooms/${room.id}/reactions`)
+    );
+
     heartbeatIntervalId = window.setInterval(() => {
       if (!activeRoom || !myMember || myMember.status !== 'studying') return;
       const now = Date.now();
+      const streakDays = recordFocusDayToday();
       void saveMyMemberState({
         ...myMember,
+        streakDays,
         lastHeartbeatMs: now,
         updatedAtMs: now,
       });
@@ -492,12 +871,14 @@ export function initStudyRooms(): void {
       // proceed with fresh member doc
     }
 
+    const myStreak = computeCurrentStreakDays();
     const memberPayload: StudyRoomMemberDoc = existing
       ? {
           ...existing,
           name: String(session.name || existing.name || 'Öğrenci').trim().slice(0, 80) || 'Öğrenci',
           group: String(st?.myMbuGroup || session.group || existing.group || '').trim().slice(0, 12),
           prog: st?.lang === 'en' ? 'en' : st?.lang === 'tr' ? 'tr' : '',
+          streakDays: Math.max(existing.streakDays || 0, myStreak),
           lastHeartbeatMs: now,
           updatedAtMs: now,
         }
@@ -512,6 +893,7 @@ export function initStudyRooms(): void {
           accumulatedSec: 0,
           startedAtMs: 0,
           pomodoroEndsAtMs: 0,
+          streakDays: myStreak,
           joinedAtMs: now,
           lastHeartbeatMs: now,
           updatedAtMs: now,
@@ -551,6 +933,12 @@ export function initStudyRooms(): void {
         creatorKey: session.hash,
         creatorName: String(session.name || 'Öğrenci').trim().slice(0, 80) || 'Öğrenci',
         activeCount: 1,
+        sharedPhase: 'idle',
+        sharedMode: '25_5',
+        sharedEndsAtMs: 0,
+        sharedDurationSec: 0,
+        sharedStartedBy: '',
+        sharedCycleCount: 0,
         createdAtMs: now,
         updatedAtMs: now,
       };
@@ -667,6 +1055,7 @@ export function initStudyRooms(): void {
     const now = Date.now();
     const curTotal = computeLiveTotalSec(myMember, now);
     const pomoDur = getPomodoroDurationSec(myMember.mode);
+    const streakDays = nextStatus === 'studying' ? recordFocusDayToday() : computeCurrentStreakDays();
 
     const next: StudyRoomMemberDoc = {
       ...myMember,
@@ -675,6 +1064,7 @@ export function initStudyRooms(): void {
       startedAtMs: nextStatus === 'studying' ? now : 0,
       pomodoroEndsAtMs:
         nextStatus === 'studying' && pomoDur > 0 ? now + pomoDur * 1000 : 0,
+      streakDays,
       lastHeartbeatMs: now,
       updatedAtMs: now,
     };
@@ -738,6 +1128,31 @@ export function initStudyRooms(): void {
   const updateLiveTickElements = () => {
     const now = Date.now();
 
+    // Shared Room Pomodoro auto-transition (Focus -> Sync Break, Break -> Idle)
+    if (
+      activeRoom &&
+      activeRoom.sharedPhase !== 'idle' &&
+      activeRoom.sharedEndsAtMs > 0 &&
+      now >= activeRoom.sharedEndsAtMs &&
+      sharedPhaseNotifiedEndMs !== activeRoom.sharedEndsAtMs
+    ) {
+      sharedPhaseNotifiedEndMs = activeRoom.sharedEndsAtMs;
+      playGentleChime();
+      getBridge()?.triggerHaptic('success');
+      if (activeRoom.sharedPhase === 'focus') {
+        getBridge()?.showToast(
+          isEn() ? 'Focus round complete! Starting synced break 🎉' : 'Ortak odaklanma bitti! Senkron mola başlıyor 🎉'
+        );
+        void setSharedPomodoroPhase('break', activeRoom.sharedMode);
+      } else {
+        getBridge()?.showToast(
+          isEn() ? 'Break finished! Ready for next focus round.' : 'Mola tamamlandı! Yeni tura hazırsınız.'
+        );
+        void setSharedPomodoroPhase('idle', activeRoom.sharedMode);
+      }
+      return;
+    }
+
     if (
       activeRoom &&
       myMember &&
@@ -758,6 +1173,12 @@ export function initStudyRooms(): void {
 
     if (!modalOpen || !activeRoom) return;
 
+    const sharedClockEl = document.getElementById('srSharedClockDisplay');
+    if (sharedClockEl && activeRoom.sharedPhase !== 'idle' && activeRoom.sharedEndsAtMs > 0) {
+      const remSec = Math.max(0, Math.ceil((activeRoom.sharedEndsAtMs - now) / 1000));
+      rollTextSafe(sharedClockEl, formatDuration(remSec));
+    }
+
     const myClockEl = document.getElementById('srMyClockDisplay');
     const myTotalEl = document.getElementById('srMyTotalDisplay');
     const ringEl = document.getElementById('srRingProgress') as SVGCircleElement | null;
@@ -769,12 +1190,12 @@ export function initStudyRooms(): void {
           myMember.status === 'studying' && myMember.pomodoroEndsAtMs > 0
             ? Math.max(0, Math.ceil((myMember.pomodoroEndsAtMs - now) / 1000))
             : targetSec;
-        myClockEl.textContent = formatDuration(remSec);
+        rollTextSafe(myClockEl, formatDuration(remSec));
       } else {
-        myClockEl.textContent = formatDuration(total);
+        rollTextSafe(myClockEl, formatDuration(total));
       }
       if (myTotalEl) {
-        myTotalEl.textContent = formatDuration(total);
+        rollTextSafe(myTotalEl, formatDuration(total));
       }
       if (ringEl) {
         const progress = computeRingProgress(myMember, now);
@@ -798,7 +1219,7 @@ export function initStudyRooms(): void {
       if (bar) bar.style.width = `${Math.max(4, Math.round((sec / maxSec) * 100))}%`;
     });
     const combinedEl = document.getElementById('srCombinedTime');
-    if (combinedEl) combinedEl.textContent = formatDuration(combinedSec);
+    if (combinedEl) rollTextSafe(combinedEl, formatDuration(combinedSec));
   };
 
   const startTickInterval = () => {
@@ -813,8 +1234,10 @@ export function initStudyRooms(): void {
 
     // 1) Auth Gate if not logged in
     if (!session || !session.hash) {
+      const animateGate = lastRenderKey !== 'auth';
+      lastRenderKey = 'auth';
       bodyEl.innerHTML = `
-        <div class="sr-auth-gate">
+        <div class="sr-auth-gate ${animateGate ? 'sr-pane-enter' : ''}">
           <div class="sr-auth-icon">
             <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
@@ -881,8 +1304,35 @@ export function initStudyRooms(): void {
               ? 'Paused'
               : 'Duraklatıldı';
 
+      const myStreak = Math.max(computeCurrentStreakDays(), myMember.streakDays || 0);
+      const sharedMode: SharedMode = activeRoom.sharedMode === '50_10' ? '50_10' : '25_5';
+      const sharedPhase = activeRoom.sharedPhase || 'idle';
+      const sharedRemSec =
+        sharedPhase !== 'idle' && activeRoom.sharedEndsAtMs > 0
+          ? Math.max(0, Math.ceil((activeRoom.sharedEndsAtMs - now) / 1000))
+          : sharedMode === '50_10'
+            ? 50 * 60
+            : 25 * 60;
+      const sharedPhaseLabel =
+        sharedPhase === 'focus'
+          ? en
+            ? 'Synced Focus'
+            : 'Ortak Odaklanma'
+          : sharedPhase === 'break'
+            ? en
+              ? 'Synced Break'
+              : 'Ortak Mola'
+            : en
+              ? 'Ready to sync'
+              : 'Ortak sayaç hazır';
+      const recentCheers = roomReactions.slice(0, 6);
+
+      const roomRenderKey = `room:${activeRoom.id}`;
+      const animateRoom = lastRenderKey !== roomRenderKey;
+      lastRenderKey = roomRenderKey;
+
       bodyEl.innerHTML = `
-        <div class="sr-room-flow">
+        <div class="sr-room-flow ${animateRoom ? 'sr-pane-enter' : ''}">
           <!-- Room Action Bar -->
           <div class="sr-room-meta-bar">
             <div class="text-[11.5px] text-slate-600 dark:text-slate-300 font-medium tabular-nums truncate">
@@ -908,7 +1358,104 @@ export function initStudyRooms(): void {
             </div>
           </div>
 
-          <!-- Timer Section -->
+          ${
+            myStreak > 0
+              ? `<div class="flex items-center justify-between gap-2 px-0.5">
+                  <span class="sr-streak-medallion">
+                    <span aria-hidden="true">🔥</span>
+                    <span>${en ? `${myStreak}-day focus streak` : `Üst üste ${myStreak} gündür çalışıyorsun`}</span>
+                  </span>
+                  ${
+                    activeRoom.sharedCycleCount > 0
+                      ? `<span class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums">${activeRoom.sharedCycleCount} ${en ? 'rounds' : 'tur'}</span>`
+                      : ''
+                  }
+                </div>`
+              : ''
+          }
+
+          <!-- Shared Room Pomodoro & Sync Break -->
+          <div class="sr-shared-pomo-card ${sharedPhase === 'break' ? 'is-break' : ''}">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5">
+                  <span class="text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    ${en ? 'Shared Pomodoro' : 'Ortak Pomodoro'}
+                  </span>
+                  <span class="text-[10.5px] font-bold ${sharedPhase === 'break' ? 'text-emerald-600 dark:text-emerald-400' : 'text-blue-600 dark:text-sky-400'}">
+                    · ${sharedPhaseLabel}
+                  </span>
+                </div>
+                <div class="flex items-baseline gap-2 mt-1">
+                  <span id="srSharedClockDisplay" class="sr-shared-clock text-slate-900 dark:text-white">${formatDuration(sharedRemSec)}</span>
+                  ${
+                    sharedPhase !== 'idle' && activeRoom.sharedStartedBy
+                      ? `<span class="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">${escapeHtml(activeRoom.sharedStartedBy)}</span>`
+                      : ''
+                  }
+                </div>
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                <button type="button" data-sr-shared-mode="25_5" class="ios-press px-2 py-1 rounded-full text-[10.5px] font-bold ${sharedMode === '25_5' ? 'bg-blue-600 text-white' : 'ios-pill-control text-slate-600 dark:text-slate-300'}">25/5</button>
+                <button type="button" data-sr-shared-mode="50_10" class="ios-press px-2 py-1 rounded-full text-[10.5px] font-bold ${sharedMode === '50_10' ? 'bg-blue-600 text-white' : 'ios-pill-control text-slate-600 dark:text-slate-300'}">50/10</button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-3 gap-1.5 mt-2.5">
+              <button id="btnSrSharedFocus" type="button" class="ios-press ios-specular-cta sr-ctrl-btn ${sharedPhase === 'focus' ? 'is-primary' : 'is-neutral'} !min-h-[34px] !text-[11px]">
+                ${en ? 'Start Sync' : 'Ortak Başlat'}
+              </button>
+              <button id="btnSrSharedBreak" type="button" class="ios-press sr-ctrl-btn ${sharedPhase === 'break' ? 'is-sky-active' : 'is-neutral'} !min-h-[34px] !text-[11px]">
+                ${en ? 'Break Bell' : 'Mola Zili'}
+              </button>
+              <button id="btnSrSharedStop" type="button" class="ios-press sr-ctrl-btn is-neutral !min-h-[34px] !text-[11px]">
+                ${en ? 'Stop' : 'Durdur'}
+              </button>
+            </div>
+
+            <!-- Break Cheers & Quick Emoji Reactions -->
+            <div class="mt-2.5 pt-2.5 border-t border-slate-200/50 dark:border-white/10 space-y-2">
+              <div class="sr-cheer-bar">
+                ${['🎉', '☕', '👏', '🔥', '💪']
+                  .map(
+                    (em) =>
+                      `<button type="button" data-sr-cheer-emoji="${em}" class="sr-cheer-btn" aria-label="${em}">${em}</button>`
+                  )
+                  .join('')}
+              </div>
+              <form id="srCheerForm" class="flex items-center gap-1.5" novalidate>
+                <input
+                  id="srCheerMsgInput"
+                  type="text"
+                  maxlength="100"
+                  placeholder="${sharedPhase === 'break' ? (en ? 'Send a break cheer...' : 'Mola tebriği veya kısa mesaj...') : (en ? 'Quick motivation note...' : 'Kısa motivasyon mesajı...')}"
+                  class="flex-1 min-w-0 ios-pill-control rounded-full px-3 py-1.5 text-[11.5px] text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/35"
+                />
+                <button type="submit" class="ios-press sr-subtle-action px-3 min-h-[30px] rounded-full text-[11px] font-bold shrink-0">
+                  ${en ? 'Send' : 'Gönder'}
+                </button>
+              </form>
+              ${
+                recentCheers.length > 0
+                  ? `<div class="sr-cheer-feed">
+                      ${recentCheers
+                        .map(
+                          (rx) => `
+                        <span class="sr-cheer-pill">
+                          <span>${escapeHtml(rx.emoji)}</span>
+                          <span class="font-bold">${escapeHtml(rx.senderName.split(' ')[0])}</span>
+                          ${rx.text ? `<span class="opacity-85 truncate max-w-[150px]">${escapeHtml(rx.text)}</span>` : ''}
+                        </span>
+                      `
+                        )
+                        .join('')}
+                    </div>`
+                  : ''
+              }
+            </div>
+          </div>
+
+          <!-- Personal Timer Section -->
           <div class="sr-timer-section">
             <div class="admin-seg-group w-full grid grid-cols-3" role="group" aria-label="${en ? 'Timer Mode' : 'Zamanlayıcı Modu'}">
               <button type="button" data-sr-mode="stopwatch" class="admin-seg-chip ios-press text-center ${myMember.mode === 'stopwatch' ? 'is-active' : ''}">${en ? 'Stopwatch' : 'Kronometre'}</button>
@@ -916,7 +1463,7 @@ export function initStudyRooms(): void {
               <button type="button" data-sr-mode="pomodoro50" class="admin-seg-chip ios-press text-center ${myMember.mode === 'pomodoro50' ? 'is-active' : ''}">50 / 10</button>
             </div>
 
-            <div class="sr-dial-wrap">
+            <div class="sr-dial-wrap ${myMember.status === 'studying' ? 'is-studying' : ''}">
               <svg class="sr-dial-svg" viewBox="0 0 132 132" aria-hidden="true">
                 <circle class="sr-dial-track" cx="66" cy="66" r="${RING_RADIUS}" />
                 <circle
@@ -1018,18 +1565,28 @@ export function initStudyRooms(): void {
                   const metaParts = [statusText, m.group ? `${en ? 'G' : 'Grup-'}${m.group}` : '', m.subject]
                     .filter(Boolean)
                     .join(' · ');
+                  const rankClass =
+                    idx === 0 ? 'is-top is-gold' : idx === 1 ? 'is-silver' : idx === 2 ? 'is-bronze' : '';
+                  const memberStreak = Math.max(0, Math.floor(Number(m.streakDays) || 0));
                   return `
-                    <div class="sr-member-row ${isMe ? 'is-me' : ''}">
+                    <div class="sr-member-row sr-stagger-item ${isMe ? 'is-me' : ''}">
                       <div class="flex items-center justify-between gap-2.5">
                         <div class="flex items-center gap-2.5 min-w-0">
-                          <span class="sr-rank-num ${idx === 0 ? 'is-top' : ''} tabular-nums">${idx + 1}</span>
+                          <span class="sr-rank-num ${rankClass} tabular-nums">${idx + 1}</span>
                           <div class="sr-avatar is-${effStatus}">
                             <span>${escapeHtml(getInitials(m.name))}</span>
                           </div>
                           <div class="min-w-0">
-                            <p class="text-[12.5px] font-bold text-slate-900 dark:text-white truncate">
-                              ${escapeHtml(m.name)}${isMe ? ` <span class="sr-you-tag">(${en ? 'You' : 'Sen'})</span>` : ''}
-                            </p>
+                            <div class="flex items-center gap-1.5 min-w-0">
+                              <p class="text-[12.5px] font-bold text-slate-900 dark:text-white truncate">
+                                ${escapeHtml(m.name)}${isMe ? ` <span class="sr-you-tag">(${en ? 'You' : 'Sen'})</span>` : ''}
+                              </p>
+                              ${
+                                memberStreak > 0
+                                  ? `<span class="sr-streak-medallion is-subtle shrink-0" title="${en ? `${memberStreak}-day streak` : `${memberStreak} günlük seri`}">🔥 ${memberStreak}${en ? 'd' : 'g'}</span>`
+                                  : ''
+                              }
+                            </div>
                             <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.25">
                               <span class="sr-inline-status is-${effStatus}">${escapeHtml(metaParts)}</span>
                             </p>
@@ -1110,20 +1667,177 @@ export function initStudyRooms(): void {
         });
       });
 
+      // Shared Pomodoro Controls
+      bodyEl.querySelectorAll<HTMLButtonElement>('[data-sr-shared-mode]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const m = btn.getAttribute('data-sr-shared-mode') as SharedMode;
+          if (!m || !activeRoom) return;
+          void setSharedPomodoroPhase(activeRoom.sharedPhase === 'idle' ? 'focus' : activeRoom.sharedPhase, m);
+        });
+      });
+      document.getElementById('btnSrSharedFocus')?.addEventListener('click', () => {
+        void setSharedPomodoroPhase('focus', activeRoom?.sharedMode || '25_5');
+      });
+      document.getElementById('btnSrSharedBreak')?.addEventListener('click', () => {
+        void setSharedPomodoroPhase('break', activeRoom?.sharedMode || '25_5');
+      });
+      document.getElementById('btnSrSharedStop')?.addEventListener('click', () => {
+        void setSharedPomodoroPhase('idle', activeRoom?.sharedMode || '25_5');
+      });
+
+      // Cheer Emoji Buttons & Quick Message Form
+      bodyEl.querySelectorAll<HTMLButtonElement>('[data-sr-cheer-emoji]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const em = btn.getAttribute('data-sr-cheer-emoji') || '🎉';
+          void sendRoomCheer(em);
+        });
+      });
+      document.getElementById('srCheerForm')?.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const input = document.getElementById('srCheerMsgInput') as HTMLInputElement | null;
+        const msg = input?.value.trim() || '';
+        if (!msg) return;
+        const em = activeRoom?.sharedPhase === 'break' ? '☕' : '💪';
+        if (input) input.value = '';
+        void sendRoomCheer(em, msg);
+      });
+
       return;
     }
 
-    // 3) Lobby View — Native iOS Segmented Tabs (Join | Create)
+    // 3) Lobby View — Native iOS Segmented Tabs (Join | Create | Campus Spots)
+    const lobbyRenderKey = `lobby:${lobbyTab}`;
+    const animateLobby = lastRenderKey !== lobbyRenderKey;
+    lastRenderKey = lobbyRenderKey;
     const quickTopics = getTodayQuickSubjects();
+    const personalStreak = computeCurrentStreakDays();
+    const emptySpotsCount = CAMPUS_SPOTS.filter((s) => campusSpotsMap.get(s.id)?.level === 'empty').length;
+
+    const renderSpotsHtml = () =>
+      `<div class="space-y-2.5 ${animateLobby ? 'sr-pane-enter' : ''}">
+        <div class="flex items-center justify-between px-0.5">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            ${en ? 'Live Library & Hall Barometer' : 'Canlı Kütüphane & Amfi Barometresi'}
+          </span>
+          <span class="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            ${en ? 'Tap active to undo' : 'Kaldırmak için tekrar bas'}
+          </span>
+        </div>
+        ${CAMPUS_SPOTS.map((spot) => {
+          const docData = campusSpotsMap.get(spot.id);
+          const level: SpotLevel | '' = docData?.level || '';
+          const quietTag: SpotQuietTag = docData?.quietTag || '';
+          const canWithdraw = Boolean(docData && (docData.reporterKey === session.hash || session.isAdmin));
+          const levelLabel =
+            level === 'empty'
+              ? en
+                ? 'Open'
+                : 'Boş'
+              : level === 'moderate'
+                ? en
+                  ? 'Moderate'
+                  : 'Orta'
+                : level === 'full'
+                  ? en
+                    ? 'Full'
+                    : 'Dolu'
+                  : en
+                    ? 'No report'
+                    : 'Durum yok';
+          const tagLabel =
+            quietTag === 'quiet'
+              ? en
+                ? 'Quiet'
+                : 'Sessiz'
+              : quietTag === 'seats'
+                ? en
+                  ? 'Seats available'
+                  : 'Yer var'
+                : quietTag === 'busy'
+                  ? en
+                    ? 'Crowded'
+                    : 'Yoğun'
+                  : '';
+          const statusToneClass =
+            level === 'empty'
+              ? 'text-emerald-600 dark:text-emerald-400'
+              : level === 'moderate'
+                ? 'text-amber-600 dark:text-amber-400'
+                : level === 'full'
+                  ? 'text-rose-600 dark:text-rose-400'
+                  : 'text-slate-400';
+          return `
+            <div class="sr-barometer-card sr-stagger-item">
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <p class="text-[13px] font-bold text-slate-900 dark:text-white truncate">${escapeHtml(en ? spot.nameEn : spot.nameTr)}</p>
+                  <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${escapeHtml(en ? spot.subEn : spot.subTr)}</p>
+                </div>
+                <div class="text-right shrink-0">
+                  <p class="text-[11.5px] font-extrabold ${statusToneClass}">${levelLabel}${tagLabel ? ` · ${tagLabel}` : ''}</p>
+                  <p class="text-[10px] text-slate-400 dark:text-slate-500 mt-0.5">
+                    ${docData ? `${formatRelativeAgo(docData.updatedAtMs, en)}${docData.reporterName ? ` · ${escapeHtml(docData.reporterName.split(' ')[0])}` : ''}` : formatRelativeAgo(0, en)}
+                  </p>
+                </div>
+              </div>
+              <div class="sr-barometer-meter" aria-hidden="true">
+                ${level ? `<div class="sr-barometer-fill is-${level}"></div>` : ''}
+              </div>
+              <div class="flex items-center gap-1.5">
+                <button type="button" data-sr-spot-id="${spot.id}" data-sr-spot-level="empty" class="sr-spot-level-btn ${level === 'empty' ? 'is-active-empty' : ''}">${en ? 'Open' : 'Boş'}</button>
+                <button type="button" data-sr-spot-id="${spot.id}" data-sr-spot-level="moderate" class="sr-spot-level-btn ${level === 'moderate' ? 'is-active-moderate' : ''}">${en ? 'Moderate' : 'Orta'}</button>
+                <button type="button" data-sr-spot-id="${spot.id}" data-sr-spot-level="full" class="sr-spot-level-btn ${level === 'full' ? 'is-active-full' : ''}">${en ? 'Full' : 'Dolu'}</button>
+              </div>
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <button type="button" data-sr-spot-id="${spot.id}" data-sr-spot-tag="quiet" class="ios-press px-2.5 py-1 rounded-full text-[10.5px] font-bold ${quietTag === 'quiet' ? 'bg-blue-600 text-white' : 'ios-pill-control text-slate-600 dark:text-slate-300'}">${en ? 'Quiet' : 'Sessiz'}</button>
+                <button type="button" data-sr-spot-id="${spot.id}" data-sr-spot-tag="seats" class="ios-press px-2.5 py-1 rounded-full text-[10.5px] font-bold ${quietTag === 'seats' ? 'bg-emerald-600 text-white' : 'ios-pill-control text-slate-600 dark:text-slate-300'}">${en ? 'Seats open' : 'Yer var'}</button>
+                ${
+                  canWithdraw
+                    ? `<button type="button" data-sr-spot-clear="${spot.id}" class="sr-spot-remove-btn" title="${en ? 'Remove your report' : 'Bildirimini geri kaldır'}">
+                        <span>✕</span>
+                        <span>${en ? 'Remove' : 'Bildirimi Kaldır'}</span>
+                      </button>`
+                    : ''
+                }
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>`;
 
     bodyEl.innerHTML = `
       <div class="space-y-4">
-        <div class="admin-seg-group w-full grid grid-cols-2" role="tablist">
+        <div class="flex items-center justify-between gap-2 px-0.5">
+          <span class="sr-streak-medallion">
+            <span aria-hidden="true">🔥</span>
+            <span>${
+              personalStreak > 0
+                ? en
+                  ? `${personalStreak}-day focus streak`
+                  : `Üst üste ${personalStreak} gündür çalışıyorsun`
+                : en
+                  ? 'Start your daily focus streak'
+                  : 'Günlük odak serini başlat'
+            }</span>
+          </span>
+          ${
+            emptySpotsCount > 0 && lobbyTab !== 'spots'
+              ? `<button id="btnSrOpenSpotsQuick" type="button" class="ios-press text-[11px] font-bold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
+                  ${emptySpotsCount} ${en ? 'open spots' : 'boş mekan'} →
+                </button>`
+              : ''
+          }
+        </div>
+
+        <div class="admin-seg-group w-full grid grid-cols-3" role="tablist">
           <button type="button" data-sr-tab="join" role="tab" aria-selected="${lobbyTab === 'join'}" class="admin-seg-chip ios-press text-center ${lobbyTab === 'join' ? 'is-active' : ''}">
-            ${en ? 'Join Room' : 'Odaya Katıl'}
+            ${en ? 'Rooms' : 'Odalar'}
           </button>
           <button type="button" data-sr-tab="create" role="tab" aria-selected="${lobbyTab === 'create'}" class="admin-seg-chip ios-press text-center ${lobbyTab === 'create' ? 'is-active' : ''}">
-            ${en ? 'Create Room' : 'Oda Oluştur'}
+            ${en ? 'Create' : 'Oda Kur'}
+          </button>
+          <button type="button" data-sr-tab="spots" role="tab" aria-selected="${lobbyTab === 'spots'}" class="admin-seg-chip ios-press text-center ${lobbyTab === 'spots' ? 'is-active' : ''}">
+            ${en ? 'Spots' : 'Mekanlar'}
           </button>
         </div>
 
@@ -1136,6 +1850,7 @@ export function initStudyRooms(): void {
         ${
           lobbyTab === 'join'
             ? `
+          <div class="space-y-4 ${animateLobby ? 'sr-pane-enter' : ''}">
           <!-- Join by Code -->
           <form id="srJoinCodeForm" class="space-y-1.5" novalidate>
             <label for="srCodeInput" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 px-0.5">
@@ -1167,7 +1882,7 @@ export function initStudyRooms(): void {
 
             ${
               publicRooms.length === 0
-                ? `<div class="sr-empty-rooms">
+                ? `<div class="sr-empty-rooms sr-stagger-item">
                     <p class="text-[13px] font-semibold text-slate-700 dark:text-slate-200">
                       ${en ? 'No active public rooms yet' : 'Şu an açık çalışma odası yok'}
                     </p>
@@ -1182,7 +1897,7 @@ export function initStudyRooms(): void {
                     ${publicRooms
                       .map(
                         (r) => `
-                      <button type="button" data-sr-join-id="${escapeHtml(r.id)}" class="ios-press sr-public-room-row">
+                      <button type="button" data-sr-join-id="${escapeHtml(r.id)}" class="ios-press sr-public-room-row sr-stagger-item">
                         <div class="min-w-0 text-left">
                           <p class="text-[13px] font-bold text-slate-900 dark:text-white truncate">${escapeHtml(r.name)}</p>
                           <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
@@ -1202,10 +1917,13 @@ export function initStudyRooms(): void {
                   </div>`
             }
           </div>
+          </div>
         `
-            : `
+            : lobbyTab === 'spots'
+              ? renderSpotsHtml()
+              : `
           <!-- Create Room Form -->
-          <form id="srCreateRoomForm" class="space-y-3" novalidate>
+          <form id="srCreateRoomForm" class="space-y-3 ${animateLobby ? 'sr-pane-enter' : ''}" novalidate>
             <div class="space-y-1.5">
               <label for="srRoomNameInput" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 px-0.5">
                 ${en ? 'Room Name' : 'Oda Adı'}
@@ -1338,6 +2056,46 @@ export function initStudyRooms(): void {
         }
       });
     });
+
+    document.getElementById('btnSrOpenSpotsQuick')?.addEventListener('click', () => {
+      getBridge()?.triggerHaptic('selection');
+      lobbyTab = 'spots';
+      lobbyError = '';
+      render();
+    });
+
+    bodyEl.querySelectorAll<HTMLButtonElement>('[data-sr-spot-level]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const spotId = btn.getAttribute('data-sr-spot-id') || '';
+        const level = btn.getAttribute('data-sr-spot-level') as SpotLevel;
+        if (!spotId || !level) return;
+        const prev = campusSpotsMap.get(spotId);
+        if (prev && prev.level === level && (prev.reporterKey === session.hash || session.isAdmin)) {
+          void clearCampusSpotReport(spotId);
+          return;
+        }
+        void reportCampusSpot(spotId, level);
+      });
+    });
+
+    bodyEl.querySelectorAll<HTMLButtonElement>('[data-sr-spot-clear]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const spotId = btn.getAttribute('data-sr-spot-clear') || '';
+        if (spotId) void clearCampusSpotReport(spotId);
+      });
+    });
+
+    bodyEl.querySelectorAll<HTMLButtonElement>('[data-sr-spot-tag]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const spotId = btn.getAttribute('data-sr-spot-id') || '';
+        const tag = btn.getAttribute('data-sr-spot-tag') as SpotQuietTag;
+        if (!spotId || !tag) return;
+        const prev = campusSpotsMap.get(spotId);
+        const curLevel: SpotLevel = prev?.level || 'empty';
+        const nextTag: SpotQuietTag = prev?.quietTag === tag ? '' : tag;
+        void reportCampusSpot(spotId, curLevel, nextTag);
+      });
+    });
   };
 
   const tryRestoreSavedRoom = async () => {
@@ -1370,13 +2128,24 @@ export function initStudyRooms(): void {
   const open = () => {
     const bridge = getBridge();
     if (bridge?.isSiteLocked()) return;
+    if (closeAnimTimer !== null) {
+      window.clearTimeout(closeAnimTimer);
+      closeAnimTimer = null;
+    }
     modalOpen = true;
     lobbyError = '';
+    lastRenderKey = '';
     ensurePublicRoomsListener();
+    ensureCampusSpotsListener();
     startTickInterval();
-    overlay.classList.remove('hidden');
+    overlay.classList.remove('hidden', 'is-open');
     overlay.setAttribute('aria-hidden', 'false');
-    requestAnimationFrame(() => overlay.classList.add('is-open'));
+    void overlay.offsetWidth;
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        if (modalOpen) overlay.classList.add('is-open');
+      });
+    });
     bridge?.syncModalScrollLock();
     window.__INONU_BACK_NAV__?.sync('open');
     render();
@@ -1392,12 +2161,14 @@ export function initStudyRooms(): void {
     overlay.setAttribute('aria-hidden', 'true');
     window.__INONU_BACK_NAV__?.sync('close');
     if (!activeRoom) stopTickInterval();
-    window.setTimeout(() => {
+    if (closeAnimTimer !== null) window.clearTimeout(closeAnimTimer);
+    closeAnimTimer = window.setTimeout(() => {
+      closeAnimTimer = null;
       if (!modalOpen) {
         overlay.classList.add('hidden');
         getBridge()?.syncModalScrollLock();
       }
-    }, 240);
+    }, 340);
   };
 
   closeBtn.addEventListener('click', () => {

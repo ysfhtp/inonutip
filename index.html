@@ -37,8 +37,17 @@
             savedPalette = parsedPal;
           }
         }
+        var savedGlassRaw = localStorage.getItem('inonu_tip_d1_ios_v3_glassDensity');
+        var savedGlass = 'balanced';
+        if (savedGlassRaw) {
+          var parsedGlass = JSON.parse(savedGlassRaw);
+          if (parsedGlass === 'ultra' || parsedGlass === 'balanced' || parsedGlass === 'frosted') {
+            savedGlass = parsedGlass;
+          }
+        }
         root.classList.toggle('dark', isDark);
         root.setAttribute('data-palette', savedPalette);
+        root.setAttribute('data-glass-density', savedGlass);
 
         var requireLogin = localStorage.getItem('inonu_tip_d1_ios_v3_siteRequireLoginCache');
         var authSession = localStorage.getItem('inonu_tip_d1_ios_v3_authSession');
@@ -248,6 +257,22 @@
             </div>
             <span class="palette-check w-4 h-4 rounded-full bg-blue-600 text-white text-[9px] font-bold flex items-center justify-center opacity-0 transition-opacity shrink-0">✓</span>
           </button>
+        </div>
+      </div>
+
+      <!-- 2b. Cam Yoğunluğu (1 Satırlık Sürgü) -->
+      <div class="space-y-1.5">
+        <div class="flex items-center justify-between gap-2 px-0.5">
+          <p id="lblSettingsGlassDensity" class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Cam Yoğunluğu</p>
+          <span id="lblGlassDensityCurrent" class="text-[10.5px] font-bold text-blue-600 dark:text-blue-400">Dengeli</span>
+        </div>
+        <div class="glass-density-slider-wrap">
+          <input id="glassDensitySlider" type="range" min="0" max="2" step="1" value="1" aria-labelledby="lblSettingsGlassDensity" class="glass-density-range">
+          <div class="glass-density-stops">
+            <button type="button" data-glass-stop="0" id="lblGlassStopUltra" class="glass-density-stop">Ultra Saydam</button>
+            <button type="button" data-glass-stop="1" id="lblGlassStopBalanced" class="glass-density-stop is-active">Dengeli</button>
+            <button type="button" data-glass-stop="2" id="lblGlassStopFrosted" class="glass-density-stop">Yoğun Buzlu</button>
+          </div>
         </div>
       </div>
 
@@ -491,12 +516,20 @@
         <div class="ios-search-row">
           <div class="ios-search-field">
             <svg class="w-4 h-4 text-slate-400 dark:text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
-            <input id="inputSearchQuery" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" placeholder="Ders, kod, hoca veya tarih ara..." class="ios-search-input w-full ios-pill-control text-slate-900 dark:text-white placeholder-slate-400 rounded-[16px] pl-9 pr-9 py-2.5 text-sm focus:outline-none">
+            <input id="inputSearchQuery" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" placeholder="Ders, hoca, PDF, not veya yemek ara..." class="ios-search-input w-full ios-pill-control text-slate-900 dark:text-white placeholder-slate-400 rounded-[16px] pl-9 pr-9 py-2.5 text-sm focus:outline-none">
             <button id="btnClearSearch" type="button" aria-label="Temizle" class="hidden ios-search-clear ios-press">
               <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.6" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
             </button>
           </div>
           <button id="btnCancelSearch" type="button" class="ios-search-cancel ios-press">Vazgeç</button>
+        </div>
+        <div id="spotlightCategoryBar" class="spotlight-cat-bar no-scrollbar" data-no-tab-swipe="1" role="tablist" aria-label="Arama Kategorileri">
+          <button type="button" data-spotlight-cat="all" class="spotlight-cat-chip is-active">Tümü</button>
+          <button type="button" data-spotlight-cat="lessons" class="spotlight-cat-chip">Dersler</button>
+          <button type="button" data-spotlight-cat="instructors" class="spotlight-cat-chip">Hocalar</button>
+          <button type="button" data-spotlight-cat="pdfs" class="spotlight-cat-chip">PDF</button>
+          <button type="button" data-spotlight-cat="notes" class="spotlight-cat-chip">Notlar</button>
+          <button type="button" data-spotlight-cat="food" class="spotlight-cat-chip">Yemekhane</button>
         </div>
         <p id="searchStatsBar" class="text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5"></p>
       </div>
@@ -1969,38 +2002,38 @@
     </div>
   </div>
 
-  <nav id="appNav" class="fixed inset-x-2 min-[360px]:inset-x-3 sm:inset-x-0 sm:mx-auto sm:w-[440px] z-40 select-none" style="bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px)); touch-action: none;">
+  <nav id="appNav" class="fixed inset-x-0 mx-auto z-40 select-none" style="touch-action: none;">
     <div id="dockContainer" class="ios-floating-dock rounded-full p-1 grid grid-cols-5 relative touch-none" style="touch-action: none;">
       <!-- Continuous Gliding Pill -->
-      <div id="tabIndicatorPill" data-active-tab="daily" style="transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1), width 0.36s cubic-bezier(0.22, 1, 0.36, 1); transform: translate3d(4px, 0px, 0px); width: 70px;"></div>
+      <div id="tabIndicatorPill" data-active-tab="daily" style="transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1), width 0.36s cubic-bezier(0.22, 1, 0.36, 1); transform: translate3d(0%, 0px, 0px);"></div>
 
       <button type="button" data-tab="daily" data-tab-index="0" class="nav-tab-btn is-active w-full min-w-0 py-1.5 px-0.5 sm:px-1 flex flex-col items-center justify-center gap-0.5 font-semibold relative z-10 select-none">
-        <div class="nav-icon-wrap flex items-center justify-center h-5" style="transform: scale(1.1);">
+        <div class="nav-icon-wrap flex items-center justify-center h-5">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
         </div>
-        <span id="navLabelDaily" class="text-[9.5px] sm:text-[10.5px] tracking-tight whitespace-nowrap truncate max-w-full">Bugün</span>
+        <span id="navLabelDaily" class="nav-tab-label text-[9.5px] sm:text-[10.5px] tracking-tight whitespace-nowrap truncate max-w-full">Bugün</span>
       </button>
 
       <button type="button" data-tab="weekly" data-tab-index="1" class="nav-tab-btn w-full min-w-0 py-1.5 px-0.5 sm:px-1 flex flex-col items-center justify-center gap-0.5 font-semibold relative z-10 select-none">
-        <div class="nav-icon-wrap flex items-center justify-center h-5" style="transform: scale(1);">
+        <div class="nav-icon-wrap flex items-center justify-center h-5">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
             <path class="nav-week-line-1" stroke-linecap="round" stroke-linejoin="round" d="M4 6h16"></path>
             <path class="nav-week-line-2" stroke-linecap="round" stroke-linejoin="round" d="M4 12h16"></path>
             <path class="nav-week-line-3" stroke-linecap="round" stroke-linejoin="round" d="M4 18h16"></path>
           </svg>
         </div>
-        <span id="navLabelWeekly" class="text-[9.5px] sm:text-[10.5px] tracking-tight whitespace-nowrap truncate max-w-full">Hafta</span>
+        <span id="navLabelWeekly" class="nav-tab-label text-[9.5px] sm:text-[10.5px] tracking-tight whitespace-nowrap truncate max-w-full">Hafta</span>
       </button>
 
       <button type="button" data-tab="search" data-tab-index="2" class="nav-tab-btn w-full min-w-0 py-1.5 px-0.5 sm:px-1 flex flex-col items-center justify-center gap-0.5 font-semibold relative z-10 select-none">
-        <div class="nav-icon-wrap flex items-center justify-center h-5" style="transform: scale(1);">
+        <div class="nav-icon-wrap flex items-center justify-center h-5">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
         </div>
-        <span id="navLabelSearch" class="text-[9.5px] sm:text-[10.5px] tracking-tight whitespace-nowrap truncate max-w-full">Arama</span>
+        <span id="navLabelSearch" class="nav-tab-label text-[9.5px] sm:text-[10.5px] tracking-tight whitespace-nowrap truncate max-w-full">Arama</span>
       </button>
 
       <button type="button" data-tab="info" data-tab-index="3" class="nav-tab-btn w-full min-w-0 py-1.5 px-0.5 sm:px-1 flex flex-col items-center justify-center gap-0.5 font-semibold relative z-10 select-none">
-        <div class="nav-icon-wrap flex items-center justify-center h-5" style="transform: scale(1);">
+        <div class="nav-icon-wrap flex items-center justify-center h-5">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M15 20.5H5.5a2 2 0 01-2-2v-13a2 2 0 012-2h9a2 2 0 012 2V9"></path>
             <path class="nav-exam-lines" stroke-linecap="round" d="M7 7.5h6M7 10.5h6M7 13.5h4.2M7 16.5h2.5"></path>
@@ -2010,17 +2043,17 @@
             </g>
           </svg>
         </div>
-        <span id="navLabelInfo" class="text-[9.5px] sm:text-[10.5px] tracking-tight whitespace-nowrap truncate max-w-full">Sınav</span>
+        <span id="navLabelInfo" class="nav-tab-label text-[9.5px] sm:text-[10.5px] tracking-tight whitespace-nowrap truncate max-w-full">Sınav</span>
       </button>
 
       <button type="button" data-tab="food" data-tab-index="4" class="nav-tab-btn w-full min-w-0 py-1.5 px-0.5 sm:px-1 flex flex-col items-center justify-center gap-0.5 font-semibold relative z-10 select-none">
-        <div class="nav-icon-wrap flex items-center justify-center h-5" style="transform: scale(1);">
+        <div class="nav-icon-wrap flex items-center justify-center h-5">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
             <path class="nav-food-dome" stroke-linecap="round" stroke-linejoin="round" d="M4.5 14h15M5 14a7 7 0 0114 0M12 4.5V7"></path>
             <path class="nav-food-tray" stroke-linecap="round" stroke-linejoin="round" d="M3 14h18M6 14v2a3 3 0 003 3h6a3 3 0 003-3v-2"></path>
           </svg>
         </div>
-        <span id="navLabelFood" class="text-[9.5px] sm:text-[10.5px] tracking-tight whitespace-nowrap truncate max-w-full">Yemekhane</span>
+        <span id="navLabelFood" class="nav-tab-label text-[9.5px] sm:text-[10.5px] tracking-tight whitespace-nowrap truncate max-w-full">Yemekhane</span>
       </button>
     </div>
   </nav>

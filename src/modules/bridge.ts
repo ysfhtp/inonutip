@@ -123,7 +123,7 @@ declare global {
       toggle: () => void;
     };
     __INONU_PDF_ARCHIVE__?: {
-      open: () => void;
+      open: (originEl?: HTMLElement | null) => void;
       close: () => void;
     };
     __INONU_FEEDBACK__?: {
@@ -142,7 +142,7 @@ declare global {
       }) => void;
     };
     __INONU_ANATOMY_3D__?: {
-      open: (opts?: Record<string, unknown>) => void;
+      open: (opts?: Record<string, unknown> & { originEl?: HTMLElement | null }) => void;
       close: () => void;
       matchLesson: (slot: { title?: string; code?: string }) => unknown;
     };

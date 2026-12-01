@@ -330,7 +330,12 @@ export function initAnatomy3D(): void {
     renderUI();
   };
 
-  const openModal = (opts?: { modelId?: AnatomyModelId; partId?: string; lessonTitle?: string }) => {
+  const openModal = (opts?: {
+    modelId?: AnatomyModelId;
+    partId?: string;
+    lessonTitle?: string;
+    originEl?: HTMLElement | null;
+  }) => {
     const bridge = getBridge();
     if (bridge?.isSiteLocked()) return;
 
@@ -349,14 +354,11 @@ export function initAnatomy3D(): void {
 
     modalOpen = true;
     fallbackEl.classList.add('hidden');
-    overlay.classList.remove('hidden');
-    overlay.setAttribute('aria-hidden', 'false');
     renderUI();
     bridge?.syncModalScrollLock();
     bridge?.triggerHaptic('light');
 
-    requestAnimationFrame(() => {
-      overlay.classList.add('is-open');
+    const initEngine = () => {
       if (!engine) {
         engine = new AnatomyViewportEngine(
           canvasMount,
@@ -373,21 +375,51 @@ export function initAnatomy3D(): void {
       engine.setXray(false);
       engine.setAutoRotate(false);
       engine.loadModel(currentModelId, selectedPartId);
+    };
+
+    const usedShared = Boolean(
+      opts?.originEl &&
+        window.__INONU_FX__?.openSharedElement(
+          overlay,
+          overlay,
+          { originEl: opts.originEl, isFullscreen: true, durationMs: 360 },
+          () => engine?.handleResize()
+        )
+    );
+
+    if (usedShared) {
+      requestAnimationFrame(initEngine);
+      return;
+    }
+
+    overlay.classList.remove('hidden');
+    overlay.setAttribute('aria-hidden', 'false');
+    requestAnimationFrame(() => {
+      overlay.classList.add('is-open');
+      initEngine();
     });
   };
 
   const closeModal = () => {
     if (!modalOpen) return;
     modalOpen = false;
-    overlay.classList.remove('is-open');
-    overlay.setAttribute('aria-hidden', 'true');
-    window.setTimeout(() => {
-      overlay.classList.add('hidden');
+    const finishCleanup = () => {
       if (engine) {
         engine.dispose();
         engine = null;
       }
       getBridge()?.syncModalScrollLock();
+    };
+    const usedShared = Boolean(
+      window.__INONU_FX__?.closeSharedElement(overlay, overlay, finishCleanup)
+    );
+    if (usedShared) return;
+
+    overlay.classList.remove('is-open');
+    overlay.setAttribute('aria-hidden', 'true');
+    window.setTimeout(() => {
+      overlay.classList.add('hidden');
+      finishCleanup();
     }, 210);
   };
 
@@ -550,7 +582,9 @@ export function initAnatomy3D(): void {
     } else {
       viewInfo.appendChild(card);
     }
-    card.querySelector('#btnOpenAnatomy3DInfo')?.addEventListener('click', () => openModal({ modelId: 'cell' }));
+    card.querySelector('#btnOpenAnatomy3DInfo')?.addEventListener('click', () =>
+      openModal({ modelId: 'cell', originEl: card })
+    );
   };
 
   // 2) Inject 3D Anatomy Atlas quick row into Settings Menu (#settingsMenuCard)
@@ -581,7 +615,7 @@ export function initAnatomy3D(): void {
     settingsCard.appendChild(row);
     row.querySelector('#btnOpenAnatomy3DSettings')?.addEventListener('click', () => {
       document.getElementById('btnCloseSettingsMenu')?.click();
-      window.setTimeout(() => openModal({ modelId: 'cell' }), 140);
+      window.setTimeout(() => openModal({ modelId: 'cell', originEl: row }), 140);
     });
   };
 

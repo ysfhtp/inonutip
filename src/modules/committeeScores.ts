@@ -93,7 +93,7 @@ export function initCommitteeScores(): void {
   const btnClear = document.getElementById('csBtnClear') as HTMLButtonElement;
 
   const getCurrentCalculatedScore = (): number | null => {
-    const raw = (outKurulEl.textContent || '').replace(',', '.').trim();
+    const raw = ((outKurulEl.dataset && outKurulEl.dataset.fxRaw) || outKurulEl.textContent || '').replace(',', '.').trim();
     const n = parseFloat(raw);
     return Number.isFinite(n) && n >= 0 && n <= 100 ? Math.round(n * 100) / 100 : null;
   };
@@ -137,7 +137,12 @@ export function initCommitteeScores(): void {
     const curStr = curVal !== null ? curVal.toFixed(2) : '--';
 
     titleEl.textContent = loc.title;
-    avgBadge.textContent = count > 0 && avg !== null ? loc.avgLabel(count, avg.toFixed(2)) : loc.emptyAvg;
+    const avgTxt = count > 0 && avg !== null ? loc.avgLabel(count, avg.toFixed(2)) : loc.emptyAvg;
+    if (window.__INONU_FX__?.rollText) {
+      window.__INONU_FX__.rollText(avgBadge, avgTxt);
+    } else {
+      avgBadge.textContent = avgTxt;
+    }
     avgBadge.classList.toggle('has-avg', count > 0);
 
     for (let i = 1; i <= COMMITTEE_COUNT; i++) {

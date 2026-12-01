@@ -329,7 +329,7 @@
     },
     "StudyRoom": {
       "title": "StudyRoom",
-      "description": "Collaborative real-time study room where logged-in students track study sessions together",
+      "description": "Collaborative real-time study room where logged-in students track study sessions and shared Pomodoro cycles together",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -340,6 +340,12 @@
         "creatorKey": { "type": "string", "maxLength": 32, "pattern": "^[a-f0-9]{32}$" },
         "creatorName": { "type": "string", "maxLength": 80 },
         "activeCount": { "type": "number" },
+        "sharedPhase": { "type": "string", "enum": ["idle", "focus", "break"], "maxLength": 12 },
+        "sharedMode": { "type": "string", "enum": ["25_5", "50_10"], "maxLength": 12 },
+        "sharedEndsAtMs": { "type": "number" },
+        "sharedDurationSec": { "type": "number" },
+        "sharedStartedBy": { "type": "string", "maxLength": 80 },
+        "sharedCycleCount": { "type": "number" },
         "createdAtMs": { "type": "number" },
         "updatedAtMs": { "type": "number" }
       },
@@ -347,7 +353,7 @@
     },
     "StudyRoomMember": {
       "title": "StudyRoomMember",
-      "description": "Live study timer state and cumulative duration for a logged-in student inside a study room",
+      "description": "Live study timer state, streak, and cumulative duration for a logged-in student inside a study room",
       "type": "object",
       "properties": {
         "memberKey": { "type": "string", "maxLength": 32, "pattern": "^[a-f0-9]{32}$" },
@@ -360,11 +366,41 @@
         "accumulatedSec": { "type": "number" },
         "startedAtMs": { "type": "number" },
         "pomodoroEndsAtMs": { "type": "number" },
+        "streakDays": { "type": "number" },
         "joinedAtMs": { "type": "number" },
         "lastHeartbeatMs": { "type": "number" },
         "updatedAtMs": { "type": "number" }
       },
       "required": ["memberKey", "name", "group", "prog", "status", "mode", "subject", "accumulatedSec", "startedAtMs", "pomodoroEndsAtMs", "joinedAtMs", "lastHeartbeatMs", "updatedAtMs"]
+    },
+    "StudyRoomReaction": {
+      "title": "StudyRoomReaction",
+      "description": "Shared break cheer message or emoji reaction sent inside a study room",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberKey": { "type": "string", "maxLength": 32, "pattern": "^[a-f0-9]{32}$" },
+        "senderName": { "type": "string", "maxLength": 80 },
+        "emoji": { "type": "string", "maxLength": 12 },
+        "text": { "type": "string", "maxLength": 120 },
+        "createdAtMs": { "type": "number" }
+      },
+      "required": ["id", "memberKey", "senderName", "emoji", "text", "createdAtMs"]
+    },
+    "CampusSpot": {
+      "title": "CampusSpot",
+      "description": "Real-time crowd/occupancy and quietness status for a library, reading hall, or lecture hall",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "level": { "type": "string", "enum": ["empty", "moderate", "full"], "maxLength": 16 },
+        "quietTag": { "type": "string", "enum": ["", "quiet", "seats", "busy"], "maxLength": 16 },
+        "reporterName": { "type": "string", "maxLength": 80 },
+        "reporterKey": { "type": "string", "maxLength": 32, "pattern": "^[a-f0-9]{32}$" },
+        "reportCount": { "type": "number" },
+        "updatedAtMs": { "type": "number" }
+      },
+      "required": ["id", "level", "quietTag", "reporterName", "reporterKey", "reportCount", "updatedAtMs"]
     }
   },
   "firestore": {
@@ -469,6 +505,18 @@
         "$ref": "#/entities/StudyRoomMember"
       },
       "description": "Real-time study timer and status documents for each member inside a study room"
+    },
+    "/studyRooms/{roomId}/reactions/{reactionId}": {
+      "schema": {
+        "$ref": "#/entities/StudyRoomReaction"
+      },
+      "description": "Real-time break cheers and emoji reactions inside a study room"
+    },
+    "/campusSpots/{spotId}": {
+      "schema": {
+        "$ref": "#/entities/CampusSpot"
+      },
+      "description": "Live library, reading hall, and amphitheater occupancy reports"
     }
   }
 }

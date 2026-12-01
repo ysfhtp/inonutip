@@ -153,14 +153,25 @@ export function initPdfArchive(): void {
       .join('');
   };
 
-  const openModal = () => {
+  const cardEl = document.getElementById('pdfArchiveCard');
+
+  const openModal = (originEl?: HTMLElement | null) => {
     const bridge = getBridge();
     if (bridge?.isSiteLocked()) return;
     modalOpen = true;
     renderList();
-    overlay.classList.remove('hidden');
-    overlay.setAttribute('aria-hidden', 'false');
-    requestAnimationFrame(() => overlay.classList.add('is-open'));
+    const usedShared = Boolean(
+      originEl &&
+        window.__INONU_FX__?.openSharedElement(overlay, cardEl, {
+          originEl,
+          durationMs: 330,
+        })
+    );
+    if (!usedShared) {
+      overlay.classList.remove('hidden');
+      overlay.setAttribute('aria-hidden', 'false');
+      requestAnimationFrame(() => overlay.classList.add('is-open'));
+    }
     bridge?.syncModalScrollLock();
     bridge?.triggerHaptic('light');
     window.__INONU_BACK_NAV__?.sync('open');
@@ -169,9 +180,16 @@ export function initPdfArchive(): void {
   const closeModal = () => {
     if (!modalOpen) return;
     modalOpen = false;
+    window.__INONU_BACK_NAV__?.sync('close');
+    const usedShared = Boolean(
+      window.__INONU_FX__?.closeSharedElement(overlay, cardEl, () => {
+        getBridge()?.syncModalScrollLock();
+      })
+    );
+    if (usedShared) return;
+
     overlay.classList.remove('is-open');
     overlay.setAttribute('aria-hidden', 'true');
-    window.__INONU_BACK_NAV__?.sync('close');
     window.setTimeout(() => {
       overlay.classList.add('hidden');
       getBridge()?.syncModalScrollLock();

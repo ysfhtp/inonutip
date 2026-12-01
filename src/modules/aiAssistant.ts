@@ -24,6 +24,9 @@ let modalOpen = false;
 let isLoading = false;
 let activeAbort: AbortController | null = null;
 let messages: ChatMessage[] = [];
+const renderedMsgIds = new Set<string>();
+let animateEmptyStateNext = true;
+let closeAnimTimer: number | null = null;
 
 function escapeHtml(s: string): string {
   return String(s || '')
@@ -197,6 +200,7 @@ export function initAiAssistant(): void {
   `;
   document.body.appendChild(overlay);
 
+  const headerIconEl = overlay.querySelector<HTMLElement>('.ai-header-icon');
   const titleEl = document.getElementById('aiModalTitle')!;
   const metaEl = document.getElementById('aiContextMeta')!;
   const bodyEl = document.getElementById('aiMessagesBody')!;
@@ -314,12 +318,15 @@ export function initAiAssistant(): void {
   const renderMessages = () => {
     const en = isEnglish();
     clearBtn.classList.toggle('hidden', messages.length === 0 && !isLoading);
+    headerIconEl?.classList.toggle('is-thinking', isLoading);
 
     if (messages.length === 0 && !isLoading) {
       const suggestions = buildSmartSuggestions();
+      const shouldAnimEmpty = animateEmptyStateNext;
+      animateEmptyStateNext = false;
 
       bodyEl.innerHTML = `
-        <div class="ai-empty-state">
+        <div class="ai-empty-state ${shouldAnimEmpty ? 'ai-empty-enter' : ''}">
           <div class="ai-welcome-head">
             <h4 class="text-[15px] font-bold text-slate-900 dark:text-white tracking-tight">
               ${en ? 'How can I help with Term I?' : 'Dönem I hakkında ne sormak istersin?'}
@@ -355,10 +362,14 @@ export function initAiAssistant(): void {
       return;
     }
 
+    animateEmptyStateNext = true;
     const parts = messages.map((m) => {
+      const isFresh = !renderedMsgIds.has(m.id);
+      renderedMsgIds.add(m.id);
+      const enterCls = isFresh ? 'ai-msg-enter' : '';
       if (m.role === 'user') {
         return `
-          <div class="ai-msg-row is-user">
+          <div class="ai-msg-row is-user ${enterCls}">
             <div class="ai-bubble is-user">${escapeHtml(m.text).replace(/\n/g, '<br>')}</div>
           </div>
         `;
@@ -413,7 +424,7 @@ export function initAiAssistant(): void {
           `;
 
       return `
-        <div class="ai-msg-row is-model">
+        <div class="ai-msg-row is-model ${enterCls}">
           <div class="ai-bubble is-model ${m.error ? 'is-error' : ''}">
             <div class="ai-md-content">${renderSafeMarkdown(m.text)}</div>
             ${sourcesHtml}
@@ -425,7 +436,7 @@ export function initAiAssistant(): void {
 
     if (isLoading) {
       parts.push(`
-        <div class="ai-msg-row is-model">
+        <div class="ai-msg-row is-model ai-msg-enter">
           <div class="ai-bubble is-model is-loading">
             <span class="ai-typing-dots" aria-hidden="true"><span></span><span></span><span></span></span>
             <span class="text-xs font-medium text-slate-500 dark:text-slate-400">
@@ -569,11 +580,21 @@ export function initAiAssistant(): void {
   const open = (prefillPrompt?: string) => {
     const bridge = getBridge();
     if (bridge?.isSiteLocked()) return;
+    if (closeAnimTimer !== null) {
+      window.clearTimeout(closeAnimTimer);
+      closeAnimTimer = null;
+    }
     syncLabels();
     modalOpen = true;
-    overlay.classList.remove('hidden');
+    animateEmptyStateNext = true;
+    overlay.classList.remove('hidden', 'is-open');
     overlay.setAttribute('aria-hidden', 'false');
-    requestAnimationFrame(() => overlay.classList.add('is-open'));
+    void overlay.offsetWidth;
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        if (modalOpen) overlay.classList.add('is-open');
+      });
+    });
     bridge?.syncModalScrollLock();
     window.__INONU_BACK_NAV__?.sync('open');
     renderMessages();
@@ -582,7 +603,7 @@ export function initAiAssistant(): void {
     } else {
       window.setTimeout(() => {
         if (modalOpen && window.innerWidth >= 640) inputEl.focus();
-      }, 220);
+      }, 260);
     }
   };
 
@@ -592,12 +613,14 @@ export function initAiAssistant(): void {
     overlay.classList.remove('is-open');
     overlay.setAttribute('aria-hidden', 'true');
     window.__INONU_BACK_NAV__?.sync('close');
-    window.setTimeout(() => {
+    if (closeAnimTimer !== null) window.clearTimeout(closeAnimTimer);
+    closeAnimTimer = window.setTimeout(() => {
+      closeAnimTimer = null;
       if (!modalOpen) {
         overlay.classList.add('hidden');
         getBridge()?.syncModalScrollLock();
       }
-    }, 240);
+    }, 340);
   };
 
   closeBtn.addEventListener('click', () => {
@@ -615,6 +638,8 @@ export function initAiAssistant(): void {
     isLoading = false;
     sendBtn.disabled = false;
     messages = [];
+    renderedMsgIds.clear();
+    animateEmptyStateNext = true;
     saveSessionMessages();
     renderMessages();
   });

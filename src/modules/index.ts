@@ -15,10 +15,12 @@ import { initBackNavigation } from './backNavigation.ts';
 import { initIosEnhancements } from './iosEnhancements.ts';
 import { initAiAssistant } from './aiAssistant.ts';
 import { initStudyRooms } from './studyRooms.ts';
+import { initVisualEffects } from './visualEffects.ts';
 
 export function initModularMenus(): void {
   initLiveStore();
   onBridgeReady(() => {
+    initVisualEffects();
     initMaintenanceGate();
     initBackNavigation();
     initBottomSheet();

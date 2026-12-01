@@ -291,7 +291,11 @@ service cloud.firestore {
 
     function isValidStudyRoom(data, roomId) {
       return data.keys().hasAll(['id', 'code', 'name', 'topic', 'isPublic', 'creatorKey', 'creatorName', 'activeCount', 'createdAtMs', 'updatedAtMs']) &&
-        data.keys().hasOnly(['id', 'code', 'name', 'topic', 'isPublic', 'creatorKey', 'creatorName', 'activeCount', 'createdAtMs', 'updatedAtMs']) &&
+        data.keys().hasOnly([
+          'id', 'code', 'name', 'topic', 'isPublic', 'creatorKey', 'creatorName', 'activeCount',
+          'sharedPhase', 'sharedMode', 'sharedEndsAtMs', 'sharedDurationSec', 'sharedStartedBy', 'sharedCycleCount',
+          'createdAtMs', 'updatedAtMs'
+        ]) &&
         isValidId(data.id) && data.id == roomId &&
         data.code is string && data.code.size() == 6 && data.code.matches('^[A-Z0-9]{6}$') &&
         data.name is string && data.name.size() > 0 && data.name.size() <= 60 &&
@@ -300,13 +304,19 @@ service cloud.firestore {
         isValidMemberHash(data.creatorKey) &&
         data.creatorName is string && data.creatorName.size() > 0 && data.creatorName.size() <= 80 &&
         (data.activeCount is int || data.activeCount is float) && data.activeCount >= 0 && data.activeCount <= 200 &&
+        (!('sharedPhase' in data) || (data.sharedPhase is string && data.sharedPhase.size() <= 12 && data.sharedPhase in ['idle', 'focus', 'break'])) &&
+        (!('sharedMode' in data) || (data.sharedMode is string && data.sharedMode.size() <= 12 && data.sharedMode in ['25_5', '50_10'])) &&
+        (!('sharedEndsAtMs' in data) || ((data.sharedEndsAtMs is int || data.sharedEndsAtMs is float) && data.sharedEndsAtMs >= 0)) &&
+        (!('sharedDurationSec' in data) || ((data.sharedDurationSec is int || data.sharedDurationSec is float) && data.sharedDurationSec >= 0 && data.sharedDurationSec <= 7200)) &&
+        (!('sharedStartedBy' in data) || (data.sharedStartedBy is string && data.sharedStartedBy.size() <= 80)) &&
+        (!('sharedCycleCount' in data) || ((data.sharedCycleCount is int || data.sharedCycleCount is float) && data.sharedCycleCount >= 0 && data.sharedCycleCount <= 1000)) &&
         (data.createdAtMs is int || data.createdAtMs is float) && data.createdAtMs >= 0 &&
         (data.updatedAtMs is int || data.updatedAtMs is float) && data.updatedAtMs >= 0;
     }
 
     function isValidStudyRoomMember(data, memberId) {
       return data.keys().hasAll(['memberKey', 'name', 'group', 'prog', 'status', 'mode', 'subject', 'accumulatedSec', 'startedAtMs', 'pomodoroEndsAtMs', 'joinedAtMs', 'lastHeartbeatMs', 'updatedAtMs']) &&
-        data.keys().hasOnly(['memberKey', 'name', 'group', 'prog', 'status', 'mode', 'subject', 'accumulatedSec', 'startedAtMs', 'pomodoroEndsAtMs', 'joinedAtMs', 'lastHeartbeatMs', 'updatedAtMs']) &&
+        data.keys().hasOnly(['memberKey', 'name', 'group', 'prog', 'status', 'mode', 'subject', 'accumulatedSec', 'startedAtMs', 'pomodoroEndsAtMs', 'streakDays', 'joinedAtMs', 'lastHeartbeatMs', 'updatedAtMs']) &&
         isValidMemberHash(data.memberKey) && data.memberKey == memberId &&
         data.name is string && data.name.size() > 0 && data.name.size() <= 80 &&
         data.group is string && data.group.size() <= 12 &&
@@ -317,8 +327,32 @@ service cloud.firestore {
         (data.accumulatedSec is int || data.accumulatedSec is float) && data.accumulatedSec >= 0 && data.accumulatedSec <= 864000 &&
         (data.startedAtMs is int || data.startedAtMs is float) && data.startedAtMs >= 0 &&
         (data.pomodoroEndsAtMs is int || data.pomodoroEndsAtMs is float) && data.pomodoroEndsAtMs >= 0 &&
+        (!('streakDays' in data) || ((data.streakDays is int || data.streakDays is float) && data.streakDays >= 0 && data.streakDays <= 3650)) &&
         (data.joinedAtMs is int || data.joinedAtMs is float) && data.joinedAtMs >= 0 &&
         (data.lastHeartbeatMs is int || data.lastHeartbeatMs is float) && data.lastHeartbeatMs >= 0 &&
+        (data.updatedAtMs is int || data.updatedAtMs is float) && data.updatedAtMs >= 0;
+    }
+
+    function isValidStudyRoomReaction(data, reactionId) {
+      return data.keys().hasAll(['id', 'memberKey', 'senderName', 'emoji', 'text', 'createdAtMs']) &&
+        data.keys().hasOnly(['id', 'memberKey', 'senderName', 'emoji', 'text', 'createdAtMs']) &&
+        isValidId(data.id) && data.id == reactionId &&
+        isValidMemberHash(data.memberKey) &&
+        data.senderName is string && data.senderName.size() > 0 && data.senderName.size() <= 80 &&
+        data.emoji is string && data.emoji.size() > 0 && data.emoji.size() <= 12 &&
+        data.text is string && data.text.size() <= 120 &&
+        (data.createdAtMs is int || data.createdAtMs is float) && data.createdAtMs >= 0;
+    }
+
+    function isValidCampusSpot(data, spotId) {
+      return data.keys().hasAll(['id', 'level', 'quietTag', 'reporterName', 'reporterKey', 'reportCount', 'updatedAtMs']) &&
+        data.keys().hasOnly(['id', 'level', 'quietTag', 'reporterName', 'reporterKey', 'reportCount', 'updatedAtMs']) &&
+        isValidId(data.id) && data.id == spotId && data.id.size() <= 64 &&
+        data.level is string && data.level.size() <= 16 && data.level in ['empty', 'moderate', 'full'] &&
+        data.quietTag is string && data.quietTag.size() <= 16 && data.quietTag in ['', 'quiet', 'seats', 'busy'] &&
+        data.reporterName is string && data.reporterName.size() > 0 && data.reporterName.size() <= 80 &&
+        isValidMemberHash(data.reporterKey) &&
+        (data.reportCount is int || data.reportCount is float) && data.reportCount >= 0 && data.reportCount <= 1000000 &&
         (data.updatedAtMs is int || data.updatedAtMs is float) && data.updatedAtMs >= 0;
     }
 
@@ -342,6 +376,24 @@ service cloud.firestore {
           isValidStudyRoomMember(request.resource.data, memberId);
         allow delete: if isValidId(roomId) && isValidMemberHash(memberId);
       }
+
+      match /reactions/{reactionId} {
+        allow get: if isValidId(roomId) && isValidId(reactionId);
+        allow list: if isValidId(roomId);
+        allow create: if isValidId(roomId) &&
+          isValidId(reactionId) &&
+          exists(/databases/$(database)/documents/studyRooms/$(roomId)) &&
+          isValidStudyRoomReaction(request.resource.data, reactionId);
+        allow update: if false;
+        allow delete: if isValidId(roomId) && isValidId(reactionId);
+      }
+    }
+
+    match /campusSpots/{spotId} {
+      allow get: if isValidId(spotId);
+      allow list: if true;
+      allow create, update: if isValidId(spotId) && isValidCampusSpot(request.resource.data, spotId);
+      allow delete: if isValidId(spotId);
     }
   }
 }
