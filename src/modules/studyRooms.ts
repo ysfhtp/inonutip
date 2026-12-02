@@ -2161,6 +2161,7 @@ export function initStudyRooms(): void {
     overlay.setAttribute('aria-hidden', 'true');
     window.__INONU_BACK_NAV__?.sync('close');
     if (!activeRoom) stopTickInterval();
+    getBridge()?.syncModalScrollLock();
     if (closeAnimTimer !== null) window.clearTimeout(closeAnimTimer);
     closeAnimTimer = window.setTimeout(() => {
       closeAnimTimer = null;

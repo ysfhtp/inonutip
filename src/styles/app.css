@@ -178,6 +178,10 @@ html.ios-sheet-stack-dragging .ios-ambient-bg {
   pointer-events: none;
   overflow: hidden;
   background: #f4f7fd;
+  transform: translate3d(0, 0, 0);
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+  will-change: filter;
 }
 .dark .ios-ambient-bg {
   background: #050507;
@@ -192,6 +196,9 @@ html.ios-sheet-stack-dragging .ios-ambient-bg {
   pointer-events: none;
   overflow: hidden;
   z-index: 0;
+  transform: translate3d(0, 0, 0);
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
 }
 
 .ambient-top {

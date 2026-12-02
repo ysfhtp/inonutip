@@ -480,7 +480,7 @@ export function initInonuApp() {
   }
 
   function syncModalScrollLock() {
-    const hasOpenModal = Boolean(document.querySelector('.ios-safe-modal:not(.hidden), .ios-popover-backdrop:not(.hidden), #adminModal:not(.hidden), #adminSlotQuickModal:not(.hidden), #adminDateTimeModal:not(.hidden), #studentFeedbackModal:not(.hidden), #pdfArchiveModal:not(.hidden), #aiAssistantModal:not(.hidden), #studyRoomsModal:not(.hidden), #studentSlotContextModal:not(.hidden), #maintenanceGateOverlay:not(.hidden)'));
+    const hasOpenModal = Boolean(document.querySelector('.ios-safe-modal:not(.hidden), .ios-popover-backdrop:not(.hidden), #adminModal:not(.hidden), #adminSlotQuickModal:not(.hidden), #adminDateTimeModal:not(.hidden), #studentFeedbackModal.is-open, #pdfArchiveModal.is-open, #aiAssistantModal.is-open, #studyRoomsModal.is-open, #studentSlotContextModal:not(.hidden), #maintenanceGateOverlay:not(.hidden)'));
     document.documentElement.classList.toggle('modal-open', hasOpenModal);
     window.__INONU_IOS__?.syncSheetStackDepth();
   }
@@ -1360,15 +1360,20 @@ export function initInonuApp() {
     }
   }
 
+  let scrollRafId: number | null = null;
   function updateHeaderScrollState() {
-    const y = Math.max(0, window.scrollY || document.documentElement.scrollTop || 0);
-    const headerEl = document.getElementById('appHeader');
-    if (headerEl) {
-      const p = Math.max(0, Math.min(1, y / 40));
-      headerEl.style.setProperty('--header-scroll-p', p.toFixed(3));
-      headerEl.classList.toggle('is-scrolled', y > 8);
-    }
-    syncSystemBarsThemeColor();
+    if (scrollRafId !== null) return;
+    scrollRafId = requestAnimationFrame(() => {
+      scrollRafId = null;
+      const y = Math.max(0, window.scrollY || document.documentElement.scrollTop || 0);
+      const headerEl = document.getElementById('appHeader');
+      if (headerEl) {
+        const p = Math.max(0, Math.min(1, y / 40));
+        headerEl.style.setProperty('--header-scroll-p', p.toFixed(3));
+        headerEl.classList.toggle('is-scrolled', y > 8);
+      }
+      syncSystemBarsThemeColor();
+    });
   }
 
   function triggerAmbientBloom() {

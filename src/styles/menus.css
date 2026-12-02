@@ -2085,6 +2085,9 @@
 .ai-overlay,
 .sr-overlay {
   align-items: center;
+  background-color: var(--glass-backdrop-bg) !important;
+  -webkit-backdrop-filter: var(--glass-backdrop-filter) !important;
+  backdrop-filter: var(--glass-backdrop-filter) !important;
 }
 
 @media (max-width: 639px) {
