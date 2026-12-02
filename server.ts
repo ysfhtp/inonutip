@@ -793,6 +793,17 @@ async function startServer() {
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
 
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, X-Admin-Secret');
+    if (_req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
+
   const jsonParser = express.json({ limit: '2mb' });
   const rawChunkParser = express.raw({
     type: 'application/octet-stream',

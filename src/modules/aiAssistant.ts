@@ -495,29 +495,8 @@ export function initAiAssistant(): void {
     }, 32_000);
 
     try {
-      const envBase = (import.meta as { env?: { VITE_AI_API_BASE?: string } }).env?.VITE_AI_API_BASE || '';
-      const isGithubPages = typeof window !== 'undefined' && window.location.hostname.endsWith('.github.io');
-      const endpoint = envBase ? `${envBase.replace(/\/$/, '')}/api/ai/chat` : '/api/ai/chat';
-
-      if (isGithubPages && !envBase) {
-        messages.push({
-          id: `e_${Date.now()}`,
-          role: 'model',
-          text: en
-            ? 'GitHub Pages is a static hosting provider and cannot execute backend AI routes. To use the AI Assistant on GitHub Pages, configure VITE_AI_API_BASE pointing to your backend URL (or host on Cloud Run / Node.js).'
-            : 'GitHub Pages statik bir barındırma servisidir; arka plan sunucu rotalarını çalıştıramaz. AI Asistanı GitHub Pages üzerinde kullanabilmek için VITE_AI_API_BASE değişkenini canlı sunucu adresinize göre tanımlayabilir veya uygulamayı Cloud Run / Node.js üzerinde yayınlayabilirsiniz.',
-          error: true,
-          retryPrompt: text,
-          ts: Date.now(),
-        });
-        window.clearTimeout(timeoutId);
-        if (activeAbort === ctrl) activeAbort = null;
-        isLoading = false;
-        sendBtn.disabled = false;
-        renderMessages();
-        saveSessionMessages();
-        return;
-      }
+      const envBase = (import.meta as { env?: { VITE_AI_API_BASE?: string } }).env?.VITE_AI_API_BASE || 'https://ais-pre-ax4htnifenqbg6dmfhychi-615643151000.europe-west2.run.app';
+      const endpoint = `${envBase.replace(/\/$/, '')}/api/ai/chat`;
 
       const resp = await fetch(endpoint, {
         method: 'POST',

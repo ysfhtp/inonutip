@@ -1124,6 +1124,8 @@ body {
 .slot-tilt-card {
   position: relative;
   overflow: hidden;
+  user-select: text;
+  -webkit-user-select: text;
   transition: background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.2s ease;
 }
 .slot-tilt-card::after {

@@ -2503,7 +2503,6 @@ export function initInonuApp() {
       }, 420);
     };
 
-    card.addEventListener('selectstart', (e) => e.preventDefault());
     card.addEventListener('dragstart', (e) => e.preventDefault());
     card.addEventListener('touchstart', (e) => {
       if (!e.touches || e.touches.length !== 1) return;
