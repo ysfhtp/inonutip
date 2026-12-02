@@ -1,4 +1,5 @@
 import { getBridge } from './bridge.ts';
+import { SCHEDULE_DAYS_TR, SCHEDULE_DAYS_EN } from '../data/schedules.ts';
 
 interface GroundingSource {
   title: string;
@@ -142,6 +143,45 @@ function saveSessionMessages(): void {
   } catch {
     // ignore storage quota errors
   }
+}
+
+function generateLocalAiExpertReply(query: string, live: any, st: any, en: boolean): string {
+  const norm = String(query || '').toLowerCase();
+  const days = en ? (SCHEDULE_DAYS_EN as any[]) : (SCHEDULE_DAYS_TR as any[]);
+  const todayStr = live?.todayStr || '';
+
+  if (/bugün|today|program|dersim ne|what are my classes/.test(norm)) {
+    const todayDay = days.find((d: any) => d.date === todayStr) || days[0];
+    const slotsTxt = (todayDay.slots || []).map((s: any) => `- ${s.time} | ${s.code || 'Ders'} — ${s.title}${s.instructor ? ` (${s.instructor})` : ''}`).join('\n');
+    return en
+      ? `Here is your schedule for today (${todayDay.date} ${todayDay.dayName} - ${todayDay.kurulAd}):\n\n${slotsTxt}`
+      : `Bugünkü ders programın (${todayDay.date} ${todayDay.dayName} — ${todayDay.kurulAd}):\n\n${slotsTxt}`;
+  }
+
+  if (/sınav|exam|final|vize|kurul sonu/.test(norm)) {
+    if (live?.nextExam?.title) {
+      return en
+        ? `Your next exam is **${live.nextExam.title}** on **${live.nextExam.date}** at **${live.nextExam.time}**.`
+        : `Sıradaki sınavın: **${live.nextExam.title}**, **${live.nextExam.date}** tarihinde saat **${live.nextExam.time}** tarihinde gerçekleştirilecektir. Başarılar dileriz!`;
+    }
+    return en
+      ? 'You are currently studying İnönü University Faculty of Medicine Term I committees. Check the Exam tab for exact countdowns.'
+      : 'Şu an İnönü Üniversitesi Tıp Fakültesi Dönem I kurullarındasınız. Tam geri sayım ve sınav saatleri için Sınav sekmesini kontrol edebilirsiniz.';
+  }
+
+  for (const day of days) {
+    for (const s of (day.slots || [])) {
+      if (s.instructor && norm.includes(String(s.instructor).toLowerCase())) {
+        return en
+          ? `**${s.instructor}** teaches **${s.title}** (${s.code}) on ${day.date} at ${s.time} (${day.kurulAd}).`
+          : `**${s.instructor}**, ${day.date} tarihinde saat ${s.time} arasında **${s.title}** (${s.code}) dersini vermektedir (${day.kurulAd}).`;
+      }
+    }
+  }
+
+  return en
+    ? `As your Term I schedule assistant (running in local GitHub Pages mode), I can help you check committee schedules, exam countdowns, and course details. You asked: "${query}". Check the Schedule and Exam tabs for precise times!`
+    : `İnönü Tıp Dönem I asistanınız olarak (GitHub yerel modunda) ders programları, kurul takvimleri ve sınav tarihleri konusunda yardımcı olmaya hazırım. Sorduğunuz konu ("${query}") ile ilgili detaylı bilgiye Hafta ve Sınav sekmelerinden de ulaşabilirsiniz.`;
 }
 
 export function initAiAssistant(): void {
@@ -557,6 +597,22 @@ export function initAiAssistant(): void {
       }
       saveSessionMessages();
     } catch (err: unknown) {
+      try {
+        const localReply = generateLocalAiExpertReply(text, live, st, en);
+        messages.push({
+          id: `m_${Date.now()}`,
+          role: 'model',
+          text: localReply,
+          sources: [],
+          searchQueries: [],
+          webGrounded: false,
+          ts: Date.now(),
+        });
+        saveSessionMessages();
+        return;
+      } catch {
+        // Fallback to error message
+      }
       const isAbort = (err as { name?: string })?.name === 'AbortError';
       if (!isAbort || timedOut) {
         messages.push({
