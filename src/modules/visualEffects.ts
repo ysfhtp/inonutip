@@ -609,6 +609,10 @@ function initLiquidSpecularButtons(): void {
   document.addEventListener(
     'pointermove',
     (e) => {
+      const card = (e.target as HTMLElement | null)?.closest<HTMLElement>('.ios-glass, .spotlight-card, .slot-tilt-card');
+      if (card) {
+        updatePointerVars(card, e.clientX, e.clientY);
+      }
       if (!activeBtn) return;
       updatePointerVars(activeBtn, e.clientX, e.clientY);
     },

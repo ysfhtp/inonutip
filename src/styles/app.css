@@ -610,11 +610,29 @@ html.dark[data-glass-density="frosted"] {
 }
 
 .ios-glass {
+  position: relative;
+  overflow: hidden;
   background: var(--glass-card-bg);
   -webkit-backdrop-filter: var(--glass-card-filter);
   backdrop-filter: var(--glass-card-filter);
   border: 1px solid var(--glass-card-border);
   box-shadow: var(--glass-card-shadow);
+}
+.ios-glass::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(circle 180px at var(--spec-x, 50%) var(--spec-y, 50%), rgba(255, 255, 255, 0.16), transparent 70%);
+  opacity: 0;
+  transition: opacity 0.25s ease;
+  z-index: 2;
+}
+.ios-glass.is-specular-active::before {
+  opacity: 0;
+}
+.dark .ios-glass::before {
+  background: radial-gradient(circle 200px at var(--spec-x, 50%) var(--spec-y, 50%), rgba(255, 255, 255, 0.08), transparent 70%);
 }
 .dark .ios-glass {
   background: var(--glass-card-bg);

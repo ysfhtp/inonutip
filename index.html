@@ -552,39 +552,29 @@
           </div>
         </div>
 
-        <div class="calc-grid-3 pt-0.5">
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-0.5">
           <div class="ios-pill-control rounded-2xl p-2.5 min-[360px]:p-3 border border-indigo-500/10 dark:border-indigo-400/10">
-            <label id="lblAraSinav" for="inpAraSinav" class="block text-[10.5px] min-[360px]:text-[11px] font-medium text-slate-500 dark:text-slate-400">Ara Sınav (%15)</label>
+            <label id="lblMbuKatilim" for="inpMbuKatilim" class="block text-[10px] min-[360px]:text-[10.5px] font-medium text-slate-500 dark:text-slate-400">MBU Katılım (4 P.)</label>
+            <input id="inpMbuKatilim" type="number" min="0" max="100" step="0.5" value="4" class="w-full bg-transparent text-base min-[360px]:text-lg font-bold text-slate-900 dark:text-white focus:outline-none mt-0.5 tabular-nums">
+          </div>
+          <div class="ios-pill-control rounded-2xl p-2.5 min-[360px]:p-3 border border-indigo-500/10 dark:border-indigo-400/10">
+            <label id="lblAraSinav" for="inpAraSinav" class="block text-[10px] min-[360px]:text-[10.5px] font-medium text-slate-500 dark:text-slate-400">Ara Sınav (%15 / 13.8 P.)</label>
             <input id="inpAraSinav" type="number" min="0" max="100" step="0.5" value="80" class="w-full bg-transparent text-base min-[360px]:text-lg font-bold text-slate-900 dark:text-white focus:outline-none mt-0.5 tabular-nums">
           </div>
           <div class="ios-pill-control rounded-2xl p-2.5 min-[360px]:p-3 border border-indigo-500/10 dark:border-indigo-400/10">
-            <label id="lblKurulSonu" for="inpKurulSonu" class="block text-[10.5px] min-[360px]:text-[11px] font-medium text-slate-500 dark:text-slate-400">Kurul Sonu (%85)</label>
-            <input id="inpKurulSonu" type="number" min="0" max="100" step="0.5" value="75" class="w-full bg-transparent text-base min-[360px]:text-lg font-bold text-slate-900 dark:text-white focus:outline-none mt-0.5 tabular-nums">
+            <label id="lblTeorikSinav" for="inpTeorikSinav" class="block text-[10px] min-[360px]:text-[10.5px] font-medium text-slate-500 dark:text-slate-400">Teorik Sınav (109 Soru / 78.2 P.)</label>
+            <input id="inpTeorikSinav" type="number" min="0" max="109" step="0.5" value="80" class="w-full bg-transparent text-base min-[360px]:text-lg font-bold text-slate-900 dark:text-white focus:outline-none mt-0.5 tabular-nums">
           </div>
           <div class="ios-pill-control rounded-2xl p-2.5 min-[360px]:p-3 border border-indigo-500/10 dark:border-indigo-400/10">
-            <label id="lblPratikSinav" for="inpPratikSinav" class="block text-[10.5px] min-[360px]:text-[11px] font-medium text-slate-500 dark:text-slate-400">Pratik Sınav</label>
-            <input id="inpPratikSinav" type="number" min="0" max="100" step="0.5" value="85" class="w-full bg-transparent text-base min-[360px]:text-lg font-bold text-slate-900 dark:text-white focus:outline-none mt-0.5 tabular-nums">
+            <label id="lblPratikSinav" for="inpPratikSinav" class="block text-[10px] min-[360px]:text-[10.5px] font-medium text-slate-500 dark:text-slate-400">Pratik Sınav (4 P.)</label>
+            <input id="inpPratikSinav" type="number" min="0" max="100" step="0.5" value="4" class="w-full bg-transparent text-base min-[360px]:text-lg font-bold text-slate-900 dark:text-white focus:outline-none mt-0.5 tabular-nums">
           </div>
         </div>
 
-        <div class="flex items-center justify-between gap-2 flex-wrap px-0.5">
-          <span id="lblPratikAgirlik" class="text-[10.5px] min-[360px]:text-[11px] font-medium text-slate-500 dark:text-slate-400">Pratik Sınav Katkısı</span>
-          <div id="pratikWeightPills" class="ios-pill-control p-0.5 rounded-full flex items-center gap-0.5 text-[10.5px] min-[360px]:text-[11px]">
-            <button type="button" data-pweight="0" class="pratik-weight-btn px-2 min-[360px]:px-2.5 py-0.5 rounded-full font-semibold transition">%0</button>
-            <button type="button" data-pweight="10" class="pratik-weight-btn px-2 min-[360px]:px-2.5 py-0.5 rounded-full font-semibold transition">%10</button>
-            <button type="button" data-pweight="15" class="pratik-weight-btn px-2 min-[360px]:px-2.5 py-0.5 rounded-full font-semibold transition">%15</button>
-            <button type="button" data-pweight="20" class="pratik-weight-btn px-2 min-[360px]:px-2.5 py-0.5 rounded-full font-semibold transition">%20</button>
-          </div>
-        </div>
-
-        <div class="grid grid-cols-2 gap-2 min-[360px]:gap-2.5">
-          <div class="ios-pill-control rounded-2xl p-2.5 min-[360px]:p-3 flex flex-col justify-center">
-            <span id="lblTeorikOrt" class="text-[10.5px] min-[360px]:text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">Teorik Ortalamanız</span>
-            <span id="outTeorikNotu" class="text-base min-[360px]:text-lg font-bold text-slate-900 dark:text-white mt-0.5 tabular-nums">75.75</span>
-          </div>
-          <div class="rounded-2xl bg-indigo-500/12 dark:bg-indigo-500/18 border border-indigo-500/25 p-2.5 min-[360px]:p-3 flex flex-col justify-center">
-            <span id="lblKurulPuan" class="text-[10.5px] min-[360px]:text-[11px] font-medium text-indigo-600 dark:text-indigo-300 truncate">Toplam Kurul Puanı</span>
-            <span id="outKurulNotu" class="text-lg min-[360px]:text-xl font-bold text-indigo-700 dark:text-indigo-200 mt-0.5 tabular-nums">77.14</span>
+        <div class="grid grid-cols-1 gap-2 min-[360px]:gap-2.5">
+          <div class="rounded-2xl bg-indigo-500/12 dark:bg-indigo-500/18 border border-indigo-500/25 p-3 flex items-center justify-between">
+            <span id="lblKurulPuan" class="text-xs min-[360px]:text-sm font-bold text-indigo-600 dark:text-indigo-300">Toplam Kurul Puanı</span>
+            <span id="outKurulNotu" class="text-lg min-[360px]:text-xl font-bold text-indigo-700 dark:text-indigo-200 tabular-nums">85.00</span>
           </div>
         </div>
 

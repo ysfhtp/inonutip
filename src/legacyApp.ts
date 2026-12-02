@@ -77,10 +77,10 @@ export function initInonuApp() {
     myMbuGroup: loadStore('myMbuGroup', ''),
     myLabGroup: loadStore('myLabGroup', ''),
     otherGroupMode: loadStore('otherGroupMode', 'dim') === 'hide' ? 'hide' : 'dim',
+    calcMbu: loadStore('calcMbu', 4.0),
     calcAra: loadStore('calcAra', 80),
-    calcSonu: loadStore('calcSonu', 75),
-    calcPratik: loadStore('calcPratik', 85),
-    calcPratikWeight: loadStore('calcPratikWeight', 15),
+    calcTeorik: loadStore('calcTeorik', 80),
+    calcPratik: loadStore('calcPratik', 4.0),
     calcKurulOrt: loadStore('calcKurulOrt', null),
     calcHedefYil: loadStore('calcHedefYil', 60)
   };
@@ -1131,18 +1131,17 @@ export function initInonuApp() {
     const cancelSearchBtn = document.getElementById('btnCancelSearch');
     if (cancelSearchBtn) cancelSearchBtn.textContent = state.lang === 'en' ? 'Cancel' : 'Vazgeç';
 
-    document.getElementById('infoCalcTitle').textContent = loc.infoCalcTitle;
-    document.getElementById('lblAraSinav').textContent = loc.lblAraSinav;
-    document.getElementById('lblKurulSonu').textContent = loc.lblKurulSonu;
-    document.getElementById('lblPratikSinav').textContent = loc.lblPratikSinav;
-    document.getElementById('lblPratikAgirlik').textContent = loc.lblPratikAgirlik;
-    document.getElementById('lblTeorikOrt').textContent = loc.lblTeorikOrt;
-    document.getElementById('lblKurulPuan').textContent = loc.lblKurulPuan;
-    document.getElementById('lblFinalSectionTitle').textContent = loc.lblFinalSectionTitle;
-    document.getElementById('btnSyncKurulOrt').textContent = loc.btnSyncKurulOrt;
-    document.getElementById('lblKurullarOrt').textContent = loc.lblKurullarOrt;
-    document.getElementById('lblHedefYil').textContent = loc.lblHedefYil;
-    document.getElementById('infoExamsTitle').textContent = loc.infoExamsTitle;
+    const calcTitleEl = document.getElementById('infoCalcTitle'); if (calcTitleEl) calcTitleEl.textContent = loc.infoCalcTitle;
+    const lblMbuEl = document.getElementById('lblMbuKatilim'); if (lblMbuEl) lblMbuEl.textContent = loc.lblMbuKatilim;
+    const lblAraEl = document.getElementById('lblAraSinav'); if (lblAraEl) lblAraEl.textContent = loc.lblAraSinav;
+    const lblTeorikEl = document.getElementById('lblTeorikSinav'); if (lblTeorikEl) lblTeorikEl.textContent = loc.lblTeorikSinav;
+    const lblPratikEl = document.getElementById('lblPratikSinav'); if (lblPratikEl) lblPratikEl.textContent = loc.lblPratikSinav;
+    const lblKurulPuanEl = document.getElementById('lblKurulPuan'); if (lblKurulPuanEl) lblKurulPuanEl.textContent = loc.lblKurulPuan;
+    const lblFinalSecEl = document.getElementById('lblFinalSectionTitle'); if (lblFinalSecEl) lblFinalSecEl.textContent = loc.lblFinalSectionTitle;
+    const btnSyncEl = document.getElementById('btnSyncKurulOrt'); if (btnSyncEl) btnSyncEl.textContent = loc.btnSyncKurulOrt;
+    const lblKurulOrtEl = document.getElementById('lblKurullarOrt'); if (lblKurulOrtEl) lblKurulOrtEl.textContent = loc.lblKurullarOrt;
+    const lblHedefYilEl = document.getElementById('lblHedefYil'); if (lblHedefYilEl) lblHedefYilEl.textContent = loc.lblHedefYil;
+    const infoExamsEl = document.getElementById('infoExamsTitle'); if (infoExamsEl) infoExamsEl.textContent = loc.infoExamsTitle;
 
     document.getElementById('groupModalTitle').textContent = loc.groupModalTitle;
     document.getElementById('groupModalDesc').textContent = loc.groupModalDesc;
@@ -3808,10 +3807,10 @@ export function initInonuApp() {
   function renderInfoView() {
     const days = getScheduleDays();
     const loc = I18N[state.lang];
+    const inpMbu = document.getElementById('inpMbuKatilim');
     const inpAra = document.getElementById('inpAraSinav');
-    const inpSonu = document.getElementById('inpKurulSonu');
+    const inpTeorik = document.getElementById('inpTeorikSinav');
     const inpPratik = document.getElementById('inpPratikSinav');
-    const outTeorik = document.getElementById('outTeorikNotu');
     const out = document.getElementById('outKurulNotu');
     const hintEl = document.getElementById('calcKurulHint');
     const inpKurulOrt = document.getElementById('inpKurulOrt');
@@ -3819,68 +3818,57 @@ export function initInonuApp() {
     const btnSyncKurulOrt = document.getElementById('btnSyncKurulOrt');
     const finalNeedBox = document.getElementById('finalNeedBox');
 
-    inpAra.value = state.calcAra;
-    inpSonu.value = state.calcSonu;
-    inpPratik.value = state.calcPratik;
-    inpHedefYil.value = state.calcHedefYil;
+    if (inpMbu) inpMbu.value = state.calcMbu;
+    if (inpAra) inpAra.value = state.calcAra;
+    if (inpTeorik) inpTeorik.value = state.calcTeorik;
+    if (inpPratik) inpPratik.value = state.calcPratik;
+    if (inpHedefYil) inpHedefYil.value = state.calcHedefYil;
 
-    const syncWeightButtons = () => {
-      document.querySelectorAll('.pratik-weight-btn').forEach((btn) => {
-        const w = Number(btn.getAttribute('data-pweight'));
-        const isAct = w === Number(state.calcPratikWeight);
-        btn.className = isAct
-          ? 'pratik-weight-btn px-2.5 py-0.5 rounded-full font-semibold bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-2xs transition'
-          : 'pratik-weight-btn px-2.5 py-0.5 rounded-full font-medium text-slate-600 dark:text-slate-300 transition';
-      });
-    };
+    const clampScore = (v, maxV = 100) => Math.max(0, Math.min(maxV, Number.isFinite(v) ? v : 0));
 
-    const clampScore = (v) => Math.max(0, Math.min(100, Number.isFinite(v) ? v : 0));
-
-    const parseOptionalScore = (raw) => {
+    const parseOptionalScore = (raw, maxV = 100) => {
       const trimmed = String(raw || '').trim();
       if (!trimmed) return null;
       const parsed = parseFloat(trimmed);
-      return Number.isFinite(parsed) ? clampScore(parsed) : null;
+      return Number.isFinite(parsed) ? clampScore(parsed, maxV) : null;
     };
 
     const updateCalc = (fromManualKurulOrt = false) => {
-      const parsedAra = parseOptionalScore(inpAra.value);
-      const parsedSonu = parseOptionalScore(inpSonu.value);
-      const parsedPratik = parseOptionalScore(inpPratik.value);
+      const parsedMbu = parseOptionalScore(inpMbu ? inpMbu.value : '', 100);
+      const parsedAra = parseOptionalScore(inpAra ? inpAra.value : '', 100);
+      const parsedTeorik = parseOptionalScore(inpTeorik ? inpTeorik.value : '', 109);
+      const parsedPratik = parseOptionalScore(inpPratik ? inpPratik.value : '', 100);
+
+      const m = parsedMbu !== null ? parsedMbu : state.calcMbu;
       const a = parsedAra !== null ? parsedAra : state.calcAra;
-      const s = parsedSonu !== null ? parsedSonu : state.calcSonu;
+      const t = parsedTeorik !== null ? parsedTeorik : state.calcTeorik;
       const p = parsedPratik !== null ? parsedPratik : state.calcPratik;
-      const wPct = Math.max(0, Math.min(50, Number(state.calcPratikWeight) || 0));
-      const w = wPct / 100;
 
-      if (parsedAra !== null) {
-        state.calcAra = a;
-        saveStore('calcAra', a);
-      }
-      if (parsedSonu !== null) {
-        state.calcSonu = s;
-        saveStore('calcSonu', s);
-      }
-      if (parsedPratik !== null) {
-        state.calcPratik = p;
-        saveStore('calcPratik', p);
-      }
-      saveStore('calcPratikWeight', wPct);
+      if (parsedMbu !== null) { state.calcMbu = m; saveStore('calcMbu', m); }
+      if (parsedAra !== null) { state.calcAra = a; saveStore('calcAra', a); }
+      if (parsedTeorik !== null) { state.calcTeorik = t; saveStore('calcTeorik', t); }
+      if (parsedPratik !== null) { state.calcPratik = p; saveStore('calcPratik', p); }
 
-      const teorik = a * 0.15 + s * 0.85;
-      const kurulScore = teorik * (1 - w) + p * w;
-      fxRollText(outTeorik, teorik.toFixed(2));
+      const mbuVal = m > 4 ? (m / 100) * 4 : Math.min(4, m);
+      const araVal = (a / 100) * 13.8;
+      const teorikVal = (t / 109) * 78.2;
+      const pratikVal = p > 4 ? (p / 100) * 4 : Math.min(4, p);
+
+      const kurulScore = mbuVal + araVal + teorikVal + pratikVal;
       fxRollText(out, kurulScore.toFixed(2));
 
-      // Required Committee Final score for 60.0 overall committee score
-      const teorikNeeded = w < 1 ? (60 - p * w) / (1 - w) : 60;
-      const reqKurulSonu = (teorikNeeded - a * 0.15) / 0.85;
-      if (reqKurulSonu <= 0) {
-        hintEl.textContent = loc.calcKurulHintPassed;
-      } else if (reqKurulSonu > 100) {
-        hintEl.textContent = loc.calcKurulHintImpossible;
+      const currentWithoutTeorik = mbuVal + araVal + pratikVal;
+      const neededTeorikPoints = Math.max(0, 60 - currentWithoutTeorik);
+      const neededCorrectQuestions = Math.ceil((neededTeorikPoints / 78.2) * 109);
+
+      if (kurulScore >= 60) {
+        hintEl.textContent = loc.calcKurulHintPassed || 'Kurulda 60 barajı aşılıyor.';
+      } else if (neededCorrectQuestions > 109) {
+        hintEl.textContent = loc.calcKurulHintImpossible || 'Kurulda 60 için gereken doğru sayısı 109’u aşıyor.';
       } else {
-        hintEl.textContent = loc.calcKurulHintNeeded(reqKurulSonu.toFixed(1));
+        hintEl.textContent = state.lang === 'en'
+          ? `Need at least ${neededCorrectQuestions} correct answers on Theoretical (out of 109) to reach 60.0.`
+          : `Kurulda 60.0 ortalama için Teorik Sınavda en az ${neededCorrectQuestions} doğru yapmalısın.`;
       }
 
       if (!fromManualKurulOrt && state.calcKurulOrt === null) {
@@ -3889,8 +3877,8 @@ export function initInonuApp() {
         inpKurulOrt.value = Number(state.calcKurulOrt).toFixed(2);
       }
 
-      const parsedKurulOrt = parseOptionalScore(inpKurulOrt.value);
-      const parsedHedef = parseOptionalScore(inpHedefYil.value);
+      const parsedKurulOrt = parseOptionalScore(inpKurulOrt.value, 100);
+      const parsedHedef = parseOptionalScore(inpHedefYil.value, 100);
       const kurulOrt = parsedKurulOrt !== null ? parsedKurulOrt : (state.calcKurulOrt !== null ? state.calcKurulOrt : kurulScore);
       const hedef = parsedHedef !== null ? parsedHedef : state.calcHedefYil;
       if (parsedHedef !== null) {
@@ -3923,31 +3911,24 @@ export function initInonuApp() {
     if (state.calcKurulOrt !== null) {
       inpKurulOrt.value = Number(state.calcKurulOrt).toFixed(2);
     }
-    syncWeightButtons();
     updateCalc(false);
 
-    inpAra.oninput = () => updateCalc(false);
-    inpSonu.oninput = () => updateCalc(false);
-    inpPratik.oninput = () => updateCalc(false);
-    inpHedefYil.oninput = () => updateCalc(true);
-    inpKurulOrt.oninput = () => {
-      const v = parseOptionalScore(inpKurulOrt.value);
+    if (inpMbu) inpMbu.oninput = () => updateCalc(false);
+    if (inpAra) inpAra.oninput = () => updateCalc(false);
+    if (inpTeorik) inpTeorik.oninput = () => updateCalc(false);
+    if (inpPratik) inpPratik.oninput = () => updateCalc(false);
+    if (inpHedefYil) inpHedefYil.oninput = () => updateCalc(true);
+    if (inpKurulOrt) inpKurulOrt.oninput = () => {
+      const v = parseOptionalScore(inpKurulOrt.value, 100);
       state.calcKurulOrt = v;
       saveStore('calcKurulOrt', v);
       updateCalc(true);
     };
-    btnSyncKurulOrt.onclick = () => {
+    if (btnSyncKurulOrt) btnSyncKurulOrt.onclick = () => {
       state.calcKurulOrt = null;
       saveStore('calcKurulOrt', null);
       updateCalc(false);
     };
-    document.querySelectorAll('.pratik-weight-btn').forEach((btn) => {
-      btn.onclick = () => {
-        state.calcPratikWeight = Number(btn.getAttribute('data-pweight')) || 0;
-        syncWeightButtons();
-        updateCalc(false);
-      };
-    });
 
     const examsContainer = document.getElementById('examsListContainer');
     const countdownBanner = document.getElementById('examCountdownBanner');
