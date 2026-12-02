@@ -990,7 +990,7 @@
   -webkit-backdrop-filter: var(--glass-backdrop-filter);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1), backdrop-filter 0.28s ease, -webkit-backdrop-filter 0.28s ease;
 }
 
 @media (max-width: 639px) {

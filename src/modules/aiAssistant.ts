@@ -495,8 +495,11 @@ export function initAiAssistant(): void {
     }, 32_000);
 
     try {
-      const envBase = (import.meta as { env?: { VITE_AI_API_BASE?: string } }).env?.VITE_AI_API_BASE || 'https://ais-pre-ax4htnifenqbg6dmfhychi-615643151000.europe-west2.run.app';
-      const endpoint = `${envBase.replace(/\/$/, '')}/api/ai/chat`;
+      const envBase = (import.meta as { env?: { VITE_AI_API_BASE?: string } }).env?.VITE_AI_API_BASE || '';
+      const isGithubPages = typeof window !== 'undefined' && window.location.hostname.endsWith('.github.io');
+      const endpoint = (isGithubPages || envBase)
+        ? `${(envBase || 'https://ais-pre-ax4htnifenqbg6dmfhychi-615643151000.europe-west2.run.app').replace(/\/$/, '')}/api/ai/chat`
+        : '/api/ai/chat';
 
       const resp = await fetch(endpoint, {
         method: 'POST',
