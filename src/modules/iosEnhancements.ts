@@ -41,7 +41,6 @@ const SHEET_STACK_IDS = [
   'pdfArchiveModal',
   'aiAssistantModal',
   'studyRoomsModal',
-  'homeWidgetsModal',
 ];
 
 let sheetStackDepth = 0;
@@ -367,7 +366,6 @@ function initUniversalIosSheets(): void {
     { modalId: 'pdfArchiveModal', cardId: 'pdfArchiveCard', close: () => window.__INONU_PDF_ARCHIVE__?.close() },
     { modalId: 'aiAssistantModal', cardId: 'aiAssistantCard', close: () => window.__INONU_AI_ASSISTANT__?.close() },
     { modalId: 'studyRoomsModal', cardId: 'studyRoomsCard', close: () => window.__INONU_STUDY_ROOMS__?.close() },
-    { modalId: 'homeWidgetsModal', cardId: 'homeWidgetsCard', close: () => window.__INONU_WIDGETS__?.close() },
   ];
 
   // Bind immediately for static DOM modals, and retry once on next frame for dynamically mounted module modals
