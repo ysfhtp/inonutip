@@ -659,6 +659,11 @@ export function registerScrollCards(root: ParentNode = document): void {
             el.classList.remove('is-scroll-pending');
             el.classList.add('is-scroll-visible');
             cardRevealObserver?.unobserve(el);
+            window.setTimeout(() => {
+              if (!el.classList.contains('is-scroll-pending')) {
+                el.classList.remove('ios-scroll-card', 'is-scroll-visible');
+              }
+            }, 460);
           }
         }
       },

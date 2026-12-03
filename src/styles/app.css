@@ -2438,19 +2438,7 @@ html.dark .instructor-inline-btn:focus-visible {
   will-change: transform;
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
-  transition: background-color 0.36s cubic-bezier(0.28, 0.84, 0.42, 1);
-}
-.ios-ctx-peek.slot-card-dimmed > div,
-.ios-ctx-peek.slot-card-secondary > div {
-  transition: opacity 0.36s cubic-bezier(0.28, 0.84, 0.42, 1);
-}
-.ios-ctx-overlay.is-open .ios-ctx-peek.slot-card-dimmed,
-.ios-ctx-overlay.is-open .ios-ctx-peek.slot-card-secondary {
-  background: var(--glass-card-bg);
-}
-.ios-ctx-overlay.is-open .ios-ctx-peek.slot-card-dimmed > div,
-.ios-ctx-overlay.is-open .ios-ctx-peek.slot-card-secondary > div {
-  opacity: 1;
+  transition: none !important;
 }
 .ios-ctx-peek.ios-ctx-peek-slot {
   border-radius: 18px;

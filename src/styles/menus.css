@@ -5,8 +5,8 @@
   inset: 0;
   z-index: 52;
   background: var(--glass-backdrop-bg);
-  backdrop-filter: var(--glass-backdrop-filter);
   -webkit-backdrop-filter: var(--glass-backdrop-filter);
+  backdrop-filter: var(--glass-backdrop-filter);
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -787,8 +787,8 @@
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
   background: var(--glass-backdrop-bg);
-  backdrop-filter: var(--glass-backdrop-filter);
   -webkit-backdrop-filter: var(--glass-backdrop-filter);
+  backdrop-filter: var(--glass-backdrop-filter);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.25s cubic-bezier(0.22, 1, 0.36, 1);
@@ -985,12 +985,12 @@
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
-  background: var(--glass-backdrop-bg);
-  backdrop-filter: var(--glass-backdrop-filter);
-  -webkit-backdrop-filter: var(--glass-backdrop-filter);
+  background-color: var(--glass-backdrop-bg) !important;
+  -webkit-backdrop-filter: var(--glass-backdrop-filter) !important;
+  backdrop-filter: var(--glass-backdrop-filter) !important;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1), backdrop-filter 0.28s ease, -webkit-backdrop-filter 0.28s ease;
+  transition: opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @media (max-width: 639px) {
@@ -1277,8 +1277,8 @@
   z-index: 45;
   border-radius: 20px;
   background: var(--glass-sheet-bg);
-  backdrop-filter: var(--glass-sheet-filter);
   -webkit-backdrop-filter: var(--glass-sheet-filter);
+  backdrop-filter: var(--glass-sheet-filter);
   border: 1px solid var(--glass-sheet-border);
   box-shadow: var(--glass-sheet-shadow);
   overflow: hidden;
@@ -1418,8 +1418,8 @@
   justify-content: center;
   padding: 20px;
   background: var(--glass-backdrop-bg);
-  backdrop-filter: var(--glass-backdrop-filter);
   -webkit-backdrop-filter: var(--glass-backdrop-filter);
+  backdrop-filter: var(--glass-backdrop-filter);
   opacity: 0;
   transition: opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }

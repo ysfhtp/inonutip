@@ -442,6 +442,8 @@ function initStudentSlotContextMenu(): {
   let activePane: 'main' | 'admin' = 'main';
   let adminBusy = false;
   let peekAnim: Animation | null = null;
+  let peekBgAnim: Animation | null = null;
+  let innerFadeAnim: Animation | null = null;
   let menuAnim: Animation | null = null;
   let datePillAnim: Animation | null = null;
   let backdropAnim: Animation | null = null;
@@ -473,6 +475,20 @@ function initStudentSlotContextMenu(): {
         peekAnim.cancel();
       } catch {}
       peekAnim = null;
+    }
+    if (peekBgAnim) {
+      try {
+        peekBgAnim.onfinish = null;
+        peekBgAnim.cancel();
+      } catch {}
+      peekBgAnim = null;
+    }
+    if (innerFadeAnim) {
+      try {
+        innerFadeAnim.onfinish = null;
+        innerFadeAnim.cancel();
+      } catch {}
+      innerFadeAnim = null;
     }
     if (menuAnim) {
       try {
@@ -636,6 +652,38 @@ function initStudentSlotContextMenu(): {
     if (hasValidDest && destRect) {
       const endFlip = computeFlipDelta(destRect, restingRect);
       const endTransform = `translate3d(${endFlip.dx.toFixed(2)}px, ${endFlip.dy.toFixed(2)}px, 0) scale(${endFlip.sx.toFixed(4)}, ${endFlip.sy.toFixed(4)})`;
+
+      // Smoothly match dimmed/secondary origin card look during the return glide so the final handoff is invisible
+      if (activeOriginEl && activeOriginEl.isConnected) {
+        const isDimmedOrigin = activeOriginEl.classList.contains('slot-card-dimmed');
+        const isSecondaryOrigin = !isDimmedOrigin && activeOriginEl.classList.contains('slot-card-secondary');
+        if (isDimmedOrigin || isSecondaryOrigin) {
+          const targetBg = getComputedStyle(activeOriginEl).backgroundColor;
+          const startBg = getComputedStyle(peekCardEl).backgroundColor;
+          if (startBg && targetBg && startBg !== targetBg) {
+            peekBgAnim = peekCardEl.animate(
+              [{ backgroundColor: startBg }, { backgroundColor: targetBg }],
+              {
+                duration: closeDuration,
+                easing: 'cubic-bezier(0.28, 0.84, 0.42, 1)',
+                fill: 'forwards',
+              }
+            );
+          }
+          const innerRow = peekCardEl.querySelector<HTMLElement>('.slot-card-row');
+          if (innerRow) {
+            const targetInnerOpacity = isDimmedOrigin ? 0.56 : 0.72;
+            innerFadeAnim = innerRow.animate(
+              [{ opacity: 1 }, { opacity: targetInnerOpacity }],
+              {
+                duration: closeDuration,
+                easing: 'cubic-bezier(0.28, 0.84, 0.42, 1)',
+                fill: 'forwards',
+              }
+            );
+          }
+        }
+      }
 
       // Smoothly glide and shrink peekCardEl directly back into the exact slot rect in one continuous motion
       peekAnim = peekCardEl.animate(
@@ -846,6 +894,7 @@ function initStudentSlotContextMenu(): {
 
     let measuredOrigin: DOMRect | null = null;
     if (originEl) {
+      originEl.classList.remove('ios-scroll-card', 'is-scroll-pending', 'is-scroll-visible', 'slot-card-arming');
       const r = originEl.getBoundingClientRect();
       if (r.width > 0 && r.height > 0) {
         measuredOrigin = r;
@@ -854,8 +903,9 @@ function initStudentSlotContextMenu(): {
       }
     }
 
-    if (measuredOrigin && matchOriginWidth) {
-      stackEl.style.width = `${measuredOrigin.width.toFixed(1)}px`;
+    if (originEl && measuredOrigin && matchOriginWidth) {
+      const exactWidth = originEl.offsetWidth > 0 ? originEl.offsetWidth : measuredOrigin.width;
+      stackEl.style.width = `${exactWidth.toFixed(1)}px`;
     } else {
       stackEl.style.width = 'min(28rem, 100%)';
     }

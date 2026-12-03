@@ -357,17 +357,28 @@ export function initStudentFeedback(): void {
     charCounter.textContent = `${msgInp.value.length} / 600`;
   });
 
+  let closeAnimTimer: number | null = null;
+
   const openModal = () => {
     const bridge = getBridge();
     if (bridge?.isSiteLocked()) return;
+    if (closeAnimTimer !== null) {
+      window.clearTimeout(closeAnimTimer);
+      closeAnimTimer = null;
+    }
     const myList = getMyFeedbacks();
     const unread = countUnreadReplies(myList);
     activeTab = unread > 0 ? 'inbox' : 'compose';
     modalOpen = true;
     renderModalUI();
-    overlay.classList.remove('hidden');
+    overlay.classList.remove('hidden', 'is-open');
     overlay.setAttribute('aria-hidden', 'false');
-    requestAnimationFrame(() => overlay.classList.add('is-open'));
+    void overlay.offsetWidth;
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        if (modalOpen) overlay.classList.add('is-open');
+      });
+    });
     bridge?.syncModalScrollLock();
     bridge?.triggerHaptic('light');
     window.__INONU_BACK_NAV__?.sync('open');
@@ -379,10 +390,15 @@ export function initStudentFeedback(): void {
     overlay.classList.remove('is-open');
     overlay.setAttribute('aria-hidden', 'true');
     window.__INONU_BACK_NAV__?.sync('close');
-    window.setTimeout(() => {
-      overlay.classList.add('hidden');
-      getBridge()?.syncModalScrollLock();
-    }, 220);
+    getBridge()?.syncModalScrollLock();
+    if (closeAnimTimer !== null) window.clearTimeout(closeAnimTimer);
+    closeAnimTimer = window.setTimeout(() => {
+      closeAnimTimer = null;
+      if (!modalOpen) {
+        overlay.classList.add('hidden');
+        getBridge()?.syncModalScrollLock();
+      }
+    }, 300);
   };
 
   closeBtn.addEventListener('click', closeModal);
