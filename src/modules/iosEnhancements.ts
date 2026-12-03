@@ -500,8 +500,8 @@ function initStudentSlotContextMenu(): {
         const dy = liveRect.top + liveRect.height / 2 - (curRect.top + curRect.height / 2);
         const sx = Math.max(0.78, Math.min(1.06, liveRect.width / curRect.width));
         const sy = Math.max(0.78, Math.min(1.06, liveRect.height / curRect.height));
-        peekCardEl.style.transition = 'transform 0.26s cubic-bezier(0.32, 0.72, 0, 1)';
-        peekCardEl.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
+        peekCardEl.style.transition = 'transform 0.38s cubic-bezier(0.16, 1, 0.3, 1)';
+        peekCardEl.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(${(liveRect.width / curRect.width).toFixed(3)}, ${(liveRect.height / curRect.height).toFixed(3)})`;
       }
     }
 
@@ -515,11 +515,12 @@ function initStudentSlotContextMenu(): {
         overlay.classList.add('hidden');
         peekCardEl.style.removeProperty('transition');
         peekCardEl.style.removeProperty('transform');
+        peekCardEl.style.removeProperty('opacity');
         peekCardEl.classList.remove('slot-card-cancelled');
         releaseOriginCard();
         getBridge()?.syncModalScrollLock();
       }
-    }, instant ? 40 : 270);
+    }, instant ? 40 : 380);
   };
 
   const renderRowsHtml = (rows: CtxActionRow[], isEn: boolean): string => {
@@ -722,16 +723,38 @@ function initStudentSlotContextMenu(): {
       (x) => Boolean(x && String(x).trim())
     );
 
-    peekCardEl.classList.toggle('slot-card-cancelled', isCancelled);
+    const [startTime = '', endTime = ''] = (slot.time || '').split('-');
+    const codeUpper = (slot.code || '').toUpperCase();
+    const titleUpper = (slot.title || '').toLocaleUpperCase('tr-TR');
+    let category = 'lecture';
+    if (codeUpper === 'SINAV' || codeUpper === 'EXAM' || titleUpper.includes('SINAV')) category = 'exam';
+    else if (codeUpper.startsWith('MBU') || codeUpper.startsWith('PSP')) category = 'mbu';
+    else if (codeUpper.startsWith('LAB') || titleUpper.includes('LAB')) category = 'lab';
+
+    const accentColorClass = isCancelled ? 'bg-rose-500' : category === 'exam' ? 'bg-rose-500' : category === 'mbu' ? 'bg-blue-500' : category === 'lab' ? 'bg-emerald-500' : 'bg-blue-500';
+    const textAccentClass = isCancelled ? 'text-rose-500' : category === 'exam' ? 'text-rose-500' : category === 'mbu' ? 'text-blue-500' : category === 'lab' ? 'text-emerald-500' : 'text-blue-500';
+
+    peekCardEl.className = `ios-ctx-peek wa-ctx-preview ios-glass rounded-2xl p-3 ${isCancelled ? 'slot-card-cancelled' : ''}`;
     peekCardEl.innerHTML = `
-      <div class="flex items-center justify-between gap-2">
-        <span class="block text-[10.5px] font-bold uppercase tracking-wider ${isCancelled ? 'text-rose-600 dark:text-rose-400' : 'text-blue-600 dark:text-blue-400'} tabular-nums truncate">${escapeHtml(metaStr)}</span>
-        ${slot.code && slot.code.trim() ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-500/12 text-blue-700 dark:text-blue-300 shrink-0">${escapeHtml(slot.code.trim())}</span>` : ''}
+      <div class="flex items-stretch gap-2.5">
+        <div class="w-[48px] shrink-0 text-right flex flex-col justify-center">
+          <div class="text-[13px] font-bold tabular-nums text-slate-900 dark:text-white leading-tight">${escapeHtml(startTime)}</div>
+          <div class="text-[11px] font-medium tabular-nums text-slate-500 dark:text-slate-400 leading-tight">${escapeHtml(endTime)}</div>
+          <div class="text-[10px] font-bold leading-tight mt-0.5 ${textAccentClass}">${escapeHtml(slot.slotNo ? `${slot.slotNo}. ${isEn ? 'Hour' : 'Ders'}` : '')}</div>
+        </div>
+        <div class="w-1 rounded-full shrink-0 ${accentColorClass} my-0.5"></div>
+        <div class="flex-1 min-w-0 flex flex-col justify-center">
+          <div class="flex items-center justify-between gap-1.5">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 tabular-nums">${escapeHtml(slot.date || '')}</span>
+            ${slot.code && slot.code.trim() ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-500/12 text-blue-700 dark:text-blue-300 shrink-0">${escapeHtml(slot.code.trim())}</span>` : ''}
+          </div>
+          <h3 id="iosCtxTitle" class="text-sm sm:text-[15px] font-bold text-slate-900 dark:text-white leading-snug mt-0.5">${escapeHtml(slot.title || (isEn ? 'Lesson' : 'Ders'))}</h3>
+          ${subParts.length > 0 ? `<p class="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-snug">${escapeHtml(subParts.join(' · '))}</p>` : ''}
+          ${isCancelled && cancelInfo.reason ? `<p class="mt-1.5 text-[11px] text-rose-700 dark:text-rose-300 bg-rose-500/10 rounded-xl px-2.5 py-1 leading-snug">${escapeHtml(cancelInfo.reason)}</p>` : ''}
+          ${noteText ? `<p class="mt-2 text-[11px] text-amber-700 dark:text-amber-300 bg-amber-500/10 rounded-xl px-2.5 py-1.5 leading-snug line-clamp-2">${escapeHtml(noteText)}</p>` : ''}
+          ${pdfCount > 0 ? `<div class="mt-2 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-rose-500/12 text-rose-600 dark:text-rose-300 text-[10.5px] font-bold"><svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg><span>${pdfCount} PDF</span></div>` : ''}
+        </div>
       </div>
-      <h3 id="iosCtxTitle" class="text-sm sm:text-[15px] font-bold text-slate-900 dark:text-white leading-snug mt-0.5">${escapeHtml(slot.title || (isEn ? 'Lesson' : 'Ders'))}</h3>
-      ${subParts.length > 0 ? `<p class="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-snug">${escapeHtml(subParts.join(' · '))}</p>` : ''}
-      ${noteText ? `<p class="mt-2 text-[11px] text-amber-700 dark:text-amber-300 bg-amber-500/10 rounded-xl px-2.5 py-1.5 leading-snug line-clamp-2">${escapeHtml(noteText)}</p>` : ''}
-      ${pdfCount > 0 ? `<div class="mt-2 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-rose-500/12 text-rose-600 dark:text-rose-300 text-[10.5px] font-bold"><svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg><span>${pdfCount} PDF</span></div>` : ''}
     `;
 
     renderSlotMainPane(slot);

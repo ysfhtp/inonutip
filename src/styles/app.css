@@ -2317,11 +2317,13 @@ html.dark .instructor-inline-btn:focus-visible {
   transition: background-color 0.15s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
   touch-action: manipulation;
 }
-.wa-ctx-row:hover {
-  background: rgba(15, 23, 42, 0.055);
-}
-.dark .wa-ctx-row:hover {
-  background: rgba(255, 255, 255, 0.08);
+@media (hover: hover) {
+  .wa-ctx-row:hover {
+    background: rgba(15, 23, 42, 0.055);
+  }
+  .dark .wa-ctx-row:hover {
+    background: rgba(255, 255, 255, 0.08);
+  }
 }
 .wa-ctx-row:active {
   background: rgba(15, 23, 42, 0.09);
@@ -2366,7 +2368,7 @@ html.dark .instructor-inline-btn:focus-visible {
   -webkit-user-select: none;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 0.38s cubic-bezier(0.16, 1, 0.3, 1), backdrop-filter 0.38s ease;
   overflow-y: auto;
 }
 .dark .ios-ctx-overlay {
@@ -2420,10 +2422,10 @@ html.dark .instructor-inline-btn:focus-visible {
   overflow: hidden;
   transform-origin: top left;
   opacity: 0;
-  transform: translate3d(0, -8px, 0) scale(0.92);
+  transform: translate3d(0, -6px, 0) scale(0.95);
   transition:
-    transform 0.32s cubic-bezier(0.22, 1, 0.36, 1) 0.03s,
-    opacity 0.22s ease 0.03s;
+    transform 0.46s cubic-bezier(0.16, 1, 0.3, 1) 0.02s,
+    opacity 0.3s ease 0.02s;
   will-change: transform, opacity;
 }
 @media (min-width: 640px) {
@@ -2434,6 +2436,13 @@ html.dark .instructor-inline-btn:focus-visible {
 .ios-ctx-overlay.is-open .ios-ctx-menu {
   opacity: 1;
   transform: translate3d(0, 0, 0) scale(1);
+}
+.ios-ctx-overlay:not(.is-open) .ios-ctx-menu {
+  opacity: 0;
+  transform: translate3d(0, -6px, 0) scale(0.96);
+  transition:
+    transform 0.38s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.3s ease;
 }
 @keyframes iosCtxPaneInRight {
   from {
