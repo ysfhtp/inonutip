@@ -176,6 +176,10 @@ declare global {
       open: () => void;
       close: () => void;
     };
+    __INONU_WIDGETS__?: {
+      open: () => void;
+      close: () => void;
+    };
   }
 }
 

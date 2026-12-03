@@ -2391,6 +2391,19 @@ html.dark .instructor-inline-btn:focus-visible {
   align-items: stretch;
   gap: 0.75rem;
   margin: auto 0;
+  transform: scale(0.88) translate3d(0, 12px, 0);
+  opacity: 0;
+  transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.32s ease;
+  will-change: transform, opacity;
+}
+.ios-ctx-overlay.is-open .ios-ctx-stack {
+  transform: scale(1) translate3d(0, 0, 0);
+  opacity: 1;
+}
+.ios-ctx-overlay:not(.is-open) .ios-ctx-stack {
+  transform: scale(0.92) translate3d(0, 8px, 0);
+  opacity: 0;
+  transition: transform 0.28s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.2s ease;
 }
 .ios-ctx-peek {
   position: relative;
@@ -3329,6 +3342,55 @@ html.dark .instructor-inline-btn:focus-visible {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* ==================== iOS DYNAMIC ISLAND & RUBBER-BAND OVERSCROLL ==================== */
+.ios-dynamic-island {
+  position: fixed;
+  top: max(8px, env(safe-area-inset-top, 8px));
+  left: 50%;
+  transform: translate3d(-50%, -48px, 0) scale(0.85);
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 14px;
+  border-radius: 9999px;
+  background: #000000;
+  color: #ffffff;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 0.45s cubic-bezier(0.175, 0.885, 0.32, 1.275), opacity 0.3s ease;
+  will-change: transform, opacity;
+}
+.ios-dynamic-island.is-active {
+  transform: translate3d(-50%, 0, 0) scale(1);
+  opacity: 1;
+  pointer-events: auto;
+}
+.ios-island-content {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.ios-island-icon {
+  font-size: 13px;
+}
+.ios-island-text {
+  letter-spacing: -0.01em;
+}
+
+html, body {
+  overscroll-behavior-y: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.segmented-pill-indicator {
+  transition: transform 0.38s cubic-bezier(0.175, 0.885, 0.32, 1.275), width 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
 }
 
 

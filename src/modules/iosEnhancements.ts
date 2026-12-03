@@ -41,6 +41,7 @@ const SHEET_STACK_IDS = [
   'pdfArchiveModal',
   'aiAssistantModal',
   'studyRoomsModal',
+  'homeWidgetsModal',
 ];
 
 let sheetStackDepth = 0;
@@ -366,6 +367,7 @@ function initUniversalIosSheets(): void {
     { modalId: 'pdfArchiveModal', cardId: 'pdfArchiveCard', close: () => window.__INONU_PDF_ARCHIVE__?.close() },
     { modalId: 'aiAssistantModal', cardId: 'aiAssistantCard', close: () => window.__INONU_AI_ASSISTANT__?.close() },
     { modalId: 'studyRoomsModal', cardId: 'studyRoomsCard', close: () => window.__INONU_STUDY_ROOMS__?.close() },
+    { modalId: 'homeWidgetsModal', cardId: 'homeWidgetsCard', close: () => window.__INONU_WIDGETS__?.close() },
   ];
 
   // Bind immediately for static DOM modals, and retry once on next frame for dynamically mounted module modals
@@ -449,31 +451,10 @@ function initStudentSlotContextMenu(): {
   const animatePeekLiftFromOrigin = (originEl?: HTMLElement | null) => {
     peekCardEl.style.removeProperty('transition');
     peekCardEl.style.removeProperty('transform');
+    peekCardEl.style.removeProperty('opacity');
     if (prefersReducedMotion() || !originEl) return;
-
-    const originRect = originEl.getBoundingClientRect();
-    if (originRect.width < 20 || originRect.height < 20) return;
-
     activeOriginEl = originEl;
-    activeOriginRect = originRect;
     originEl.classList.add('ios-ctx-source-lifted');
-
-    const targetRect = peekCardEl.getBoundingClientRect();
-    if (targetRect.width < 20 || targetRect.height < 20) return;
-
-    const dx = originRect.left + originRect.width / 2 - (targetRect.left + targetRect.width / 2);
-    const dy = originRect.top + originRect.height / 2 - (targetRect.top + targetRect.height / 2);
-    const sx = Math.max(0.76, Math.min(1.08, originRect.width / targetRect.width));
-    const sy = Math.max(0.76, Math.min(1.08, originRect.height / targetRect.height));
-
-    peekCardEl.style.transition = 'none';
-    peekCardEl.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
-    void peekCardEl.offsetWidth;
-
-    requestAnimationFrame(() => {
-      peekCardEl.style.transition = 'transform 0.4s cubic-bezier(0.22, 1, 0.36, 1)';
-      peekCardEl.style.transform = 'translate3d(0, 0, 0) scale(1, 1)';
-    });
   };
 
   const close = (instant = false) => {
@@ -487,22 +468,6 @@ function initStudentSlotContextMenu(): {
     if (ctxCloseTimer) {
       window.clearTimeout(ctxCloseTimer);
       ctxCloseTimer = 0;
-    }
-
-    if (!instant && !prefersReducedMotion() && (activeOriginEl || activeOriginRect)) {
-      const liveRect =
-        activeOriginEl && activeOriginEl.isConnected
-          ? activeOriginEl.getBoundingClientRect()
-          : activeOriginRect;
-      const curRect = peekCardEl.getBoundingClientRect();
-      if (liveRect && liveRect.width > 20 && curRect.width > 20) {
-        const dx = liveRect.left + liveRect.width / 2 - (curRect.left + curRect.width / 2);
-        const dy = liveRect.top + liveRect.height / 2 - (curRect.top + curRect.height / 2);
-        const sx = Math.max(0.78, Math.min(1.06, liveRect.width / curRect.width));
-        const sy = Math.max(0.78, Math.min(1.06, liveRect.height / curRect.height));
-        peekCardEl.style.transition = 'transform 0.38s cubic-bezier(0.16, 1, 0.3, 1)';
-        peekCardEl.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(${(liveRect.width / curRect.width).toFixed(3)}, ${(liveRect.height / curRect.height).toFixed(3)})`;
-      }
     }
 
     overlay.classList.remove('is-open');
@@ -520,7 +485,7 @@ function initStudentSlotContextMenu(): {
         releaseOriginCard();
         getBridge()?.syncModalScrollLock();
       }
-    }, instant ? 40 : 380);
+    }, instant ? 40 : 300);
   };
 
   const renderRowsHtml = (rows: CtxActionRow[], isEn: boolean): string => {
@@ -691,7 +656,8 @@ function initStudentSlotContextMenu(): {
     overlay.classList.remove('hidden');
     overlay.setAttribute('aria-hidden', 'false');
     animatePeekLiftFromOrigin(originEl);
-    requestAnimationFrame(() => overlay.classList.add('is-open'));
+    void overlay.offsetWidth;
+    overlay.classList.add('is-open');
     getBridge()?.syncModalScrollLock();
     window.__INONU_BACK_NAV__?.sync('open');
   };
