@@ -3196,85 +3196,39 @@ export async function uploadLessonPdfFile(
   // Cache full PDF locally in IndexedDB so admin preview needs zero re-fetch
   void saveStaticPdfBlob(cleanMatId, cleanFileName, file).catch(() => {});
 
-  if (await isApiBackendOnline()) {
-    const totalChunks = Math.max(1, Math.ceil(file.size / SERVER_UPLOAD_CHUNK_BYTES));
-
-    const initResp = await fetch('/api/lesson-pdf/init', {
+  // Direct Cloudflare Worker R2 Upload Integration
+  try {
+    reportProgress(20, Math.round(file.size * 0.2));
+    const workerUrl = `https://inonu-pdf-uploader.icinvpn81.workers.dev/?name=${encodeURIComponent(cleanFileName)}`;
+    const resp = await fetch(workerUrl, {
       method: 'POST',
       headers: {
-        'Content-Type': 'application/json',
+        'Content-Type': 'application/octet-stream',
         'X-Admin-Secret': secret,
       },
-      body: JSON.stringify({
-        fileName: cleanFileName,
-        fileSize: file.size,
-        totalChunks,
-      }),
+      body: file,
     });
-    const initJson = (await initResp.json().catch(() => ({}))) as {
+    const json = (await resp.json().catch(() => ({}))) as {
       ok?: boolean;
-      uploadId?: string;
-      fileId?: string;
-      chunkSize?: number;
-    };
-    if (!initResp.ok || !initJson.ok || !initJson.uploadId) {
-      throw new Error('SERVER_UPLOAD_INIT_FAILED');
-    }
-
-    const uploadId = initJson.uploadId;
-    const chunkSize = initJson.chunkSize || SERVER_UPLOAD_CHUNK_BYTES;
-    let uploadedBytes = 0;
-
-    for (let idx = 0; idx < totalChunks; idx++) {
-      const start = idx * chunkSize;
-      const end = Math.min(file.size, start + chunkSize);
-      const slice = file.slice(start, end);
-
-      const chunkResp = await fetch('/api/lesson-pdf/chunk', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/octet-stream',
-          'X-Admin-Secret': secret,
-          'X-Upload-Id': uploadId,
-          'X-Chunk-Index': String(idx),
-        },
-        body: slice,
-      });
-      if (!chunkResp.ok) {
-        throw new Error(`SERVER_CHUNK_FAILED_${idx}`);
-      }
-      uploadedBytes = end;
-      const pct = Math.min(95, Math.max(10, Math.round((uploadedBytes / file.size) * 94)));
-      reportProgress(pct, uploadedBytes);
-    }
-
-    const completeResp = await fetch('/api/lesson-pdf/complete', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Admin-Secret': secret,
-      },
-      body: JSON.stringify({ uploadId }),
-    });
-    const completeJson = (await completeResp.json().catch(() => ({}))) as {
-      ok?: boolean;
-      fileId?: string;
       url?: string;
+      error?: string;
     };
-    if (!completeResp.ok || !completeJson.ok || !completeJson.url) {
-      throw new Error('SERVER_UPLOAD_COMPLETE_FAILED');
+    if (!resp.ok || !json.ok || !json.url) {
+      throw new Error(json.error || 'CLOUDFLARE_UPLOAD_FAILED');
     }
 
     reportProgress(100, file.size);
     return {
       sourceType: 'server',
       materialId: cleanMatId,
-      url: completeJson.url,
-      fileId: completeJson.fileId || cleanMatId,
+      url: json.url,
+      fileId: cleanMatId,
       fileName: cleanFileName,
       size: file.size,
       chunkCount: 0,
     };
+  } catch (err) {
+    console.warn('Cloudflare Worker upload failed, falling back to static local storage:', err);
   }
 
   // Offline / static preview small-file fallback (<= 1.5 MB)
