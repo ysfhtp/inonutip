@@ -87,9 +87,9 @@ export interface InonuBridge {
   getScheduleDays: (prog?: 'tr' | 'en') => BridgeScheduleDay[];
   getAllMaterials: () => BridgeMaterialItem[];
   openMaterial: (mat: BridgeMaterialItem) => void;
-  openNoteModalForSlot: (slot: BridgeScheduleSlot) => void;
-  openInstructorModalByName: (name: string) => void;
-  openLessonPdfsForSlot: (slot: BridgeScheduleSlot) => boolean;
+  openNoteModalForSlot: (slot: BridgeScheduleSlot, originEl?: HTMLElement | null) => void;
+  openInstructorModalByName: (name: string, originEl?: HTMLElement | null) => void;
+  openLessonPdfsForSlot: (slot: BridgeScheduleSlot, originEl?: HTMLElement | null) => boolean;
   getMaterialsCountForSlot: (slot: BridgeScheduleSlot) => number;
   hasNoteForSlot: (slot: BridgeScheduleSlot) => boolean;
   getNoteForSlot?: (slot: BridgeScheduleSlot) => string;

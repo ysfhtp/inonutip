@@ -72,7 +72,10 @@ export function initInonuApp() {
     darkMode: loadStore('darkMode', true),
     palette: loadStore('palette', 'medical-blue'),
     glassDensity: loadStore('glassDensity', 'balanced'),
+    cardDensity: loadStore('cardDensity', 'comfortable') === 'compact' ? 'compact' : 'comfortable',
     spotlightCategory: 'all',
+    searchScope: 'all',
+    recentSearches: Array.isArray(loadStore('recentSearches', [])) ? loadStore('recentSearches', []) : [],
     hapticsEnabled: loadStore('hapticsEnabled', true) !== false,
     myMbuGroup: loadStore('myMbuGroup', ''),
     myLabGroup: loadStore('myLabGroup', ''),
@@ -783,6 +786,36 @@ export function initInonuApp() {
     syncGlassDensityUI();
   }
 
+  function normalizeCardDensity(val) {
+    return val === 'compact' ? 'compact' : 'comfortable';
+  }
+
+  function applyCardDensity(mode, animate = false) {
+    const nextMode = normalizeCardDensity(mode);
+    state.cardDensity = nextMode;
+    document.documentElement.setAttribute('data-card-density', nextMode);
+    saveStore('cardDensity', nextMode);
+    syncCardDensityUI(animate);
+  }
+
+  function syncCardDensityUI(animate = false) {
+    const mode = normalizeCardDensity(state.cardDensity);
+    const bar = document.getElementById('cardDensitySegmentedBar');
+    const ind = document.getElementById('cardDensitySegmentedIndicator');
+    const btnComf = document.getElementById('btnCardDensityComfortable');
+    const btnComp = document.getElementById('btnCardDensityCompact');
+    const activeCls = 'py-2 px-3 rounded-xl flex items-center justify-center gap-1.5 font-semibold text-slate-900 dark:text-white transition-colors';
+    const inactiveCls = 'py-2 px-3 rounded-xl flex items-center justify-center gap-1.5 font-medium text-slate-600 dark:text-slate-300 transition-colors';
+    const isCompact = mode === 'compact';
+    if (btnComf && btnComp) {
+      btnComf.className = isCompact ? inactiveCls : activeCls;
+      btnComp.className = isCompact ? activeCls : inactiveCls;
+      btnComf.setAttribute('aria-pressed', String(!isCompact));
+      btnComp.setAttribute('aria-pressed', String(isCompact));
+      updateSegmentedIndicator(bar, ind, isCompact ? btnComp : btnComf, animate, '!rounded-xl');
+    }
+  }
+
   function syncGlassDensityUI() {
     const key = normalizeGlassDensity(state.glassDensity);
     const idx = GLASS_DENSITY_LEVELS.indexOf(key);
@@ -851,6 +884,7 @@ export function initInonuApp() {
     renderPdfCacheSettingsRow();
     syncPaletteModalUI();
     syncGlassDensityUI();
+    syncCardDensityUI(animate);
   }
 
   let cachedPdfIds = new Set();
@@ -1234,6 +1268,11 @@ export function initInonuApp() {
     setPalTxt('lblAppearanceLight', loc.settingsLight);
     setPalTxt('lblAppearanceDark', loc.settingsDark);
     setPalTxt('lblSettingsPalette', loc.settingsPaletteLabel);
+    setPalTxt('lblSettingsCardDensity', loc.settingsDensityLabel);
+    setPalTxt('lblCardDensityComfortable', loc.settingsDensityComfortable);
+    setPalTxt('lblCardDensityCompact', loc.settingsDensityCompact);
+    setPalTxt('lblSearchRecentTitle', loc.searchRecentTitle);
+    setPalTxt('btnClearRecentSearches', loc.searchRecentClear);
     setPalTxt('lblSettingsHaptics', loc.settingsHapticsLabel);
     setPalTxt('descSettingsHaptics', loc.settingsHapticsDesc);
     setPalTxt('lblSettingsPdfCache', loc.settingsPdfCacheLabel);
@@ -1246,6 +1285,9 @@ export function initInonuApp() {
     syncSettingsMenuUI(false);
     syncPaletteModalUI();
     syncSpotlightCategoryChips();
+    syncSearchScopeChips();
+    syncSearchPlaceholder();
+    renderRecentSearchChips();
     updateOfflineBannerUI();
 
     const foodDatePickerBtn = document.getElementById('btnFoodDatePicker');
@@ -1789,9 +1831,15 @@ export function initInonuApp() {
   let activeDetailModalValue = '';
 
   function closeInstructorModal() {
+    const modal = document.getElementById('instructorModal');
+    const card = document.getElementById('instructorModalCard');
     activeInstructorModalName = '';
     activeDetailModalValue = '';
-    closeAnimatedModal(document.getElementById('instructorModal'), document.getElementById('instructorModalCard'));
+    if (window.__INONU_FX__?.closeSharedElement(modal, card, () => syncModalScrollLock())) {
+      window.__INONU_BACK_NAV__?.sync('close');
+      return;
+    }
+    closeAnimatedModal(modal, card);
   }
 
   let activeInstructorTimeFilter: 'all' | 'upcoming' | 'past' = 'all';
@@ -2179,18 +2227,32 @@ export function initInonuApp() {
     renderSlotDetailModalContent('instructor', instructorName);
   }
 
-  function openInstructorModal(instructorName) {
+  function openInstructorModal(instructorName, originEl = null) {
     const cleanName = String(instructorName || '').trim();
     if (!cleanName) return;
     renderSlotDetailModalContent('instructor', cleanName);
-    openAnimatedModal(document.getElementById('instructorModal'), document.getElementById('instructorModalCard'));
+    const modal = document.getElementById('instructorModal');
+    const card = document.getElementById('instructorModalCard');
+    if (originEl && window.__INONU_FX__?.openSharedElement(modal, card, { originEl })) {
+      syncModalScrollLock();
+      window.__INONU_BACK_NAV__?.sync('open');
+      return;
+    }
+    openAnimatedModal(modal, card);
   }
 
-  function openCourseCodeModal(courseCode) {
+  function openCourseCodeModal(courseCode, originEl = null) {
     const cleanCode = String(courseCode || '').trim();
     if (!cleanCode) return;
     renderSlotDetailModalContent('code', cleanCode);
-    openAnimatedModal(document.getElementById('instructorModal'), document.getElementById('instructorModalCard'));
+    const modal = document.getElementById('instructorModal');
+    const card = document.getElementById('instructorModalCard');
+    if (originEl && window.__INONU_FX__?.openSharedElement(modal, card, { originEl })) {
+      syncModalScrollLock();
+      window.__INONU_BACK_NAV__?.sync('open');
+      return;
+    }
+    openAnimatedModal(modal, card);
   }
 
   // ==================== CLEAN SLOT CARD ====================
@@ -2375,7 +2437,7 @@ export function initInonuApp() {
           codeBtn.setAttribute('title', state.lang === 'en' ? `View all ${slot.code} lessons` : `${slot.code} derslerini gör`);
           codeBtn.addEventListener('click', (e) => {
             e.stopPropagation();
-            openCourseCodeModal(slot.code);
+            openCourseCodeModal(slot.code, codeBtn);
           });
           metaText.appendChild(codeBtn);
         }
@@ -2393,7 +2455,7 @@ export function initInonuApp() {
               btn.setAttribute('title', state.lang === 'en' ? `View all lessons by ${seg.text}` : `${seg.text} derslerini gör`);
               btn.addEventListener('click', (e) => {
                 e.stopPropagation();
-                openInstructorModal(seg.text);
+                openInstructorModal(seg.text, btn);
               });
               metaText.appendChild(btn);
             } else {
@@ -2437,7 +2499,7 @@ export function initInonuApp() {
     noteBtn.innerHTML = '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg>';
     noteBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      openNoteModal(slot);
+      openNoteModal(slot, noteBtn);
     });
 
     row.appendChild(leftCol);
@@ -2466,6 +2528,7 @@ export function initInonuApp() {
     if (!card || typeof onTrigger !== 'function') return;
     card.classList.add('admin-lp-target');
     let lpTimer = null;
+    let armTickTimer = null;
     let lpStartX = 0;
     let lpStartY = 0;
     let suppressClickUntil = 0;
@@ -2482,6 +2545,10 @@ export function initInonuApp() {
         clearTimeout(lpTimer);
         lpTimer = null;
       }
+      if (armTickTimer) {
+        clearTimeout(armTickTimer);
+        armTickTimer = null;
+      }
       card.classList.remove('slot-card-arming');
     };
 
@@ -2492,8 +2559,16 @@ export function initInonuApp() {
       lpStartX = clientX;
       lpStartY = clientY;
       card.classList.add('slot-card-arming');
+      armTickTimer = setTimeout(() => {
+        armTickTimer = null;
+        triggerHaptic('tick');
+      }, 145);
       lpTimer = setTimeout(() => {
         lpTimer = null;
+        if (armTickTimer) {
+          clearTimeout(armTickTimer);
+          armTickTimer = null;
+        }
         card.classList.remove('slot-card-arming');
         clearTextSelection();
         suppressClickUntil = Date.now() + 450;
@@ -2818,7 +2893,7 @@ export function initInonuApp() {
         const lunch = document.createElement('div');
         lunch.className = `${suppressEntryStagger ? '' : 'ios-stagger-item '}flex items-center gap-3 py-1 px-2`;
         if (!suppressEntryStagger) {
-          lunch.style.setProperty('--stagger-delay', `${baseDelay + Math.min(idx, 8) * 24}ms`);
+          lunch.style.setProperty('--stagger-delay', `${baseDelay + Math.min(idx, 9) * 28}ms`);
         }
         lunch.innerHTML = `<div class="h-px flex-1 bg-slate-300/60 dark:bg-slate-800"></div><span class="text-[11px] font-medium text-slate-400 dark:text-slate-500 tabular-nums">${loc.lunchBreak} (${escapeHtml(lunchStart)} - ${escapeHtml(lunchEnd)})</span><div class="h-px flex-1 bg-slate-300/60 dark:bg-slate-800"></div>`;
         frag.appendChild(lunch);
@@ -2826,7 +2901,7 @@ export function initInonuApp() {
       const cardEl = createSlotCardElement(slot);
       if (!suppressEntryStagger) {
         cardEl.classList.add('ios-stagger-item');
-        cardEl.style.setProperty('--stagger-delay', `${baseDelay + Math.min(idx + (lunchInserted ? 1 : 0), 9) * 24}ms`);
+        cardEl.style.setProperty('--stagger-delay', `${baseDelay + Math.min(idx + (lunchInserted ? 1 : 0), 10) * 28}ms`);
       }
       frag.appendChild(cardEl);
     });
@@ -3349,6 +3424,21 @@ export function initInonuApp() {
   // ==================== SEARCH VIEW ====================
   const SEARCH_INDEX_CACHE = { tr: null, en: null };
   let searchRenderSeq = 0;
+  let lastSearchTotalCount = 0;
+
+  function extractSlotLocationTokens(slot) {
+    const parts = [];
+    if (slot.location) parts.push(String(slot.location));
+    const titleStr = String(slot.title || '');
+    const parens = titleStr.match(/\(([^)]+)\)/g);
+    if (parens) {
+      parens.forEach((p) => parts.push(p.slice(1, -1)));
+    }
+    if (/(?:amfi|salon|derslik|kongre|kültür|merkez|lab|laboratuvar|oda|kat|bina|hall|room|auditorium|center)/i.test(titleStr)) {
+      parts.push(titleStr);
+    }
+    return parts.join(' ').trim();
+  }
 
   function getSearchIndex(lang) {
     if (SEARCH_INDEX_CACHE[lang]) return SEARCH_INDEX_CACHE[lang];
@@ -3360,14 +3450,126 @@ export function initInonuApp() {
       const dt = parseDMY(day.date);
       const longStr = `${dt.getDate()} ${loc.months[dt.getMonth()]} ${dt.getFullYear()} ${loc.days[dt.getDay()]}`;
       for (const slot of day.slots) {
+        const locTokens = extractSlotLocationTokens(slot);
         items.push({
           slot,
-          hay: `${slot.code} ${slot.title} ${slot.instructor} ${slot.date} ${longStr} ${slot.group}`.toLocaleLowerCase(locale)
+          hay: `${slot.code} ${slot.title} ${slot.instructor} ${slot.location || ''} ${slot.date} ${longStr} ${slot.group}`.toLocaleLowerCase(locale),
+          codeHay: String(slot.code || '').toLocaleLowerCase(locale),
+          instHay: String(slot.instructor || '').toLocaleLowerCase(locale),
+          locHay: locTokens.toLocaleLowerCase(locale),
         });
       }
     }
     SEARCH_INDEX_CACHE[lang] = items;
     return items;
+  }
+
+  function normalizeSearchScope(scope) {
+    return scope === 'code' || scope === 'instructor' || scope === 'location' ? scope : 'all';
+  }
+
+  function syncSearchScopeChips() {
+    const scope = normalizeSearchScope(state.searchScope);
+    const loc = I18N[state.lang];
+    const labels = {
+      all: loc.searchScopeAll,
+      code: loc.searchScopeCode,
+      instructor: loc.searchScopeInstructor,
+      location: loc.searchScopeLocation,
+    };
+    document.querySelectorAll('#searchScopeFilterBar [data-search-scope]').forEach((btn) => {
+      const s = btn.getAttribute('data-search-scope') || 'all';
+      const active = s === scope;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      if (labels[s]) btn.textContent = labels[s];
+    });
+  }
+
+  function syncSearchPlaceholder() {
+    const inp = document.getElementById('inputSearchQuery') as HTMLInputElement | null;
+    if (!inp) return;
+    const loc = I18N[state.lang];
+    const scope = normalizeSearchScope(state.searchScope);
+    if (scope === 'code') inp.placeholder = loc.searchPlaceholderCode;
+    else if (scope === 'instructor') inp.placeholder = loc.searchPlaceholderInstructor;
+    else if (scope === 'location') inp.placeholder = loc.searchPlaceholderLocation;
+    else inp.placeholder = loc.searchPlaceholder;
+  }
+
+  function renderRecentSearchChips() {
+    const wrap = document.getElementById('searchRecentChipsWrap');
+    const list = document.getElementById('searchRecentChipsList');
+    if (!wrap || !list) return;
+    const items = Array.isArray(state.recentSearches) ? state.recentSearches.filter((x) => typeof x === 'string' && x.trim().length >= 2) : [];
+    if (items.length === 0) {
+      wrap.classList.add('hidden');
+      list.innerHTML = '';
+      return;
+    }
+    wrap.classList.remove('hidden');
+    list.innerHTML = '';
+    const frag = document.createDocumentFragment();
+    items.forEach((term) => {
+      const chip = document.createElement('div');
+      chip.className = 'search-recent-chip';
+      const applyBtn = document.createElement('button');
+      applyBtn.type = 'button';
+      applyBtn.className = 'search-recent-chip-btn';
+      applyBtn.textContent = term;
+      applyBtn.addEventListener('click', () => {
+        const inp = document.getElementById('inputSearchQuery') as HTMLInputElement | null;
+        if (inp) {
+          inp.value = term;
+          inp.closest('.ios-search-row')?.classList.add('is-search-active');
+        }
+        triggerHaptic('selection');
+        renderSearchView();
+      });
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'search-recent-chip-del';
+      delBtn.setAttribute('aria-label', state.lang === 'en' ? `Remove ${term}` : `${term} aramasını kaldır`);
+      delBtn.textContent = '×';
+      delBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        triggerHaptic('light');
+        removeRecentSearch(term);
+      });
+      chip.appendChild(applyBtn);
+      chip.appendChild(delBtn);
+      frag.appendChild(chip);
+    });
+    list.appendChild(frag);
+  }
+
+  function addRecentSearch(rawTerm) {
+    const clean = String(rawTerm || '').trim().replace(/\s+/g, ' ');
+    if (clean.length < 2) return;
+    const locale = state.lang === 'en' ? 'en-US' : 'tr-TR';
+    const cleanLower = clean.toLocaleLowerCase(locale);
+    const cur = Array.isArray(state.recentSearches) ? state.recentSearches : [];
+    const next = [clean, ...cur.filter((x) => String(x).trim().toLocaleLowerCase(locale) !== cleanLower)].slice(0, 8);
+    state.recentSearches = next;
+    saveStore('recentSearches', next);
+    renderRecentSearchChips();
+  }
+
+  function removeRecentSearch(term) {
+    const locale = state.lang === 'en' ? 'en-US' : 'tr-TR';
+    const targetLower = String(term || '').trim().toLocaleLowerCase(locale);
+    const next = (Array.isArray(state.recentSearches) ? state.recentSearches : []).filter(
+      (x) => String(x).trim().toLocaleLowerCase(locale) !== targetLower
+    );
+    state.recentSearches = next;
+    saveStore('recentSearches', next);
+    renderRecentSearchChips();
+  }
+
+  function clearRecentSearches() {
+    state.recentSearches = [];
+    saveStore('recentSearches', []);
+    renderRecentSearchChips();
   }
 
   let searchLazyObserver: IntersectionObserver | null = null;
@@ -3412,6 +3614,10 @@ export function initInonuApp() {
     const locale = isEn ? 'en-US' : 'tr-TR';
     const norm = q.toLocaleLowerCase(locale);
     const activeCat = state.spotlightCategory || 'all';
+    const scope = normalizeSearchScope(state.searchScope);
+    syncSearchScopeChips();
+    syncSearchPlaceholder();
+    renderRecentSearchChips();
     persistNavViewState();
     const clearBtn = document.getElementById('btnClearSearch');
     clearBtn.classList.toggle('hidden', q.length === 0);
@@ -3423,31 +3629,65 @@ export function initInonuApp() {
     resultsContainer.innerHTML = '';
 
     const index = getSearchIndex(lang);
+    const liveExtras = (window as any).__INONU_LIVE_EXTRAS__;
+    const slotByKey = new Map();
 
-    // 1. Lessons matches
-    let lessonMatches;
-    if (!q) {
-      lessonMatches = index.map((item) => item.slot);
-    } else {
-      lessonMatches = [];
-      for (let i = 0; i < index.length; i++) {
-        if (index[i].hay.includes(norm)) lessonMatches.push(index[i].slot);
+    // 1. Lessons matches (with live overrides/location enrichment + scope filter)
+    const lessonMatches = [];
+    for (let i = 0; i < index.length; i++) {
+      const entry = index[i];
+      const baseSlot = entry.slot;
+      const ov = liveExtras?.getLessonOverrideForSlot ? liveExtras.getLessonOverrideForSlot(baseSlot.date, baseSlot.slotNo, lang) : null;
+      const slot = ov
+        ? {
+            ...baseSlot,
+            time: ov.newTime || baseSlot.time,
+            location: ov.newLocation || baseSlot.location || '',
+            instructor: ov.newInstructor || baseSlot.instructor,
+            _overridden: true,
+            _overrideLocationChanged: Boolean(ov.newLocation),
+            _overrideNote: ov.note || '',
+          }
+        : baseSlot;
+      slotByKey.set(`${slot.date}_${slot.slotNo}`, slot);
+
+      const liveLocHay = ov?.newLocation
+        ? `${entry.locHay} ${String(ov.newLocation).toLocaleLowerCase(locale)}`
+        : entry.locHay;
+      const liveInstHay = ov?.newInstructor
+        ? String(ov.newInstructor).toLocaleLowerCase(locale)
+        : entry.instHay;
+      const liveHay = ov
+        ? `${entry.hay} ${String(ov.newLocation || '').toLocaleLowerCase(locale)} ${String(ov.newInstructor || '').toLocaleLowerCase(locale)}`
+        : entry.hay;
+
+      if (scope === 'code') {
+        if (!entry.codeHay) continue;
+        if (!q || entry.codeHay.includes(norm)) lessonMatches.push(slot);
+      } else if (scope === 'instructor') {
+        if (!liveInstHay) continue;
+        if (!q || liveInstHay.includes(norm)) lessonMatches.push(slot);
+      } else if (scope === 'location') {
+        if (!liveLocHay) continue;
+        if (!q || liveLocHay.includes(norm)) lessonMatches.push(slot);
+      } else {
+        if (!q || liveHay.includes(norm)) lessonMatches.push(slot);
       }
     }
 
     // 2. Instructors (unique from schedule index)
     const instructorCounts = new Map();
-    const slotByKey = new Map();
-    for (let i = 0; i < index.length; i++) {
-      const s = index[i].slot;
-      slotByKey.set(`${s.date}_${s.slotNo}`, s);
-      const rawInst = String(s.instructor || '').trim();
-      if (!rawInst) continue;
-      const parts = rawInst.split(/\s*(?:,|\/|;|\s+-\s+|\s+ve\s+|\s+&\s+)\s*/i).map((p) => p.trim()).filter((p) => p.length > 2);
-      const names = parts.length > 0 ? parts : [rawInst];
-      for (const n of names) {
-        if (!q || n.toLocaleLowerCase(locale).includes(norm)) {
-          instructorCounts.set(n, (instructorCounts.get(n) || 0) + 1);
+    if (scope === 'all' || scope === 'instructor') {
+      for (let i = 0; i < index.length; i++) {
+        const s = slotByKey.get(`${index[i].slot.date}_${index[i].slot.slotNo}`) || index[i].slot;
+        const rawInst = String(s.instructor || '').trim();
+        if (!rawInst) continue;
+        const parts = rawInst.split(/\s*(?:,|\/|;|\s+-\s+|\s+ve\s+|\s+&\s+)\s*/i).map((p) => p.trim()).filter((p) => p.length > 2);
+        const names = parts.length > 0 ? parts : [rawInst];
+        for (const n of names) {
+          if (!q || n.toLocaleLowerCase(locale).includes(norm)) {
+            instructorCounts.set(n, (instructorCounts.get(n) || 0) + 1);
+          }
         }
       }
     }
@@ -3459,76 +3699,86 @@ export function initInonuApp() {
     const allMats = lessonMaterialsMap ? Object.values(lessonMaterialsMap).flat() : [];
     const seenMatIds = new Set();
     const pdfMatches = [];
-    for (const mat of allMats) {
-      if (!mat) continue;
-      const idKey = mat.id || `${mat.pdfName || ''}_${mat.lessonTitle || ''}_${mat.date || ''}`;
-      if (seenMatIds.has(idKey)) continue;
-      seenMatIds.add(idKey);
-      const hay = `${mat.title || ''} ${mat.pdfName || ''} ${mat.lessonTitle || ''} ${mat.code || ''} ${mat.date || ''}`.toLocaleLowerCase(locale);
-      if (!q || hay.includes(norm)) {
-        pdfMatches.push(mat);
+    if (scope !== 'location') {
+      for (const mat of allMats) {
+        if (!mat) continue;
+        const idKey = mat.id || `${mat.pdfName || ''}_${mat.lessonTitle || ''}_${mat.date || ''}`;
+        if (seenMatIds.has(idKey)) continue;
+        seenMatIds.add(idKey);
+        const hay = scope === 'code'
+          ? `${mat.code || ''} ${mat.lessonCode || ''}`.toLocaleLowerCase(locale)
+          : scope === 'instructor'
+            ? `${mat.instructor || ''} ${mat.title || ''} ${mat.pdfName || ''}`.toLocaleLowerCase(locale)
+            : `${mat.title || ''} ${mat.pdfName || ''} ${mat.lessonTitle || ''} ${mat.code || ''} ${mat.date || ''}`.toLocaleLowerCase(locale);
+        if (!q || (hay && hay.includes(norm))) {
+          pdfMatches.push(mat);
+        }
       }
     }
 
     // 4. Student Notes
     const noteMatches = [];
     const notesObj = state.notes || {};
-    for (const [key, rawText] of Object.entries(notesObj)) {
-      const text = String(rawText || '').trim();
-      if (!text) continue;
-      const slot = slotByKey.get(key) || null;
-      const hay = `${text} ${slot ? `${slot.title || ''} ${slot.code || ''} ${slot.instructor || ''} ${slot.date || ''}` : key}`.toLocaleLowerCase(locale);
-      if (!q || hay.includes(norm)) {
-        noteMatches.push({ key, text, slot });
+    if (scope !== 'location' || q.length > 0) {
+      for (const [key, rawText] of Object.entries(notesObj)) {
+        const text = String(rawText || '').trim();
+        if (!text) continue;
+        const slot = slotByKey.get(key) || null;
+        let hay = '';
+        if (scope === 'code') {
+          hay = `${slot?.code || ''}`.toLocaleLowerCase(locale);
+        } else if (scope === 'instructor') {
+          hay = `${slot?.instructor || ''}`.toLocaleLowerCase(locale);
+        } else if (scope === 'location') {
+          hay = slot ? extractSlotLocationTokens(slot).toLocaleLowerCase(locale) : '';
+        } else {
+          hay = `${text} ${slot ? `${slot.title || ''} ${slot.code || ''} ${slot.instructor || ''} ${slot.location || ''} ${slot.date || ''}` : key}`.toLocaleLowerCase(locale);
+        }
+        if (scope !== 'all' && !hay) continue;
+        if (!q || hay.includes(norm)) {
+          noteMatches.push({ key, text, slot });
+        }
       }
     }
 
-    // 5. Cafeteria Menus (from cached days)
+    // 5. Cafeteria Menus (from cached days, only in general scope)
     const foodCache = getFoodCacheMap() || {};
     const foodMatches = [];
-    for (const [iso, entry] of Object.entries(foodCache)) {
-      if (!entry || !Array.isArray(entry.items) || entry.items.length === 0) continue;
-      const dmy = isoToDMY(iso);
-      const dateLbl = formatDateLong(dmy);
-      const dishNames = entry.items.map((it) => String(it.food_name || '').trim()).filter(Boolean);
-      const matchedDishes = q
-        ? entry.items.filter((it) =>
-            `${it.food_name || ''} ${it.food_desc || ''} ${dateLbl} ${dmy}`.toLocaleLowerCase(locale).includes(norm)
-          )
-        : entry.items;
-      if (matchedDishes.length > 0) {
-        const { totalKcal } = computeFoodDayStats(entry.items);
-        foodMatches.push({
-          iso,
-          dateLbl,
-          dishes: matchedDishes.map((it) => String(it.food_name || '').trim()).filter(Boolean),
-          allDishes: dishNames,
-          totalKcal,
-        });
+    if (scope === 'all') {
+      for (const [iso, entry] of Object.entries(foodCache)) {
+        if (!entry || !Array.isArray(entry.items) || entry.items.length === 0) continue;
+        const dmy = isoToDMY(iso);
+        const dateLbl = formatDateLong(dmy);
+        const dishNames = entry.items.map((it) => String(it.food_name || '').trim()).filter(Boolean);
+        const matchedDishes = q
+          ? entry.items.filter((it) =>
+              `${it.food_name || ''} ${it.food_desc || ''} ${dateLbl} ${dmy}`.toLocaleLowerCase(locale).includes(norm)
+            )
+          : entry.items;
+        if (matchedDishes.length > 0) {
+          const { totalKcal } = computeFoodDayStats(entry.items);
+          foodMatches.push({
+            iso,
+            dateLbl,
+            dishes: matchedDishes.map((it) => String(it.food_name || '').trim()).filter(Boolean),
+            allDishes: dishNames,
+            totalKcal,
+          });
+        }
       }
+      foodMatches.sort((a, b) => b.iso.localeCompare(a.iso));
     }
-    foodMatches.sort((a, b) => b.iso.localeCompare(a.iso));
 
     const totalAll = lessonMatches.length + instructorMatches.length + pdfMatches.length + noteMatches.length + foodMatches.length;
-    syncSpotlightCategoryChips(
-      q
-        ? {
-            all: totalAll,
-            lessons: lessonMatches.length,
-            instructors: instructorMatches.length,
-            pdfs: pdfMatches.length,
-            notes: noteMatches.length,
-            food: foodMatches.length,
-          }
-        : {
-            all: totalAll,
-            lessons: lessonMatches.length,
-            instructors: instructorMatches.length,
-            pdfs: pdfMatches.length,
-            notes: noteMatches.length,
-            food: foodMatches.length,
-          }
-    );
+    lastSearchTotalCount = totalAll;
+    syncSpotlightCategoryChips({
+      all: totalAll,
+      lessons: lessonMatches.length,
+      instructors: instructorMatches.length,
+      pdfs: pdfMatches.length,
+      notes: noteMatches.length,
+      food: foodMatches.length,
+    });
 
     if (!q && activeCat === 'all') {
       fxRollText(statsBar, loc.searchAllStats(lessonMatches.length));
@@ -3570,7 +3820,7 @@ export function initInonuApp() {
       resultsContainer.appendChild(hdr);
     };
 
-    const showSpotlightExtras = activeCat !== 'lessons' && (q.length > 0 || activeCat !== 'all');
+    const showSpotlightExtras = activeCat !== 'lessons' && (q.length > 0 || activeCat !== 'all' || scope === 'instructor');
     let renderedAnything = false;
 
     // Render Instructors
@@ -3596,7 +3846,8 @@ export function initInonuApp() {
         `;
         btn.addEventListener('click', () => {
           triggerHaptic('selection');
-          openInstructorModal(inst.name);
+          if (q.length >= 2) addRecentSearch(q);
+          openInstructorModal(inst.name, btn);
         });
         frag.appendChild(btn);
       }
@@ -3628,6 +3879,7 @@ export function initInonuApp() {
         `;
         btn.addEventListener('click', () => {
           triggerHaptic('selection');
+          if (q.length >= 2) addRecentSearch(q);
           openOrDownloadLessonMaterial(mat);
         });
         frag.appendChild(btn);
@@ -3660,8 +3912,9 @@ export function initInonuApp() {
         `;
         btn.addEventListener('click', () => {
           triggerHaptic('selection');
+          if (q.length >= 2) addRecentSearch(q);
           if (item.slot) {
-            openNoteModal(item.slot);
+            openNoteModal(item.slot, btn);
           }
         });
         frag.appendChild(btn);
@@ -3695,6 +3948,7 @@ export function initInonuApp() {
         `;
         btn.addEventListener('click', () => {
           triggerHaptic('selection');
+          if (q.length >= 2) addRecentSearch(q);
           state.foodDateISO = fm.iso;
           state.foodViewMode = 'daily';
           switchTab('food', true);
@@ -3708,7 +3962,7 @@ export function initInonuApp() {
     const shouldRenderLessons = activeCat === 'all' || activeCat === 'lessons';
     if (shouldRenderLessons && lessonMatches.length > 0) {
       renderedAnything = true;
-      if (activeCat === 'all' && q.length > 0) {
+      if (activeCat === 'all' && (q.length > 0 || scope !== 'all')) {
         appendSectionHeader(isEn ? 'Lessons' : 'Ders Programı', lessonMatches.length, 'lessons');
       }
 
@@ -3719,6 +3973,9 @@ export function initInonuApp() {
       const searchBaseDelay = isTabSwitchRender ? 36 : 0;
       for (let i = 0; i < firstLimit; i++) {
         const cardEl = createSlotCardElement(lessonMatches[i], { showDayFooter: true });
+        cardEl.addEventListener('click', () => {
+          if (q.length >= 2) addRecentSearch(q);
+        });
         if (!suppressEntryStagger && i < 8) {
           cardEl.classList.add('ios-stagger-item');
           cardEl.style.setProperty('--stagger-delay', `${searchBaseDelay + i * 24}ms`);
@@ -4052,29 +4309,36 @@ export function initInonuApp() {
           ? `${nextUpcoming.item.startTime}-${nextUpcoming.item.endTime}`
           : (nextUpcoming.item.rawTime || '');
         const isUrgentEcg = dCount <= 3;
+        const isUrgentHours = diffMs > 0 && diffMs <= 24 * 60 * 60 * 1000;
+        const isCriticalHours = diffMs > 0 && diffMs <= 6 * 60 * 60 * 1000;
         const ecgPath =
           'M0 12 L52 12 L59 9.5 L65 12 L74 12 L78 15.2 L84 2.5 L90 19.5 L95 12 L105 12 L112 7.5 L120 12 L190 12 L197 9.5 L203 12 L212 12 L216 15.2 L222 2.5 L228 19.5 L233 12 L243 12 L250 7.5 L258 12 L320 12';
         countdownBanner.classList.remove('hidden');
+        countdownBanner.classList.toggle('is-urgent-hours', isUrgentHours);
+        countdownBanner.classList.toggle('is-critical-hours', isCriticalHours);
         countdownBanner.innerHTML = '';
         const bannerInner = document.createElement('div');
         bannerInner.className = 'space-y-2';
         bannerInner.innerHTML = `
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
-              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 uppercase tracking-wider">${isEn ? 'Next Exam Countdown' : 'Yaklaşan Sınav'}</span>
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 uppercase tracking-wider">${isEn ? 'Next Exam Countdown' : 'Yaklaşan Sınav'}</span>
+                <span id="examUrgentHoursBadge" class="${isUrgentHours ? '' : 'hidden '}exam-urgent-badge inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-500/15 text-rose-600 dark:text-rose-300 uppercase tracking-wider">${isEn ? 'Final Hours' : 'Son Saatler'}</span>
+              </div>
               <h3 class="text-sm font-bold text-slate-900 dark:text-white mt-1 leading-snug">${escapeHtml(nextUpcoming.item.title)}</h3>
               <p class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">${escapeHtml(formatDateLong(nextUpcoming.item.date))}${dispTime ? ` • ${escapeHtml(dispTime)}` : ''}</p>
             </div>
             <div class="flex items-center gap-1 shrink-0 tabular-nums">
-              <div class="ios-pill-control rounded-xl px-2 py-1 text-center min-w-[42px]">
+              <div class="exam-cd-box ios-pill-control rounded-xl px-2 py-1 text-center min-w-[42px]">
                 <div id="examCdDays" class="text-sm font-extrabold text-indigo-600 dark:text-indigo-300 leading-none">${dCount}</div>
                 <div class="text-[9px] font-bold text-slate-500 dark:text-slate-400 mt-0.5">${isEn ? 'DAY' : 'GÜN'}</div>
               </div>
-              <div class="ios-pill-control rounded-xl px-2 py-1 text-center min-w-[42px]">
+              <div class="exam-cd-box is-urgent-digit ios-pill-control rounded-xl px-2 py-1 text-center min-w-[42px]">
                 <div id="examCdHours" class="text-sm font-extrabold text-slate-900 dark:text-white leading-none">${String(hCount).padStart(2, '0')}</div>
                 <div class="text-[9px] font-bold text-slate-500 dark:text-slate-400 mt-0.5">${isEn ? 'HR' : 'SA'}</div>
               </div>
-              <div class="ios-pill-control rounded-xl px-2 py-1 text-center min-w-[42px]">
+              <div class="exam-cd-box is-urgent-digit ios-pill-control rounded-xl px-2 py-1 text-center min-w-[42px]">
                 <div id="examCdMins" class="text-sm font-extrabold text-slate-900 dark:text-white leading-none">${String(mCount).padStart(2, '0')}</div>
                 <div class="text-[9px] font-bold text-slate-500 dark:text-slate-400 mt-0.5">${isEn ? 'MIN' : 'DK'}</div>
               </div>
@@ -4107,14 +4371,20 @@ export function initInonuApp() {
             const dVal = Math.floor(tMins / (60 * 24));
             const hVal = Math.floor((tMins % (60 * 24)) / 60);
             const mVal = tMins % 60;
+            const urgentHrs = diff > 0 && diff <= 24 * 60 * 60 * 1000;
+            const criticalHrs = diff > 0 && diff <= 6 * 60 * 60 * 1000;
             fxRollText(document.getElementById('examCdDays'), String(dVal));
             fxRollText(document.getElementById('examCdHours'), String(hVal).padStart(2, '0'));
             fxRollText(document.getElementById('examCdMins'), String(mVal).padStart(2, '0'));
+            b.classList.toggle('is-urgent-hours', urgentHrs);
+            b.classList.toggle('is-critical-hours', criticalHrs);
+            document.getElementById('examUrgentHoursBadge')?.classList.toggle('hidden', !urgentHrs);
             document.getElementById('examEcgDivider')?.classList.toggle('is-urgent', dVal <= 3);
           }, 30000);
         }
       } else {
         countdownBanner.classList.add('hidden');
+        countdownBanner.classList.remove('is-urgent-hours', 'is-critical-hours');
         countdownBanner.innerHTML = '';
         delete countdownBanner.dataset.targetMs;
       }
@@ -5679,18 +5949,34 @@ export function initInonuApp() {
   }
 
   // ==================== NOTE MODAL ====================
-  function openNoteModal(slot) {
+  function openNoteModal(slot, originEl = null) {
     state.modalSlotKey = `${slot.date}_${slot.slotNo}`;
     document.getElementById('noteModalSubtitle').textContent = `${formatDateLong(slot.date)} • ${slot.time} — ${slot.title}`;
-    const textarea = document.getElementById('noteModalTextarea');
-    textarea.value = state.notes[state.modalSlotKey] || '';
-    openAnimatedModal(document.getElementById('noteModal'), document.getElementById('noteModalCard'), () => {
-      textarea.focus();
+    const modal = document.getElementById('noteModal');
+    const card = document.getElementById('noteModalCard');
+    const textarea = document.getElementById('noteModalTextarea') as HTMLTextAreaElement | null;
+    if (textarea) textarea.value = state.notes[state.modalSlotKey] || '';
+    if (originEl && window.__INONU_FX__?.openSharedElement(modal, card, { originEl }, () => textarea?.focus())) {
+      syncModalScrollLock();
+      window.__INONU_BACK_NAV__?.sync('open');
+      return;
+    }
+    openAnimatedModal(modal, card, () => {
+      textarea?.focus();
     });
   }
 
   function closeNoteModal() {
-    closeAnimatedModal(document.getElementById('noteModal'), document.getElementById('noteModalCard'), () => {
+    const modal = document.getElementById('noteModal');
+    const card = document.getElementById('noteModalCard');
+    if (window.__INONU_FX__?.closeSharedElement(modal, card, () => {
+      state.modalSlotKey = null;
+      syncModalScrollLock();
+    })) {
+      window.__INONU_BACK_NAV__?.sync('close');
+      return;
+    }
+    closeAnimatedModal(modal, card, () => {
       state.modalSlotKey = null;
     });
   }
@@ -10061,6 +10347,7 @@ export function initInonuApp() {
   onDomReady(() => {
     applyPalette(state.palette, false);
     applyGlassDensity(state.glassDensity, false);
+    applyCardDensity(state.cardDensity, false);
     applyTheme();
     try { localStorage.removeItem(STORE_KEY + 'navViewState'); } catch (e) {}
     const savedNav = loadSessionStore('navViewState', null);
@@ -10113,6 +10400,7 @@ export function initInonuApp() {
     window.addEventListener('resize', () => {
       syncHeaderSpacer();
       updateHeaderScrollState();
+      syncCardDensityUI(false);
     });
     window.addEventListener('load', scheduleLayoutResync);
     window.addEventListener('pageshow', scheduleLayoutResync);
@@ -10288,6 +10576,8 @@ export function initInonuApp() {
         target.id === 'btnToggleHaptics' ||
         target.id === 'btnAppearanceLight' ||
         target.id === 'btnAppearanceDark' ||
+        target.id === 'btnCardDensityComfortable' ||
+        target.id === 'btnCardDensityCompact' ||
         target.hasAttribute('data-palette-choice')
       ) {
         return;
@@ -10408,6 +10698,27 @@ export function initInonuApp() {
         applyGlassDensity(nextLevel, true);
       });
     });
+
+    const btnCardComf = document.getElementById('btnCardDensityComfortable');
+    const btnCardComp = document.getElementById('btnCardDensityCompact');
+    if (btnCardComf) {
+      btnCardComf.addEventListener('click', () => {
+        if (state.cardDensity !== 'comfortable') {
+          triggerHaptic('selection');
+          applyCardDensity('comfortable', true);
+          showToast(I18N[state.lang].settingsDensityToast('comfortable'));
+        }
+      });
+    }
+    if (btnCardComp) {
+      btnCardComp.addEventListener('click', () => {
+        if (state.cardDensity !== 'compact') {
+          triggerHaptic('selection');
+          applyCardDensity('compact', true);
+          showToast(I18N[state.lang].settingsDensityToast('compact'));
+        }
+      });
+    }
 
     const authInputEl = document.getElementById('authStudentIdInput');
     const authPwdInputEl = document.getElementById('authAdminPasswordInput');
@@ -10863,10 +11174,18 @@ export function initInonuApp() {
         syncSearchBarState();
       });
       searchInputEl.addEventListener('focus', syncSearchBarState);
-      searchInputEl.addEventListener('blur', () => setTimeout(syncSearchBarState, 80));
+      searchInputEl.addEventListener('blur', () => {
+        const qVal = searchInputEl.value.trim();
+        if (qVal.length >= 2 && lastSearchTotalCount > 0) {
+          addRecentSearch(qVal);
+        }
+        setTimeout(syncSearchBarState, 80);
+      });
       searchInputEl.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
           e.preventDefault();
+          const qVal = searchInputEl.value.trim();
+          if (qVal.length >= 2) addRecentSearch(qVal);
           searchInputEl.blur();
           document.getElementById('appNav')?.classList.remove('is-keyboard-open');
         }
@@ -10900,6 +11219,19 @@ export function initInonuApp() {
         triggerHaptic('selection');
         renderSearchView();
       });
+    });
+    document.querySelectorAll('#searchScopeFilterBar [data-search-scope]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextScope = normalizeSearchScope(btn.getAttribute('data-search-scope'));
+        if (state.searchScope === nextScope) return;
+        state.searchScope = nextScope;
+        triggerHaptic('selection');
+        renderSearchView();
+      });
+    });
+    document.getElementById('btnClearRecentSearches')?.addEventListener('click', () => {
+      triggerHaptic('light');
+      clearRecentSearches();
     });
     // iOS keyboardDismissMode = .onDrag inside search results
     const searchResultsEl = document.getElementById('searchResultsContainer');
@@ -12212,6 +12544,7 @@ export function initInonuApp() {
         if (!q) return;
         const searchInp = document.getElementById('inputSearchQuery');
         if (searchInp) searchInp.value = q;
+        state.searchScope = 'all';
         switchTab('search');
         renderSearchView();
       });
@@ -13612,24 +13945,24 @@ export function initInonuApp() {
       openMaterial: (mat: any) => {
         if (mat) openOrDownloadLessonMaterial(mat);
       },
-      openNoteModalForSlot: (slot: any) => {
-        if (slot) openNoteModal(slot);
+      openNoteModalForSlot: (slot: any, originEl?: HTMLElement | null) => {
+        if (slot) openNoteModal(slot, originEl || null);
       },
-      openInstructorModalByName: (name: string) => {
+      openInstructorModalByName: (name: string, originEl?: HTMLElement | null) => {
         const clean = String(name || '').trim();
         if (!clean) return;
         const segments = splitInstructorNameSegments(clean);
         const firstClickable = segments.find((s: any) => s.clickable);
-        openInstructorModal(firstClickable ? firstClickable.text : clean);
+        openInstructorModal(firstClickable ? firstClickable.text : clean, originEl || null);
       },
-      openLessonPdfsForSlot: (slot: any) => {
+      openLessonPdfsForSlot: (slot: any, originEl?: HTMLElement | null) => {
         if (!slot) return false;
         const mats = getSlotMaterials(slot);
         if (!Array.isArray(mats) || mats.length === 0) return false;
         if (mats.length === 1) {
           openOrDownloadLessonMaterial(mats[0]);
         } else {
-          openLessonPdfsModal(slot, mats);
+          openLessonPdfsModal(slot, mats, originEl || null);
         }
         return true;
       },

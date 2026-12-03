@@ -16,7 +16,6 @@ import { initIosEnhancements } from './iosEnhancements.ts';
 import { initAiAssistant } from './aiAssistant.ts';
 import { initStudyRooms } from './studyRooms.ts';
 import { initVisualEffects } from './visualEffects.ts';
-import { initHomeWidgets } from './homeWidgets.ts';
 
 export function initModularMenus(): void {
   initLiveStore();
@@ -36,8 +35,6 @@ export function initModularMenus(): void {
     initAdminExtras();
     initAiAssistant();
     initStudyRooms();
-    initHomeWidgets();
     initIosEnhancements();
   });
 }
-

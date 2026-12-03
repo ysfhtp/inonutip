@@ -718,8 +718,8 @@ function initStudentSlotContextMenu(): {
   const renderRowsHtml = (rows: CtxActionRow[], isEn: boolean): string => {
     const bodyHtml = rows
       .map(
-        (r) => `
-          <button type="button" data-ios-ctx-action="${r.action}" class="ios-ctx-row wa-ctx-row${r.dividerBefore ? ' ios-ctx-row-section-gap' : ''}">
+        (r, idx) => `
+          <button type="button" data-ios-ctx-action="${r.action}" style="--ctx-row-idx:${idx};" class="ios-ctx-row wa-ctx-row${r.dividerBefore ? ' ios-ctx-row-section-gap' : ''}">
             <span class="ios-ctx-row-main">
               <span class="ios-ctx-row-label ${r.labelTone || 'text-slate-900 dark:text-white'}">${escapeHtml(r.label)}</span>
               ${r.badge ? `<span class="ios-ctx-row-badge">${escapeHtml(r.badge)}</span>` : ''}
@@ -732,7 +732,7 @@ function initStudentSlotContextMenu(): {
 
     const footerHtml = `
       <div class="ios-ctx-footer">
-        <button type="button" data-ios-ctx-action="close" class="ios-ctx-row wa-ctx-row ios-ctx-row-cancel">
+        <button type="button" data-ios-ctx-action="close" style="--ctx-row-idx:${rows.length};" class="ios-ctx-row wa-ctx-row ios-ctx-row-cancel">
           <span class="text-[13.5px] font-medium text-slate-500 dark:text-slate-400">${isEn ? 'Cancel' : 'Vazgeç'}</span>
           <span class="text-slate-400 shrink-0 text-xs font-bold">✕</span>
         </button>
@@ -1253,18 +1253,19 @@ function initStudentSlotContextMenu(): {
         return;
       }
 
-      close();
+      const usesSharedLaunch = action === 'note' || action === 'pdfs' || action === 'instructor';
+      close(usesSharedLaunch);
       bridge.triggerHaptic('selection');
 
       if (action === 'note') {
-        bridge.openNoteModalForSlot(slot);
+        bridge.openNoteModalForSlot(slot, originEl);
       } else if (action === 'pdfs') {
-        const opened = bridge.openLessonPdfsForSlot(slot);
+        const opened = bridge.openLessonPdfsForSlot(slot, originEl);
         if (!opened) {
-          window.__INONU_PDF_ARCHIVE__?.open();
+          window.__INONU_PDF_ARCHIVE__?.open(originEl);
         }
       } else if (action === 'instructor' && slot.instructor) {
-        bridge.openInstructorModalByName(slot.instructor);
+        bridge.openInstructorModalByName(slot.instructor, originEl);
       } else if (action === 'ask-ai') {
         const prompt = isEn
           ? `Summarize key medical concepts for the lesson "${slot.title}"${slot.instructor ? ` by ${slot.instructor}` : ''}.`

@@ -41,6 +41,10 @@ export function initFoodRatings(): void {
     draftTags = new Set<number>(saved ? saved.tags : []);
   };
 
+  let animStarsUpTo = 0;
+  let animTagIdx: number | null = null;
+  let animSubmitBurst = false;
+
   const render = () => {
     if (!host) return;
     const bridge = getBridge();
@@ -60,10 +64,16 @@ export function initFoodRatings(): void {
     const doc = getFoodRatingForDate(dateIso);
     const savedVote = getLocalFoodVote(dateIso);
     const avg = doc.ratingCount > 0 ? (doc.ratingSum / doc.ratingCount).toFixed(1) : null;
+    const popStarsUpTo = animStarsUpTo;
+    const popTagIdx = animTagIdx;
+    const burstCard = animSubmitBurst;
+    animStarsUpTo = 0;
+    animTagIdx = null;
+    animSubmitBurst = false;
 
     host.classList.remove('hidden');
     host.innerHTML = `
-      <div class="fr-card ios-glass rounded-3xl p-4 space-y-3">
+      <div class="fr-card ios-glass rounded-3xl p-4 space-y-3 ${burstCard ? 'is-rated-burst' : ''}">
         <div class="flex items-center justify-between gap-2">
           <div class="min-w-0">
             <h3 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white leading-tight">
@@ -79,7 +89,7 @@ export function initFoodRatings(): void {
               }
             </p>
           </div>
-          <div class="fr-avg-pill">
+          <div class="fr-avg-pill ${burstCard ? 'is-rated-burst' : ''}">
             <span class="fr-avg-star">★</span>
             <span class="tabular-nums">${avg || '—'}</span>
           </div>
@@ -87,11 +97,12 @@ export function initFoodRatings(): void {
 
         <div class="fr-stars-row" role="radiogroup" aria-label="${isEn ? 'Star rating' : 'Yıldız puanı'}">
           ${[1, 2, 3, 4, 5]
-            .map(
-              (n) => `
-              <button type="button" data-fr-star="${n}" class="fr-star-btn ios-press ${n <= draftStars ? 'is-filled' : ''}" aria-label="${n} ${isEn ? 'stars' : 'yıldız'}">★</button>
-            `
-            )
+            .map((n) => {
+              const shouldPop = popStarsUpTo > 0 && n <= popStarsUpTo;
+              return `
+              <button type="button" data-fr-star="${n}" ${shouldPop ? `style="--star-pop-delay:${(n - 1) * 38}ms;"` : ''} class="fr-star-btn ios-press ${n <= draftStars ? 'is-filled' : ''} ${shouldPop ? 'is-star-pop' : ''}" aria-label="${n} ${isEn ? 'stars' : 'yıldız'}">★</button>
+            `;
+            })
             .join('')}
         </div>
 
@@ -99,8 +110,9 @@ export function initFoodRatings(): void {
           ${FOOD_RATING_TAGS.map((tag, idx) => {
             const selected = draftTags.has(idx);
             const cnt = doc.tagCounts[idx] || 0;
+            const shouldPop = popTagIdx === idx;
             return `
-              <button type="button" data-fr-tag="${idx}" class="fr-tag-chip ios-press ${selected ? 'is-selected' : ''}">
+              <button type="button" data-fr-tag="${idx}" class="fr-tag-chip ios-press ${selected ? 'is-selected' : ''} ${shouldPop ? 'is-tag-pop' : ''}">
                 <span>${isEn ? tag.en : tag.tr}</span>
                 ${cnt > 0 ? `<span class="fr-tag-count tabular-nums">${cnt}</span>` : ''}
               </button>
@@ -133,6 +145,7 @@ export function initFoodRatings(): void {
     const starBtn = t.closest<HTMLButtonElement>('[data-fr-star]');
     if (starBtn) {
       draftStars = Number(starBtn.getAttribute('data-fr-star')) || 0;
+      animStarsUpTo = draftStars;
       getBridge()?.triggerHaptic('selection');
       render();
       return;
@@ -144,6 +157,7 @@ export function initFoodRatings(): void {
       if (!Number.isNaN(idx)) {
         if (draftTags.has(idx)) draftTags.delete(idx);
         else draftTags.add(idx);
+        animTagIdx = idx;
         getBridge()?.triggerHaptic('light');
         render();
       }
@@ -156,6 +170,8 @@ export function initFoodRatings(): void {
       const isEn = bridge?.getState().lang === 'en';
       subBtn.disabled = true;
       await submitFoodRating(draftDateIso, draftStars, Array.from(draftTags));
+      animSubmitBurst = true;
+      animStarsUpTo = draftStars;
       bridge?.triggerHaptic('success');
       bridge?.showToast(isEn ? 'Meal rating saved!' : 'Yemek puanın kaydedildi!');
       render();

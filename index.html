@@ -284,6 +284,22 @@
         </div>
       </div>
 
+      <!-- 2c. Görünüm Yoğunluğu: Rahat / Kompakt Kart -->
+      <div class="space-y-1.5">
+        <p id="lblSettingsCardDensity" class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 px-0.5">Görünüm Yoğunluğu</p>
+        <div id="cardDensitySegmentedBar" class="segmented-pill-bar ios-pill-control p-1 rounded-2xl grid grid-cols-2 gap-1 items-center text-xs" role="group" aria-labelledby="lblSettingsCardDensity">
+          <div id="cardDensitySegmentedIndicator" class="segmented-pill-indicator !rounded-xl"></div>
+          <button id="btnCardDensityComfortable" type="button" class="py-2 px-3 rounded-xl flex items-center justify-center gap-1.5 font-semibold text-slate-900 dark:text-white transition-colors">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"></path></svg>
+            <span id="lblCardDensityComfortable">Rahat</span>
+          </button>
+          <button id="btnCardDensityCompact" type="button" class="py-2 px-3 rounded-xl flex items-center justify-center gap-1.5 font-medium text-slate-600 dark:text-slate-300 transition-colors">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 5h16M4 9.5h16M4 14h16M4 18.5h16"></path></svg>
+            <span id="lblCardDensityCompact">Kompakt Kart</span>
+          </button>
+        </div>
+      </div>
+
       <!-- 3. Dokunsal Titreşim -->
       <div class="pt-2 border-t border-slate-200/60 dark:border-slate-800/80 flex items-center justify-between gap-3">
         <div class="flex items-center gap-2.5 min-w-0">
@@ -538,6 +554,19 @@
           <button type="button" data-spotlight-cat="pdfs" class="spotlight-cat-chip">PDF</button>
           <button type="button" data-spotlight-cat="notes" class="spotlight-cat-chip">Notlar</button>
           <button type="button" data-spotlight-cat="food" class="spotlight-cat-chip">Yemekhane</button>
+        </div>
+        <div id="searchScopeFilterBar" class="search-scope-bar no-scrollbar" data-no-tab-swipe="1" role="group" aria-label="Hızlı Filtre">
+          <button type="button" data-search-scope="all" class="search-scope-btn is-active">Genel</button>
+          <button type="button" data-search-scope="code" class="search-scope-btn">Ders Kodu</button>
+          <button type="button" data-search-scope="instructor" class="search-scope-btn">Hoca</button>
+          <button type="button" data-search-scope="location" class="search-scope-btn">Amfi</button>
+        </div>
+        <div id="searchRecentChipsWrap" class="hidden pt-1 border-t border-slate-200/50 dark:border-slate-700/50 space-y-1.5" data-no-tab-swipe="1">
+          <div class="flex items-center justify-between gap-2 px-0.5">
+            <span id="lblSearchRecentTitle" class="text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Son Aramalar</span>
+            <button id="btnClearRecentSearches" type="button" class="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 transition">Temizle</button>
+          </div>
+          <div id="searchRecentChipsList" class="search-recent-list no-scrollbar"></div>
         </div>
         <p id="searchStatsBar" class="text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5"></p>
       </div>

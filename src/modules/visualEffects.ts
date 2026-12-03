@@ -177,6 +177,7 @@ export function openSharedElement(
   // Reveal container cleanly without default center-zoom animation
   modal.style.removeProperty('opacity');
   modal.style.removeProperty('transition');
+  modal.style.removeProperty('background-color');
   modal.classList.remove('hidden', 'modal-backdrop-out', 'modal-backdrop-in');
   modal.setAttribute('aria-hidden', 'false');
 
@@ -245,6 +246,10 @@ export function closeSharedElement(
   if (!modal || !card || modal.classList.contains('hidden')) return false;
   const stored = sharedOriginMap.get(modal);
   if (!stored || prefersReducedMotion()) return false;
+  if (card.classList.contains('is-sheet-dismissing')) {
+    sharedOriginMap.delete(modal);
+    return false;
+  }
 
   const targetRect = getLiveOriginRect(stored);
   const currentRect = card.getBoundingClientRect();

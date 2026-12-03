@@ -1228,6 +1228,41 @@
   box-shadow: none;
 }
 
+@keyframes frStarPop {
+  0% { transform: scale(0.84); }
+  45% { transform: scale(1.24) rotate(-6deg); }
+  75% { transform: scale(0.96) rotate(2deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+@keyframes frTagPop {
+  0% { transform: scale(0.92); }
+  55% { transform: scale(1.09); }
+  100% { transform: scale(1); }
+}
+@keyframes frCardBurst {
+  0% { transform: scale(0.985); }
+  45% { transform: scale(1.016); box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.34), 0 14px 32px -12px rgba(245, 158, 11, 0.3); }
+  100% { transform: scale(1); }
+}
+@keyframes frAvgBurst {
+  0% { transform: scale(0.88); }
+  50% { transform: scale(1.16); }
+  100% { transform: scale(1); }
+}
+.fr-star-btn.is-star-pop {
+  animation: frStarPop 0.38s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  animation-delay: var(--star-pop-delay, 0ms);
+}
+.fr-tag-chip.is-tag-pop {
+  animation: frTagPop 0.28s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+.fr-card.is-rated-burst {
+  animation: frCardBurst 0.52s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.fr-avg-pill.is-rated-burst {
+  animation: frAvgBurst 0.44s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
 /* ==================== IN-SITE ADMIN SEGMENTED CHIPS & PICKERS ==================== */
 .admin-seg-group {
   display: inline-flex;
