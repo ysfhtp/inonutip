@@ -415,6 +415,25 @@ async function shareOrCopyText(title: string, text: string, copiedMsg: string, f
   }
 }
 
+function formatSlotDatePill(dateStr: string, isEn: boolean): string {
+  const trimmed = String(dateStr || '').trim();
+  const m = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(trimmed);
+  if (!m) return trimmed;
+  const day = Number.parseInt(m[1], 10);
+  const month = Number.parseInt(m[2], 10) - 1;
+  const year = Number.parseInt(m[3], 10);
+  const dt = new Date(year, month, day);
+  if (Number.isNaN(dt.getTime())) return trimmed;
+  try {
+    const locale = isEn ? 'en-US' : 'tr-TR';
+    const datePart = dt.toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric' });
+    const dayPart = dt.toLocaleDateString(locale, { weekday: 'long' });
+    return `${datePart} • ${dayPart}`;
+  } catch {
+    return trimmed;
+  }
+}
+
 function initStudentSlotContextMenu(): {
   openSlot: (slot: BridgeScheduleSlot, originEl?: HTMLElement | null) => void;
   openFood: (dish: BridgeFoodDish, originEl?: HTMLElement | null) => void;
@@ -422,21 +441,61 @@ function initStudentSlotContextMenu(): {
 } {
   let activePane: 'main' | 'admin' = 'main';
   let adminBusy = false;
+  let peekAnim: Animation | null = null;
+  let menuAnim: Animation | null = null;
+  let datePillAnim: Animation | null = null;
+  let backdropAnim: Animation | null = null;
 
   const overlay = document.createElement('div');
   overlay.id = 'studentSlotContextModal';
   overlay.className = 'ios-ctx-overlay hidden';
   overlay.setAttribute('aria-hidden', 'true');
   overlay.innerHTML = `
-    <div class="ios-ctx-stack" role="dialog" aria-modal="true" aria-labelledby="iosCtxTitle">
-      <div id="iosCtxPeekCard" class="ios-ctx-peek wa-ctx-preview ios-glass"></div>
-      <div id="iosCtxMenu" class="ios-ctx-menu wa-ctx-menu ios-glass"></div>
+    <div id="iosCtxBackdrop" class="ios-ctx-backdrop" aria-hidden="true"></div>
+    <div id="iosCtxStack" class="ios-ctx-stack" role="dialog" aria-modal="true" aria-labelledby="iosCtxTitle">
+      <div id="iosCtxDatePill" class="ios-ctx-date-pill hidden"></div>
+      <div id="iosCtxPeekCard" class="ios-ctx-peek ios-glass"></div>
+      <div id="iosCtxMenu" class="ios-ctx-menu ios-glass"></div>
     </div>
   `;
   document.body.appendChild(overlay);
 
+  const backdropEl = document.getElementById('iosCtxBackdrop')!;
+  const stackEl = document.getElementById('iosCtxStack')!;
+  const datePillEl = document.getElementById('iosCtxDatePill')!;
   const peekCardEl = document.getElementById('iosCtxPeekCard')!;
   const menuEl = document.getElementById('iosCtxMenu')!;
+
+  const cancelCtxAnimations = () => {
+    if (peekAnim) {
+      try {
+        peekAnim.onfinish = null;
+        peekAnim.cancel();
+      } catch {}
+      peekAnim = null;
+    }
+    if (menuAnim) {
+      try {
+        menuAnim.onfinish = null;
+        menuAnim.cancel();
+      } catch {}
+      menuAnim = null;
+    }
+    if (datePillAnim) {
+      try {
+        datePillAnim.onfinish = null;
+        datePillAnim.cancel();
+      } catch {}
+      datePillAnim = null;
+    }
+    if (backdropAnim) {
+      try {
+        backdropAnim.onfinish = null;
+        backdropAnim.cancel();
+      } catch {}
+      backdropAnim = null;
+    }
+  };
 
   const releaseOriginCard = () => {
     if (activeOriginEl) {
@@ -446,13 +505,34 @@ function initStudentSlotContextMenu(): {
     activeOriginRect = null;
   };
 
-  const animatePeekLiftFromOrigin = (originEl?: HTMLElement | null) => {
+  const computeFlipDelta = (targetRect: DOMRect, baseRect: DOMRect) => {
+    const dx = targetRect.left + targetRect.width / 2 - (baseRect.left + baseRect.width / 2);
+    const dy = targetRect.top + targetRect.height / 2 - (baseRect.top + baseRect.height / 2);
+    const sx = Math.max(0.55, Math.min(1.25, targetRect.width / Math.max(1, baseRect.width)));
+    const sy = Math.max(0.55, Math.min(1.25, targetRect.height / Math.max(1, baseRect.height)));
+    return { dx, dy, sx, sy };
+  };
+
+  const finalizeClose = () => {
+    if (ctxCloseTimer) {
+      window.clearTimeout(ctxCloseTimer);
+      ctxCloseTimer = 0;
+    }
+    if (ctxOpen) return;
+    releaseOriginCard();
+    overlay.classList.add('hidden');
+    cancelCtxAnimations();
+    stackEl.style.removeProperty('width');
+    backdropEl.style.removeProperty('opacity');
+    datePillEl.style.removeProperty('transform');
+    datePillEl.style.removeProperty('opacity');
     peekCardEl.style.removeProperty('transition');
     peekCardEl.style.removeProperty('transform');
     peekCardEl.style.removeProperty('opacity');
-    if (prefersReducedMotion() || !originEl) return;
-    activeOriginEl = originEl;
-    originEl.classList.add('ios-ctx-source-lifted');
+    menuEl.style.removeProperty('transform');
+    menuEl.style.removeProperty('opacity');
+    peekCardEl.classList.remove('slot-card-cancelled', 'slot-card-dimmed', 'slot-card-secondary', 'ring-2', 'ring-blue-500/50');
+    getBridge()?.syncModalScrollLock();
   };
 
   const close = (instant = false) => {
@@ -472,18 +552,119 @@ function initStudentSlotContextMenu(): {
     overlay.setAttribute('aria-hidden', 'true');
     window.__INONU_BACK_NAV__?.sync('close');
 
-    ctxCloseTimer = window.setTimeout(() => {
-      ctxCloseTimer = 0;
-      if (!ctxOpen) {
-        overlay.classList.add('hidden');
-        peekCardEl.style.removeProperty('transition');
-        peekCardEl.style.removeProperty('transform');
-        peekCardEl.style.removeProperty('opacity');
-        peekCardEl.classList.remove('slot-card-cancelled');
-        releaseOriginCard();
-        getBridge()?.syncModalScrollLock();
+    if (instant || prefersReducedMotion() || typeof peekCardEl.animate !== 'function') {
+      finalizeClose();
+      return;
+    }
+
+    // Capture mid-flight visual state before canceling running open animations
+    const currentPeekRect = peekCardEl.getBoundingClientRect();
+    const currentBackdropOpacity = Number.parseFloat(getComputedStyle(backdropEl).opacity || '1') || 1;
+    const currentMenuOpacity = Number.parseFloat(getComputedStyle(menuEl).opacity || '1') || 1;
+    const currentMenuTransform = getComputedStyle(menuEl).transform;
+    const startMenuTransform =
+      currentMenuTransform && currentMenuTransform !== 'none' ? currentMenuTransform : 'translate3d(0, 0, 0) scale(1)';
+
+    const hasDatePill = !datePillEl.classList.contains('hidden');
+    const currentDateOpacity = hasDatePill ? Number.parseFloat(getComputedStyle(datePillEl).opacity || '1') || 1 : 0;
+    const currentDateTransform = hasDatePill ? getComputedStyle(datePillEl).transform : 'none';
+    const startDateTransform =
+      currentDateTransform && currentDateTransform !== 'none' ? currentDateTransform : 'translate3d(0, 0, 0) scale(1)';
+
+    cancelCtxAnimations();
+
+    // Resting layout rect of peekCardEl (with transform reset)
+    const restingRect = peekCardEl.getBoundingClientRect();
+    const startFlip = computeFlipDelta(currentPeekRect, restingRect);
+    const startTransform = `translate3d(${startFlip.dx.toFixed(2)}px, ${startFlip.dy.toFixed(2)}px, 0) scale(${startFlip.sx.toFixed(4)}, ${startFlip.sy.toFixed(4)})`;
+
+    // Live destination rect of the origin card (still hidden underneath via .ios-ctx-source-lifted)
+    let destRect: DOMRect | null = null;
+    if (activeOriginEl && activeOriginEl.isConnected) {
+      const liveRect = activeOriginEl.getBoundingClientRect();
+      if (liveRect.width > 0 && liveRect.height > 0) {
+        destRect = liveRect;
       }
-    }, instant ? 40 : 300);
+    }
+    if (!destRect) destRect = activeOriginRect;
+
+    const hasValidDest = Boolean(
+      destRect &&
+        destRect.width > 0 &&
+        destRect.height > 0 &&
+        destRect.bottom > -240 &&
+        destRect.top < window.innerHeight + 240
+    );
+
+    const closeDuration = 400;
+
+    backdropAnim = backdropEl.animate(
+      [{ opacity: currentBackdropOpacity }, { opacity: 0 }],
+      {
+        duration: 380,
+        easing: 'cubic-bezier(0.33, 1, 0.68, 1)',
+        fill: 'forwards',
+      }
+    );
+
+    if (hasDatePill) {
+      datePillAnim = datePillEl.animate(
+        [
+          { opacity: currentDateOpacity, transform: startDateTransform },
+          { opacity: 0, transform: 'translate3d(0, 10px, 0) scale(0.92)' },
+        ],
+        {
+          duration: 220,
+          easing: 'cubic-bezier(0.28, 0.84, 0.42, 1)',
+          fill: 'forwards',
+        }
+      );
+    }
+
+    menuAnim = menuEl.animate(
+      [
+        { opacity: currentMenuOpacity, transform: startMenuTransform },
+        { opacity: 0, transform: 'translate3d(0, -14px, 0) scale(0.92)' },
+      ],
+      {
+        duration: 240,
+        easing: 'cubic-bezier(0.28, 0.84, 0.42, 1)',
+        fill: 'forwards',
+      }
+    );
+
+    if (hasValidDest && destRect) {
+      const endFlip = computeFlipDelta(destRect, restingRect);
+      const endTransform = `translate3d(${endFlip.dx.toFixed(2)}px, ${endFlip.dy.toFixed(2)}px, 0) scale(${endFlip.sx.toFixed(4)}, ${endFlip.sy.toFixed(4)})`;
+
+      // Smoothly glide and shrink peekCardEl directly back into the exact slot rect in one continuous motion
+      peekAnim = peekCardEl.animate(
+        [
+          { transform: startTransform, opacity: 1 },
+          { transform: endTransform, opacity: 1 },
+        ],
+        {
+          duration: closeDuration,
+          easing: 'cubic-bezier(0.28, 0.84, 0.42, 1)',
+          fill: 'forwards',
+        }
+      );
+    } else {
+      peekAnim = peekCardEl.animate(
+        [
+          { transform: startTransform, opacity: 1 },
+          { transform: 'translate3d(0, 14px, 0) scale(0.92, 0.92)', opacity: 0 },
+        ],
+        {
+          duration: 340,
+          easing: 'cubic-bezier(0.28, 0.84, 0.42, 1)',
+          fill: 'forwards',
+        }
+      );
+    }
+
+    peekAnim.onfinish = () => finalizeClose();
+    ctxCloseTimer = window.setTimeout(finalizeClose, closeDuration + 40);
   };
 
   const renderRowsHtml = (rows: CtxActionRow[], isEn: boolean): string => {
@@ -645,19 +826,126 @@ function initStudentSlotContextMenu(): {
     menuEl.innerHTML = `<div class="ios-ctx-pane ios-ctx-pane-in-right">${headerBarHtml}${reasonInputHtml}${renderRowsHtml(adminRows, isEn)}</div>`;
   };
 
-  const revealOverlay = (originEl?: HTMLElement | null) => {
+  const revealOverlay = (originEl?: HTMLElement | null, matchOriginWidth = false) => {
     if (ctxCloseTimer) {
       window.clearTimeout(ctxCloseTimer);
       ctxCloseTimer = 0;
     }
+    cancelCtxAnimations();
     releaseOriginCard();
+
+    stackEl.style.removeProperty('width');
+    backdropEl.style.removeProperty('opacity');
+    datePillEl.style.removeProperty('transform');
+    datePillEl.style.removeProperty('opacity');
+    peekCardEl.style.removeProperty('transition');
+    peekCardEl.style.removeProperty('transform');
+    peekCardEl.style.removeProperty('opacity');
+    menuEl.style.removeProperty('transform');
+    menuEl.style.removeProperty('opacity');
+
+    let measuredOrigin: DOMRect | null = null;
+    if (originEl) {
+      const r = originEl.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        measuredOrigin = r;
+        activeOriginEl = originEl;
+        activeOriginRect = r;
+      }
+    }
+
+    if (measuredOrigin && matchOriginWidth) {
+      stackEl.style.width = `${measuredOrigin.width.toFixed(1)}px`;
+    } else {
+      stackEl.style.width = 'min(28rem, 100%)';
+    }
+
     overlay.classList.remove('hidden');
+    overlay.scrollTop = 0;
     overlay.setAttribute('aria-hidden', 'false');
-    animatePeekLiftFromOrigin(originEl);
-    void overlay.offsetWidth;
     overlay.classList.add('is-open');
+
     getBridge()?.syncModalScrollLock();
     window.__INONU_BACK_NAV__?.sync('open');
+
+    if (prefersReducedMotion() || typeof peekCardEl.animate !== 'function') {
+      backdropEl.style.opacity = '1';
+      if (activeOriginEl) activeOriginEl.classList.add('ios-ctx-source-lifted');
+      return;
+    }
+
+    // Measure final resting rect of peekCardEl inside the stack
+    const targetRect = peekCardEl.getBoundingClientRect();
+
+    // Hide underlying card on the exact frame peekCardEl takes its place
+    if (activeOriginEl) {
+      activeOriginEl.classList.add('ios-ctx-source-lifted');
+    }
+
+    backdropAnim = backdropEl.animate(
+      [{ opacity: 0 }, { opacity: 1 }],
+      {
+        duration: 420,
+        easing: 'cubic-bezier(0.25, 0.88, 0.25, 1)',
+        fill: 'both',
+      }
+    );
+
+    if (measuredOrigin) {
+      const flip = computeFlipDelta(measuredOrigin, targetRect);
+      const fromTransform = `translate3d(${flip.dx.toFixed(2)}px, ${flip.dy.toFixed(2)}px, 0) scale(${flip.sx.toFixed(4)}, ${flip.sy.toFixed(4)})`;
+      peekAnim = peekCardEl.animate(
+        [
+          { transform: fromTransform, opacity: 1 },
+          { transform: 'translate3d(0, 0, 0) scale(1.025, 1.025)', opacity: 1 },
+        ],
+        {
+          duration: 500,
+          easing: 'cubic-bezier(0.25, 0.88, 0.25, 1)',
+          fill: 'both',
+        }
+      );
+    } else {
+      peekAnim = peekCardEl.animate(
+        [
+          { transform: 'translate3d(0, 14px, 0) scale(0.92, 0.92)', opacity: 0 },
+          { transform: 'translate3d(0, 0, 0) scale(1.02, 1.02)', opacity: 1 },
+        ],
+        {
+          duration: 480,
+          easing: 'cubic-bezier(0.25, 0.88, 0.25, 1)',
+          fill: 'both',
+        }
+      );
+    }
+
+    if (!datePillEl.classList.contains('hidden')) {
+      datePillAnim = datePillEl.animate(
+        [
+          { opacity: 0, transform: 'translate3d(0, 10px, 0) scale(0.92)' },
+          { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
+        ],
+        {
+          duration: 420,
+          delay: 80,
+          easing: 'cubic-bezier(0.25, 0.88, 0.25, 1)',
+          fill: 'both',
+        }
+      );
+    }
+
+    menuAnim = menuEl.animate(
+      [
+        { opacity: 0, transform: 'translate3d(0, -14px, 0) scale(0.90)' },
+        { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
+      ],
+      {
+        duration: 460,
+        delay: 70,
+        easing: 'cubic-bezier(0.25, 0.88, 0.25, 1)',
+        fill: 'both',
+      }
+    );
   };
 
   const openSlot = (slot: BridgeScheduleSlot, originEl?: HTMLElement | null) => {
@@ -670,59 +958,117 @@ function initStudentSlotContextMenu(): {
     ctxOpen = true;
 
     const isEn = bridge.getState().lang === 'en';
-    const noteText = bridge.getNoteForSlot ? bridge.getNoteForSlot(slot) : '';
-    const pdfCount = bridge.getMaterialsCountForSlot(slot);
-    const cancelInfo = bridge.getSlotAdminCancelInfo ? bridge.getSlotAdminCancelInfo(slot) : { isCancelled: false, reason: '' };
-    const isCancelled = cancelInfo.isCancelled;
+    const formattedDate = formatSlotDatePill(slot.date || '', isEn);
+    if (formattedDate) {
+      datePillEl.innerHTML = `<svg class="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg><span>${escapeHtml(formattedDate)}</span>`;
+      datePillEl.classList.remove('hidden');
+    } else {
+      datePillEl.innerHTML = '';
+      datePillEl.classList.add('hidden');
+    }
 
-    const metaStr = [
-      slot.date,
-      slot.slotNo ? `${slot.slotNo}. ${isEn ? 'Hour' : 'Ders'}` : '',
-      slot.time,
-      isCancelled ? (isEn ? 'CANCELLED' : 'İPTAL') : '',
-    ]
-      .filter(Boolean)
-      .join(' • ');
-    const subParts = [slot.instructor, slot.location, slot.group ? `${isEn ? 'Group' : 'Grup'} ${slot.group}` : ''].filter(
-      (x) => Boolean(x && String(x).trim())
-    );
+    if (originEl && originEl.isConnected) {
+      const stateClasses = [
+        originEl.classList.contains('slot-card-cancelled') ? 'slot-card-cancelled' : '',
+        originEl.classList.contains('ring-2') ? 'ring-2 ring-blue-500/50' : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
+      peekCardEl.className = `ios-ctx-peek ios-ctx-peek-slot ios-glass slot-tilt-card rounded-[18px] px-3 py-2 ${stateClasses}`;
+      peekCardEl.innerHTML = originEl.innerHTML;
+      peekCardEl.querySelector('h3')?.setAttribute('id', 'iosCtxTitle');
+      peekCardEl.querySelectorAll<HTMLElement>('button, a, [tabindex]').forEach((el) => {
+        el.setAttribute('tabindex', '-1');
+        el.setAttribute('aria-hidden', 'true');
+      });
+    } else {
+      const noteText = bridge.getNoteForSlot ? bridge.getNoteForSlot(slot) : '';
+      const pdfCount = bridge.getMaterialsCountForSlot(slot);
+      const cancelInfo = bridge.getSlotAdminCancelInfo ? bridge.getSlotAdminCancelInfo(slot) : { isCancelled: false, reason: '' };
+      const isCancelled = cancelInfo.isCancelled;
 
-    const [startTime = '', endTime = ''] = (slot.time || '').split('-');
-    const codeUpper = (slot.code || '').toUpperCase();
-    const titleUpper = (slot.title || '').toLocaleUpperCase('tr-TR');
-    let category = 'lecture';
-    if (codeUpper === 'SINAV' || codeUpper === 'EXAM' || titleUpper.includes('SINAV')) category = 'exam';
-    else if (codeUpper.startsWith('MBU') || codeUpper.startsWith('PSP')) category = 'mbu';
-    else if (codeUpper.startsWith('LAB') || titleUpper.includes('LAB')) category = 'lab';
+      const metaParts = [slot.code, slot.instructor, slot.location, slot.group ? `${isEn ? 'Group' : 'Grup'} ${slot.group}` : ''].filter(
+        (x) => Boolean(x && String(x).trim())
+      );
 
-    const accentColorClass = isCancelled ? 'bg-rose-500' : category === 'exam' ? 'bg-rose-500' : category === 'mbu' ? 'bg-blue-500' : category === 'lab' ? 'bg-emerald-500' : 'bg-blue-500';
-    const textAccentClass = isCancelled ? 'text-rose-500' : category === 'exam' ? 'text-rose-500' : category === 'mbu' ? 'text-blue-500' : category === 'lab' ? 'text-emerald-500' : 'text-blue-500';
+      const [startTime = '', endTime = ''] = (slot.time || '').split('-');
+      const codeUpper = (slot.code || '').toUpperCase().trim();
+      const titleUpper = (slot.title || '').toLocaleUpperCase('tr-TR').trim();
+      let category = 'lecture';
+      if (
+        codeUpper === 'SINAV' ||
+        codeUpper === 'EXAM' ||
+        codeUpper === 'DEĞERLENDİRME' ||
+        titleUpper.includes('SINAV') ||
+        titleUpper.includes('DEĞERLENDİRME') ||
+        /\bEXAMS?\b/i.test(slot.title || '') ||
+        /\bQUIZ\b/i.test(slot.title || '') ||
+        titleUpper.includes('EVALUATION')
+      ) {
+        category = 'exam';
+      } else if (codeUpper.startsWith('MBU') || codeUpper.startsWith('PSP')) {
+        category = 'mbu';
+      } else if (codeUpper.startsWith('LAB') || /(?:^|[\s(/])LAB(?=$|[\s():/])/i.test(titleUpper)) {
+        category = 'lab';
+      } else if (codeUpper === 'BÇ' || titleUpper.includes('BAĞIMSIZ ÇALIŞMA') || titleUpper.includes('SELF STUDY')) {
+        category = 'self';
+      } else if (codeUpper === 'UYUM' || titleUpper.includes('ORIENTATION')) {
+        category = 'orientation';
+      }
 
-    peekCardEl.className = `ios-ctx-peek wa-ctx-preview ios-glass rounded-2xl p-3 ${isCancelled ? 'slot-card-cancelled' : ''}`;
-    peekCardEl.innerHTML = `
-      <div class="flex items-stretch gap-2.5">
-        <div class="w-[48px] shrink-0 text-right flex flex-col justify-center">
-          <div class="text-[13px] font-bold tabular-nums text-slate-900 dark:text-white leading-tight">${escapeHtml(startTime)}</div>
-          <div class="text-[11px] font-medium tabular-nums text-slate-500 dark:text-slate-400 leading-tight">${escapeHtml(endTime)}</div>
-          <div class="text-[10px] font-bold leading-tight mt-0.5 ${textAccentClass}">${escapeHtml(slot.slotNo ? `${slot.slotNo}. ${isEn ? 'Hour' : 'Ders'}` : '')}</div>
-        </div>
-        <div class="w-1 rounded-full shrink-0 ${accentColorClass} my-0.5"></div>
-        <div class="flex-1 min-w-0 flex flex-col justify-center">
-          <div class="flex items-center justify-between gap-1.5">
-            <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 tabular-nums">${escapeHtml(slot.date || '')}</span>
-            ${slot.code && slot.code.trim() ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-500/12 text-blue-700 dark:text-blue-300 shrink-0">${escapeHtml(slot.code.trim())}</span>` : ''}
+      const accentColorClass = isCancelled
+        ? 'bg-rose-500/80 dark:bg-rose-400/80'
+        : category === 'exam'
+          ? 'bg-rose-500'
+          : category === 'mbu'
+            ? 'slot-mbu-bar'
+            : category === 'lab'
+              ? 'bg-emerald-500'
+              : category === 'self'
+                ? 'bg-slate-400 dark:bg-slate-600'
+                : category === 'orientation'
+                  ? 'bg-indigo-500'
+                  : 'bg-blue-500';
+
+      const textAccentClass = isCancelled
+        ? 'text-rose-600 dark:text-rose-400'
+        : category === 'exam'
+          ? 'text-rose-500 dark:text-rose-400'
+          : category === 'mbu'
+            ? 'slot-mbu-text'
+            : category === 'lab'
+              ? 'text-emerald-600 dark:text-emerald-400'
+              : category === 'self'
+                ? 'text-slate-500 dark:text-slate-400'
+                : category === 'orientation'
+                  ? 'text-indigo-600 dark:text-indigo-400'
+                  : 'text-blue-600 dark:text-blue-400';
+
+      peekCardEl.className = `ios-ctx-peek ios-ctx-peek-slot ios-glass slot-tilt-card rounded-[18px] px-3 py-2 ${isCancelled ? 'slot-card-cancelled' : ''}`;
+      peekCardEl.innerHTML = `
+        <div class="slot-card-row flex items-stretch gap-2.5">
+          <div class="w-[48px] shrink-0 text-right flex flex-col justify-center">
+            <div class="text-[13px] font-bold tabular-nums text-slate-900 dark:text-white leading-tight">${escapeHtml(startTime)}</div>
+            <div class="text-[11px] font-medium tabular-nums text-slate-500 dark:text-slate-400 leading-tight">${escapeHtml(endTime)}</div>
+            <div class="text-[10px] font-bold leading-tight mt-0.5 ${textAccentClass}">${escapeHtml(slot.slotNo ? `${slot.slotNo}. ${isEn ? 'Hour' : 'Ders'}` : '')}</div>
           </div>
-          <h3 id="iosCtxTitle" class="text-sm sm:text-[15px] font-bold text-slate-900 dark:text-white leading-snug mt-0.5">${escapeHtml(slot.title || (isEn ? 'Lesson' : 'Ders'))}</h3>
-          ${subParts.length > 0 ? `<p class="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-snug">${escapeHtml(subParts.join(' · '))}</p>` : ''}
-          ${isCancelled && cancelInfo.reason ? `<p class="mt-1.5 text-[11px] text-rose-700 dark:text-rose-300 bg-rose-500/10 rounded-xl px-2.5 py-1 leading-snug">${escapeHtml(cancelInfo.reason)}</p>` : ''}
-          ${noteText ? `<p class="mt-2 text-[11px] text-amber-700 dark:text-amber-300 bg-amber-500/10 rounded-xl px-2.5 py-1.5 leading-snug line-clamp-2">${escapeHtml(noteText)}</p>` : ''}
-          ${pdfCount > 0 ? `<div class="mt-2 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-rose-500/12 text-rose-600 dark:text-rose-300 text-[10.5px] font-bold"><svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg><span>${pdfCount} PDF</span></div>` : ''}
+          <div class="w-1 rounded-full shrink-0 ${accentColorClass} my-0.5"></div>
+          <div class="flex-1 min-w-0 flex flex-col justify-center">
+            <h3 id="iosCtxTitle" class="slot-title-wrap text-[13.5px] sm:text-sm font-bold ${isCancelled ? 'text-slate-600 dark:text-slate-300 line-through opacity-75' : 'text-slate-900 dark:text-white'} leading-snug">${escapeHtml(slot.title || (isEn ? 'Lesson' : 'Ders'))}</h3>
+            ${isCancelled ? `<div class="mt-1 flex items-center flex-wrap gap-1.5"><span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30">${isEn ? 'CANCELLED' : 'İPTAL EDİLDİ'}</span>${cancelInfo.reason ? `<span class="text-[11px] font-semibold text-rose-700 dark:text-rose-300 leading-snug">${escapeHtml(cancelInfo.reason)}</span>` : ''}</div>` : ''}
+            ${pdfCount > 0 ? `<div class="mt-1 inline-flex self-start items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-rose-500/12 text-rose-600 dark:text-rose-300 text-[10.5px] font-bold"><svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg><span>${pdfCount} PDF</span></div>` : ''}
+            ${metaParts.length > 0 ? `<p class="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate mt-0.5 leading-snug">${escapeHtml(metaParts.join(' • '))}</p>` : ''}
+            ${noteText ? `<p class="mt-1 text-[11px] text-amber-700 dark:text-amber-300 bg-amber-500/10 rounded-lg px-2 py-0.5 leading-snug line-clamp-2">${escapeHtml(noteText)}</p>` : ''}
+          </div>
+          <div class="self-center shrink-0 w-8 h-8 rounded-xl flex items-center justify-center ${noteText ? 'text-amber-500 dark:text-amber-400 bg-amber-500/12' : 'text-slate-400'}" aria-hidden="true">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg>
+          </div>
         </div>
-      </div>
-    `;
+      `;
+    }
 
     renderSlotMainPane(slot);
-    revealOverlay(originEl);
+    revealOverlay(originEl, true);
   };
 
   const openFood = (dish: BridgeFoodDish, originEl?: HTMLElement | null) => {
@@ -734,13 +1080,16 @@ function initStudentSlotContextMenu(): {
     activePane = 'main';
     ctxOpen = true;
 
+    datePillEl.innerHTML = '';
+    datePillEl.classList.add('hidden');
+
     const isEn = bridge.getState().lang === 'en';
     const hasPhoto = Boolean(dish.hasPhoto && dish.imageUrl);
     const metaLabel = [dish.dateLabel || dish.isoDate, dish.foodTypeLabel || (isEn ? 'Cafeteria Menu' : 'Yemekhane Menüsü')]
       .filter(Boolean)
       .join(' • ');
 
-    peekCardEl.classList.remove('slot-card-cancelled');
+    peekCardEl.className = 'ios-ctx-peek ios-ctx-peek-food-card ios-glass p-3.5 rounded-2xl';
     peekCardEl.innerHTML = `
       <div class="ios-ctx-peek-food">
         ${
@@ -800,7 +1149,7 @@ function initStudentSlotContextMenu(): {
 
   overlay.addEventListener('click', (e) => {
     const t = e.target as HTMLElement | null;
-    if (t === overlay || t?.classList.contains('ios-ctx-stack')) close();
+    if (t === overlay || t === backdropEl || t?.classList.contains('ios-ctx-stack')) close();
   });
 
   menuEl.addEventListener('click', async (e) => {
