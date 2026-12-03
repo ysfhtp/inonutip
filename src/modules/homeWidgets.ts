@@ -3,6 +3,7 @@ import { getBridge, type BridgeScheduleSlot, type BridgeFoodDish } from './bridg
 let initialized = false;
 let modalEl: HTMLElement | null = null;
 let cardEl: HTMLElement | null = null;
+let pinnedToDashboard = false;
 
 export function openHomeWidgetsModal(): void {
   const bridge = getBridge();
@@ -63,7 +64,7 @@ function createHomeWidgetsModal(): void {
           </span>
           <div class="min-w-0">
             <h2 id="lblWidgetsTitle" class="text-base sm:text-lg font-bold text-slate-900 dark:text-white truncate">Ana Ekran Widget Merkezi</h2>
-            <p id="lblWidgetsSub" class="text-xs text-slate-500 dark:text-slate-400 truncate">Canlı site uyumlu iOS widgetler ve ana ekran rehberi</p>
+            <p id="lblWidgetsSub" class="text-xs text-slate-500 dark:text-slate-400 truncate">Canlı widgetler ve ana ekrana hızlı kurulum</p>
           </div>
         </div>
         <button id="btnCloseWidgetsModal" type="button" class="w-8 h-8 rounded-full ios-pill-control text-slate-500 dark:text-slate-300 flex items-center justify-center transition active:scale-95 shrink-0" aria-label="Kapat">✕</button>
@@ -76,9 +77,11 @@ function createHomeWidgetsModal(): void {
 
       <!-- Footer / Install Guide -->
       <div class="px-5 py-3.5 border-t border-slate-200/60 dark:border-slate-800/80 bg-slate-50/60 dark:bg-slate-900/50 flex items-center justify-between gap-3 shrink-0">
-        <span id="lblWidgetFooterHint" class="text-xs text-slate-500 dark:text-slate-400">Safari veya Chrome ile ana ekrana ekleyin.</span>
-        <button id="btnOpenInstallFromWidgets" type="button" class="ios-press px-4 py-2 rounded-2xl bg-blue-600 hover:bg-blue-700 text-xs font-semibold text-white transition shadow-sm">
-          Uygulama Kurulumu ↗
+        <button id="btnPinToDash" type="button" class="ios-press px-3.5 py-2 rounded-2xl bg-slate-200/70 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 transition">
+          📌 Ana Sayfaya Sabitle
+        </button>
+        <button id="btnInstantAddToHomeScreen" type="button" class="ios-press px-4 py-2 rounded-2xl bg-blue-600 hover:bg-blue-700 text-xs font-semibold text-white transition shadow-sm flex items-center gap-1.5">
+          <span>📲 Ana Ekrana Ekle</span>
         </button>
       </div>
     </div>
@@ -91,12 +94,62 @@ function createHomeWidgetsModal(): void {
     if (e.target === modalEl) closeHomeWidgetsModal();
   });
   document.getElementById('btnCloseWidgetsModal')?.addEventListener('click', closeHomeWidgetsModal);
-  document.getElementById('btnOpenInstallFromWidgets')?.addEventListener('click', () => {
+  
+  document.getElementById('btnInstantAddToHomeScreen')?.addEventListener('click', () => {
     closeHomeWidgetsModal();
     window.setTimeout(() => {
-      document.getElementById('btnOpenInstallModal')?.click();
+      // Try triggering native install prompt if available, otherwise open install modal
+      const btnInstall = document.getElementById('btnInstallApp') || document.getElementById('btnOpenInstallModal');
+      if (btnInstall) {
+        (btnInstall as HTMLElement).click();
+      } else {
+        document.getElementById('btnOpenInstallModal')?.click();
+      }
     }, 200);
   });
+
+  document.getElementById('btnPinToDash')?.addEventListener('click', () => {
+    pinnedToDashboard = !pinnedToDashboard;
+    const btn = document.getElementById('btnPinToDash');
+    if (btn) {
+      btn.textContent = pinnedToDashboard ? '✅ Sabitlendi' : '📌 Ana Sayfaya Sabitle';
+      btn.className = pinnedToDashboard
+        ? 'ios-press px-3.5 py-2 rounded-2xl bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-xs font-semibold transition'
+        : 'ios-press px-3.5 py-2 rounded-2xl bg-slate-200/70 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 transition';
+    }
+    getBridge()?.showToast(pinnedToDashboard ? 'Widget ana sayfaya sabitlendi' : 'Sabitleme kaldırıldı');
+    updateDashboardPinnedWidget(pinnedToDashboard);
+  });
+}
+
+function updateDashboardPinnedWidget(pinned: boolean): void {
+  const existing = document.getElementById('dashboardPinnedWidgetBanner');
+  if (pinned) {
+    if (!existing) {
+      const appMain = document.getElementById('appMain');
+      if (appMain) {
+        const banner = document.createElement('div');
+        banner.id = 'dashboardPinnedWidgetBanner';
+        banner.className = 'mb-4 ios-glass rounded-2xl p-4 border border-blue-500/30 shadow-md bg-gradient-to-r from-blue-500/10 via-indigo-500/10 to-transparent flex items-center justify-between gap-3 animate-fade-in';
+        banner.innerHTML = `
+          <div class="flex items-center gap-3 min-w-0">
+            <span class="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center text-sm font-bold shadow-sm shrink-0">⭐</span>
+            <div class="min-w-0">
+              <h4 class="text-xs font-bold text-slate-900 dark:text-white truncate">Sabitlenmiş Canlı Widget Paneli</h4>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">Tüm gün dersleri ve hızlı erişim aktif</p>
+            </div>
+          </div>
+          <button id="btnOpenWidgetsFromBanner" type="button" class="ios-press px-3 py-1.5 rounded-xl bg-blue-600 text-white text-[11px] font-semibold shrink-0 transition">
+            Widgetlar ↗
+          </button>
+        `;
+        appMain.insertBefore(banner, appMain.firstChild);
+        banner.querySelector('#btnOpenWidgetsFromBanner')?.addEventListener('click', openHomeWidgetsModal);
+      }
+    }
+  } else {
+    existing?.remove();
+  }
 }
 
 function renderWidgetContent(): void {
@@ -171,7 +224,22 @@ function renderWidgetContent(): void {
     : `<div class="bg-white/60 dark:bg-slate-800/60 rounded-xl p-3 text-xs text-slate-600 dark:text-slate-300 font-medium text-center">${isEn ? 'Cafeteria menu not published for today yet.' : 'Bugün için yemekhane menüsü henüz yayınlanmadı.'}</div>`;
 
   body.innerHTML = `
-    <!-- Section 1: iOS Widget Pinned Cards -->
+    <!-- One-Tap Add to Home Screen Banner inside modal -->
+    <div class="bg-gradient-to-r from-blue-600 to-indigo-600 rounded-2xl p-4 text-white shadow-lg space-y-2.5">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-bold uppercase tracking-wider bg-white/20 px-2.5 py-0.5 rounded-full">PWA Widget Hub</span>
+        <span class="text-xs font-mono">İnönü Tıp D1</span>
+      </div>
+      <h3 class="text-sm sm:text-base font-bold leading-snug">Bu Programı Telefonun Ana Ekranına Uygulama Olarak Ekleyin</h3>
+      <p class="text-xs text-white/80 leading-relaxed">
+        Tek dokunuşla ana ekranınıza ekleyerek tam ekran, çevrimdışı ve widget görünümlü hızlı erişime sahip olun.
+      </p>
+      <button id="btnModalTriggerPrompt" type="button" class="ios-press w-full py-2.5 rounded-xl bg-white text-blue-700 font-bold text-xs shadow transition active:scale-95">
+        📲 Şimdi Ana Ekrana Ekle
+      </button>
+    </div>
+
+    <!-- Section 2: iOS Widget Pinned Cards -->
     <div class="space-y-4">
       <div class="flex items-center justify-between">
         <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -244,28 +312,14 @@ function renderWidgetContent(): void {
         </div>
       </div>
     </div>
-
-    <!-- Section 2: How to add to Phone Home Screen -->
-    <div class="space-y-3 pt-2">
-      <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-        ${isEn ? 'Adding Widgets & App to Phone' : 'Telefonun Ana Ekranına Kurulum Rehberi'}
-      </h3>
-      <div class="space-y-2.5 text-xs text-slate-700 dark:text-slate-300 bg-slate-100/70 dark:bg-slate-800/50 rounded-2xl p-4 leading-relaxed">
-        <div class="flex items-start gap-2.5">
-          <span class="w-5 h-5 rounded-full bg-blue-500/20 text-blue-700 dark:text-blue-300 shrink-0 flex items-center justify-center font-bold text-[11px]">1</span>
-          <p><strong>iPhone (iOS):</strong> Safari tarayıcısında bu sayfayı açın, alt kısımdaki <strong>Paylaş</strong> simgesine dokunup <strong>"Ana Ekrana Ekle"</strong> seçeneğini seçin. Uygulama tıpkı yerli bir iOS uygulaması gibi ana ekranınıza yerleşecektir.</p>
-        </div>
-        <div class="flex items-start gap-2.5">
-          <span class="w-5 h-5 rounded-full bg-blue-500/20 text-blue-700 dark:text-blue-300 shrink-0 flex items-center justify-center font-bold text-[11px]">2</span>
-          <p><strong>Android:</strong> Chrome tarayıcısında sağ üstteki üç nokta menüsünden (<strong>⋮</strong>) <strong>"Ana ekrana ekle"</strong> veya <strong>"Uygulamayı yükle"</strong> diyerek ana ekranınıza sabitleyin.</p>
-        </div>
-        <div class="flex items-start gap-2.5">
-          <span class="w-5 h-5 rounded-full bg-blue-500/20 text-blue-700 dark:text-blue-300 shrink-0 flex items-center justify-center font-bold text-[11px]">3</span>
-          <p><strong>Widget Erişimi:</strong> Uygulamayı ana ekranınıza ekledikten sonra açtığınızda yukarıdaki tüm günün dersleri, sıradaki ders ve yemek menüsü widgetleri site temasına tam uyumlu olarak her an cebinizde sunulur.</p>
-        </div>
-      </div>
-    </div>
   `;
+
+  document.getElementById('btnModalTriggerPrompt')?.addEventListener('click', () => {
+    closeHomeWidgetsModal();
+    window.setTimeout(() => {
+      document.getElementById('btnOpenInstallModal')?.click();
+    }, 200);
+  });
 }
 
 function escapeHtml(s: string): string {
@@ -297,7 +351,7 @@ export function initHomeWidgets(): void {
         </span>
         <div class="min-w-0">
           <p class="text-xs font-bold text-slate-900 dark:text-white truncate">Ana Ekran Widget Merkezi</p>
-          <p class="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">Tüm gün dersleri ve site uyumlu widgetlar</p>
+          <p class="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">Tüm gün dersleri ve tek dokunuşla ekleme</p>
         </div>
       </div>
       <button id="btnOpenHomeWidgetsSettings" type="button" class="ios-press min-h-[44px] px-3.5 py-2 rounded-2xl bg-blue-500/15 hover:bg-blue-500/25 text-xs font-semibold text-blue-700 dark:text-blue-300 shrink-0 transition whitespace-nowrap">
