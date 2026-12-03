@@ -2210,56 +2210,15 @@ html.dark .instructor-inline-btn:focus-visible {
   position: relative;
   overflow: hidden;
   transform: scale(0.962) !important;
-  transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s ease, border-color 0.25s ease !important;
-  border-color: color-mix(in oklab, var(--palette-accent, #2563eb) 46%, transparent) !important;
-  box-shadow: 0 0 0 1.5px color-mix(in oklab, var(--palette-accent, #2563eb) 38%, transparent), 0 12px 32px -6px rgba(15, 23, 42, 0.18) !important;
+  transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1) !important;
   user-select: none !important;
   -webkit-user-select: none !important;
   -webkit-touch-callout: none !important;
 }
 .dark .slot-card-arming {
-  border-color: color-mix(in oklab, var(--palette-accent-active-dark, #38bdf8) 48%, transparent) !important;
-  box-shadow: 0 0 0 1.5px color-mix(in oklab, var(--palette-accent-active-dark, #38bdf8) 42%, transparent), 0 14px 36px -6px rgba(0, 0, 0, 0.62) !important;
+  transform: scale(0.962) !important;
 }
-@keyframes slotArmingEdgeGlow {
-  0% {
-    opacity: 0;
-    transform: translate3d(-45%, 0, 0);
-  }
-  28% {
-    opacity: 0.9;
-  }
-  100% {
-    opacity: 0.45;
-    transform: translate3d(55%, 0, 0);
-  }
-}
-.slot-tilt-card.slot-card-arming::after,
-.food-dish-interactive.slot-card-arming::after {
-  content: "";
-  display: block;
-  position: absolute;
-  inset: -1px;
-  border-radius: inherit;
-  pointer-events: none;
-  z-index: 2;
-  background: linear-gradient(
-    112deg,
-    transparent 18%,
-    color-mix(in oklab, var(--palette-accent-active-light, #2563eb) 16%, rgba(255, 255, 255, 0.45)) 48%,
-    transparent 76%
-  );
-  animation: slotArmingEdgeGlow 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-.dark .slot-tilt-card.slot-card-arming::after,
-.dark .food-dish-interactive.slot-card-arming::after {
-  background: linear-gradient(
-    112deg,
-    transparent 18%,
-    color-mix(in oklab, var(--palette-accent-active-dark, #38bdf8) 22%, rgba(255, 255, 255, 0.28)) 48%,
-    transparent 76%
-  );
-}
+
 
 @keyframes waBackdropIn {
   from { opacity: 0; }
