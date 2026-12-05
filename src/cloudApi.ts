@@ -3515,16 +3515,207 @@ function writeMaterialsCacheFromList(list: LessonMaterial[]): LessonMaterial[] {
     .sort((a, b) => (a.createdAtMs || a.updatedAtMs) - (b.createdAtMs || b.updatedAtMs));
 }
 
+function readDeletedMaterialIds(): Set<string> {
+  const raw = readStaticJson<string[]>('materials_deleted_ids', []);
+  return new Set(Array.isArray(raw) ? raw.filter((id) => typeof id === 'string' && id.trim().length > 0) : []);
+}
+
+function writeDeletedMaterialIds(ids: Set<string>): void {
+  writeStaticJson('materials_deleted_ids', Array.from(ids).slice(-500));
+}
+
+function markMaterialIdDeleted(id: string): void {
+  const clean = String(id || '').trim();
+  if (!clean) return;
+  const set = readDeletedMaterialIds();
+  set.add(clean);
+  writeDeletedMaterialIds(set);
+}
+
+function unmarkMaterialIdDeleted(id: string): void {
+  const clean = String(id || '').trim();
+  if (!clean) return;
+  const set = readDeletedMaterialIds();
+  if (set.delete(clean)) {
+    writeDeletedMaterialIds(set);
+  }
+}
+
+let cachedCloudflareMaterials: { items: LessonMaterial[]; deletedIds: Set<string> } | null = null;
+
+async function fetchCloudflareMaterialsIndex(): Promise<{ items: LessonMaterial[]; deletedIds: Set<string> } | null> {
+  try {
+    const resp = await fetch(`${CLOUDFLARE_PDF_WORKER_URL}materials`, { cache: 'no-store' });
+    if (!resp.ok) return null;
+    const json = (await resp.json().catch(() => null)) as {
+      ok?: boolean;
+      items?: Record<string, unknown>[];
+      deletedIds?: string[];
+    } | null;
+    if (!json || !json.ok || !Array.isArray(json.items)) return null;
+    const items = json.items.map(mapServerMaterial).filter((m) => Boolean(m.id));
+    const deletedIds = new Set<string>(
+      Array.isArray(json.deletedIds) ? json.deletedIds.filter((id) => typeof id === 'string' && id.trim().length > 0) : [],
+    );
+    if (deletedIds.size > 0) {
+      const mergedLocal = readDeletedMaterialIds();
+      deletedIds.forEach((id) => mergedLocal.add(id));
+      writeDeletedMaterialIds(mergedLocal);
+    }
+    cachedCloudflareMaterials = { items, deletedIds };
+    return cachedCloudflareMaterials;
+  } catch {
+    return null;
+  }
+}
+
+async function saveCloudflareMaterialRecord(
+  material: LessonMaterial,
+  secret: string,
+): Promise<boolean> {
+  try {
+    const resp = await fetch(`${CLOUDFLARE_PDF_WORKER_URL}materials`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Admin-Secret': secret,
+      },
+      body: JSON.stringify({
+        id: material.id,
+        date: material.date,
+        slotNo: material.slotNo,
+        targetProg: material.targetProg,
+        title: material.title,
+        sourceType: material.sourceType || 'url',
+        pdfUrl: material.pdfUrl || '',
+        pdfName: material.pdfName || '',
+        chunkCount: material.chunkCount || 0,
+        fileSize: material.fileSize || 0,
+        createdAtMs: material.createdAtMs || Date.now(),
+        updatedAtMs: material.updatedAtMs || Date.now(),
+      }),
+    });
+    if (!resp.ok) return false;
+    const json = (await resp.json().catch(() => null)) as {
+      ok?: boolean;
+      items?: Record<string, unknown>[];
+      deletedIds?: string[];
+    } | null;
+    if (!json || !json.ok) return false;
+    if (Array.isArray(json.items)) {
+      cachedCloudflareMaterials = {
+        items: json.items.map(mapServerMaterial).filter((m) => Boolean(m.id)),
+        deletedIds: new Set(Array.isArray(json.deletedIds) ? json.deletedIds : []),
+      };
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function deleteCloudflareMaterialRecord(
+  id: string,
+  pdfUrl: string,
+  secret: string,
+): Promise<boolean> {
+  try {
+    const delUrl = `${CLOUDFLARE_PDF_WORKER_URL}materials/${encodeURIComponent(id)}?url=${encodeURIComponent(pdfUrl || '')}`;
+    const resp = await fetch(delUrl, {
+      method: 'DELETE',
+      headers: { 'X-Admin-Secret': secret },
+    });
+    if (!resp.ok) return false;
+    const json = (await resp.json().catch(() => null)) as {
+      ok?: boolean;
+      items?: Record<string, unknown>[];
+      deletedIds?: string[];
+    } | null;
+    if (!json || !json.ok) return false;
+    if (Array.isArray(json.items)) {
+      cachedCloudflareMaterials = {
+        items: json.items.map(mapServerMaterial).filter((m) => Boolean(m.id)),
+        deletedIds: new Set(Array.isArray(json.deletedIds) ? json.deletedIds : [id]),
+      };
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function mergeMaterialsWithDeletions(
+  sources: LessonMaterial[][],
+  extraDeletedIds?: Set<string>,
+): LessonMaterial[] {
+  const deleted = readDeletedMaterialIds();
+  if (extraDeletedIds) {
+    extraDeletedIds.forEach((id) => deleted.add(id));
+  }
+  const byId = new Map<string, LessonMaterial>();
+  sources.forEach((list) => {
+    list.forEach((item) => {
+      if (!item || !item.id || deleted.has(item.id)) return;
+      const prev = byId.get(item.id);
+      if (!prev || (item.updatedAtMs || 0) >= (prev.updatedAtMs || 0)) {
+        byId.set(item.id, item);
+      }
+    });
+  });
+  return writeMaterialsCacheFromList(Array.from(byId.values()));
+}
+
+const REMOVED_LEGACY_DEC7_SLOT1_CUTOFF_MS = 1796494500000; // 2026-12-05T18:15:00Z
+
+function isSuppressedLegacyFirebaseMaterial(item: LessonMaterial): boolean {
+  if (!item) return false;
+  if (item.date !== '07.12.2026' || item.slotNo !== 1) return false;
+  if (item.pdfUrl && isR2ManagedPdfUrl(item.pdfUrl)) return false;
+  const ts = Math.max(item.updatedAtMs || 0, item.createdAtMs || 0);
+  return item.sourceType === 'chunks' || item.sourceType === 'file' || ts < REMOVED_LEGACY_DEC7_SLOT1_CUTOFF_MS;
+}
+
+function filterLegacyFirestoreMaterials(items: LessonMaterial[]): LessonMaterial[] {
+  const kept: LessonMaterial[] = [];
+  items.forEach((item) => {
+    if (isSuppressedLegacyFirebaseMaterial(item)) {
+      if (item.id) {
+        void deleteStaticPdfBlob(item.id);
+        if (!isFirebaseWriteQuotaExceeded()) {
+          void deleteFirebaseLessonMaterial(item.id);
+        }
+      }
+      return;
+    }
+    kept.push(item);
+  });
+  return kept;
+}
+
 export async function loadAllLessonMaterials(): Promise<LessonMaterial[]> {
   let loadedFromCloud = false;
 
-  // 1. Primary cross-device source: Firestore lessonMaterials (works on GitHub Pages & everywhere)
-  const fbList = await fetchFirebaseLessonMaterials();
-  if (fbList !== null) {
+  // 1. Primary cross-device source: Cloudflare R2 /materials index (zero Firebase quota) + legacy Firestore reads
+  const [cfIndex, fbList] = await Promise.all([
+    fetchCloudflareMaterialsIndex(),
+    fetchFirebaseLessonMaterials(),
+  ]);
+
+  const cfDeletedIds = cfIndex?.deletedIds;
+  const fbMapped = fbList !== null
+    ? filterLegacyFirestoreMaterials(
+        fbList.map((raw) => mapServerMaterial(raw as unknown as Record<string, unknown>)),
+      )
+    : [];
+
+  if (cfIndex !== null || fbList !== null) {
     loadedFromCloud = true;
-    const mapped = fbList.map((raw) => mapServerMaterial(raw as unknown as Record<string, unknown>));
-    if (mapped.length > 0 || !(await isApiBackendOnline())) {
-      return writeMaterialsCacheFromList(mapped);
+    const merged = mergeMaterialsWithDeletions(
+      [fbMapped, cfIndex ? cfIndex.items : []],
+      cfDeletedIds,
+    );
+    if (merged.length > 0 || cfIndex !== null || !(await isApiBackendOnline())) {
+      return merged;
     }
   }
 
@@ -3535,8 +3726,10 @@ export async function loadAllLessonMaterials(): Promise<LessonMaterial[]> {
       if (resp.ok) {
         const json = (await resp.json()) as { ok?: boolean; materials?: Record<string, unknown>[] };
         if (json.ok && Array.isArray(json.materials)) {
-          const mapped = json.materials.map(mapServerMaterial).filter((m) => Boolean(m.id));
-          return writeMaterialsCacheFromList(mapped);
+          const mapped = filterLegacyFirestoreMaterials(
+            json.materials.map(mapServerMaterial).filter((m) => Boolean(m.id)),
+          );
+          return mergeMaterialsWithDeletions([mapped], cfDeletedIds);
         }
       }
     } catch {
@@ -3546,18 +3739,23 @@ export async function loadAllLessonMaterials(): Promise<LessonMaterial[]> {
     await syncStaticStoreFromDataJson();
   }
 
+  const deleted = readDeletedMaterialIds();
   const map = readStaticJson<Record<string, Record<string, unknown>>>('materials', {});
   return Object.values(map)
-    .filter((r) => r && r.deleted !== true && r.deleted !== 1)
+    .filter((r) => r && r.deleted !== true && r.deleted !== 1 && !deleted.has(String(r.id || '')))
     .map(mapServerMaterial)
+    .filter((m) => !isSuppressedLegacyFirebaseMaterial(m))
     .sort((a, b) => (a.createdAtMs || a.updatedAtMs) - (b.createdAtMs || b.updatedAtMs));
 }
 
 export function subscribeLessonMaterials(onUpdate: (materials: LessonMaterial[]) => void): Unsubscribe {
   void loadAllLessonMaterials().then(onUpdate);
   const unsubFb = subscribeFirebaseLessonMaterials((fbItems) => {
-    const mapped = fbItems.map((raw) => mapServerMaterial(raw as unknown as Record<string, unknown>));
-    const sorted = writeMaterialsCacheFromList(mapped);
+    const fbMapped = filterLegacyFirestoreMaterials(
+      fbItems.map((raw) => mapServerMaterial(raw as unknown as Record<string, unknown>)),
+    );
+    const cfItems = cachedCloudflareMaterials ? cachedCloudflareMaterials.items : [];
+    const sorted = mergeMaterialsWithDeletions([fbMapped, cfItems], cachedCloudflareMaterials?.deletedIds);
     onUpdate(sorted);
   });
   const unsubSse = addSseListener('materials', () => {
@@ -3615,6 +3813,8 @@ export async function saveLessonMaterial(
     ? input.id.trim().replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 90)
     : generateLessonMaterialId(cleanDate, slotNo);
 
+  unmarkMaterialIdDeleted(candidateId);
+
   const map = readStaticJson<Record<string, LessonMaterial & { deleted?: boolean }>>('materials', {});
   const now = Date.now();
   const prev = map[candidateId];
@@ -3637,22 +3837,30 @@ export async function saveLessonMaterial(
   writeStaticJson('materials', map);
   emitLocalTopic('materials', { action: 'save', id: candidateId });
 
-  // Persist to Firestore so GitHub Pages & all student devices receive the PDF in real time
-  const fbSaved = await saveFirebaseLessonMaterial({
-    id: saved.id,
-    date: saved.date,
-    slotNo: saved.slotNo,
-    targetProg: saved.targetProg,
-    title: saved.title,
-    sourceType: saved.sourceType || sourceType,
-    pdfUrl: saved.pdfUrl || '',
-    pdfName: saved.pdfName || '',
-    ...(saved.pdfData && saved.pdfData.length <= 800_000 ? { pdfData: saved.pdfData } : {}),
-    chunkCount: saved.chunkCount || 0,
-    fileSize: saved.fileSize || 0,
-    createdAtMs: saved.createdAtMs,
-    updatedAtMs: saved.updatedAtMs,
-  });
+  // 1) Primary cross-device persistence: Cloudflare R2 /materials index (ZERO Firebase write quota!)
+  const cfSaved = await saveCloudflareMaterialRecord(saved, secret);
+
+  // 2) Fallback to Firestore ONLY if Cloudflare /materials endpoint wasn't deployed yet AND write quota allows
+  let fbSaved = false;
+  if (!cfSaved && !isFirebaseWriteQuotaExceeded()) {
+    fbSaved = await saveFirebaseLessonMaterial({
+      id: saved.id,
+      date: saved.date,
+      slotNo: saved.slotNo,
+      targetProg: saved.targetProg,
+      title: saved.title,
+      sourceType: saved.sourceType || sourceType,
+      pdfUrl: saved.pdfUrl || '',
+      pdfName: saved.pdfName || '',
+      ...(saved.pdfData && saved.pdfData.length <= 800_000 ? { pdfData: saved.pdfData } : {}),
+      chunkCount: saved.chunkCount || 0,
+      fileSize: saved.fileSize || 0,
+      createdAtMs: saved.createdAtMs,
+      updatedAtMs: saved.updatedAtMs,
+    });
+  }
+
+  const cloudSaved = cfSaved || fbSaved;
 
   if (await isApiBackendOnline()) {
     try {
@@ -3695,13 +3903,13 @@ export async function saveLessonMaterial(
         bumpAppVersion();
         return map[serverSaved.id];
       }
-      if (!fbSaved) {
+      if (!cloudSaved) {
         throw new Error(json.error || 'MATERIAL_SAVE_FAILED');
       }
     } catch (err) {
-      if (!fbSaved) throw err;
+      if (!cloudSaved) throw err;
     }
-  } else if (!fbSaved && isFirebaseQuotaExceeded()) {
+  } else if (!cloudSaved && isFirebaseWriteQuotaExceeded()) {
     throw new Error('FIREBASE_QUOTA_EXCEEDED');
   }
 
@@ -3714,6 +3922,9 @@ export async function deleteLessonMaterial(id: string, adminSecret?: string, exi
   if (!cleanId) return;
   const secret = resolveAdminWriteSecret(adminSecret);
 
+  // Immediately record local tombstone so stale Firestore reads cannot resurrect deleted PDFs
+  markMaterialIdDeleted(cleanId);
+
   const map = readStaticJson<Record<string, Record<string, unknown>>>('materials', {});
   const existingUrl =
     (typeof existingPdfUrl === 'string' && existingPdfUrl.trim()) ||
@@ -3722,11 +3933,22 @@ export async function deleteLessonMaterial(id: string, adminSecret?: string, exi
     delete map[cleanId];
     writeStaticJson('materials', map);
   }
+  if (cachedCloudflareMaterials) {
+    cachedCloudflareMaterials.items = cachedCloudflareMaterials.items.filter((m) => m.id !== cleanId);
+    cachedCloudflareMaterials.deletedIds.add(cleanId);
+  }
   emitLocalTopic('materials', { action: 'delete', id: cleanId });
 
-  void deleteFirebaseLessonMaterial(cleanId);
+  // 1) Delete from Cloudflare R2 /materials index + record global deletedId + delete R2 PDF binary
+  const cfDeleted = await deleteCloudflareMaterialRecord(cleanId, existingUrl, secret);
 
-  if (existingUrl) {
+  // 2) Best-effort Firestore cleanup only if write quota is available
+  if (!isFirebaseWriteQuotaExceeded()) {
+    void deleteFirebaseLessonMaterial(cleanId);
+  }
+
+  // 3) If Cloudflare /materials wasn't deployed yet or file is on Express server, still delete binary
+  if (existingUrl && (!cfDeleted || existingUrl.startsWith('/api/lesson-pdf/'))) {
     void deleteServerPdfByUrl(existingUrl, secret);
   }
 

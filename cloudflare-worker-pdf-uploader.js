@@ -6,6 +6,7 @@
 // 3. Optional env variable: R2_PUBLIC_BASE_URL (e.g. "https://pub-xxxx.r2.dev" - if omitted, streams via Worker GET)
 
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024; // 50 MB max per PDF
+const MATERIALS_META_KEY = '_meta/materials.json';
 
 function corsHeaders() {
   return {
@@ -82,6 +83,68 @@ function extractR2Key(urlParam, nameParam) {
   return '';
 }
 
+async function readMaterialsIndex(bucket) {
+  try {
+    const obj = await bucket.get(MATERIALS_META_KEY);
+    if (!obj) {
+      return { items: [], deletedIds: [], updatedAtMs: 0 };
+    }
+    const parsed = await obj.json();
+    const items = Array.isArray(parsed?.items) ? parsed.items : [];
+    const deletedIds = Array.isArray(parsed?.deletedIds)
+      ? parsed.deletedIds.filter((id) => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id))
+      : [];
+    return {
+      items,
+      deletedIds,
+      updatedAtMs: Number(parsed?.updatedAtMs) || 0,
+    };
+  } catch {
+    return { items: [], deletedIds: [], updatedAtMs: 0 };
+  }
+}
+
+async function writeMaterialsIndex(bucket, data) {
+  const payload = {
+    items: Array.isArray(data.items) ? data.items.slice(-500) : [],
+    deletedIds: Array.isArray(data.deletedIds) ? Array.from(new Set(data.deletedIds)).slice(-500) : [],
+    updatedAtMs: Date.now(),
+  };
+  await bucket.put(MATERIALS_META_KEY, JSON.stringify(payload), {
+    httpMetadata: {
+      contentType: 'application/json; charset=utf-8',
+      cacheControl: 'no-store',
+    },
+  });
+  return payload;
+}
+
+function normalizeMaterialRecord(raw) {
+  const id = String(raw?.id || '').trim();
+  const date = String(raw?.date || '').trim().slice(0, 20);
+  const title = String(raw?.title || '').trim().slice(0, 140);
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id) || date.length < 8 || !title) {
+    return null;
+  }
+  const progRaw = String(raw?.targetProg || '').trim().toLowerCase();
+  const targetProg = progRaw === 'en' ? 'en' : progRaw === 'tr' ? 'tr' : '';
+  const now = Date.now();
+  return {
+    id,
+    date,
+    slotNo: Math.max(1, Math.min(20, Math.round(Number(raw?.slotNo) || 1))),
+    targetProg,
+    title,
+    sourceType: String(raw?.sourceType || 'url').trim().slice(0, 16) || 'url',
+    pdfUrl: String(raw?.pdfUrl || '').trim().slice(0, 2048),
+    pdfName: String(raw?.pdfName || '').trim().slice(0, 200),
+    chunkCount: Math.max(0, Math.min(80, Math.round(Number(raw?.chunkCount) || 0))),
+    fileSize: Math.max(0, Math.min(300_000_000, Math.round(Number(raw?.fileSize) || 0))),
+    createdAtMs: Math.max(1, Math.floor(Number(raw?.createdAtMs) || now)),
+    updatedAtMs: Math.max(1, Math.floor(Number(raw?.updatedAtMs) || now)),
+  };
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === 'OPTIONS') {
@@ -93,14 +156,38 @@ export default {
     }
 
     const reqUrl = new URL(request.url);
+    const cleanPath = reqUrl.pathname.replace(/^\/+|\/+$/g, '');
+
+    // Public GET /materials metadata index (zero Firebase quota)
+    if ((request.method === 'GET' || request.method === 'HEAD') && cleanPath === 'materials') {
+      const idx = await readMaterialsIndex(env.MY_BUCKET);
+      return new Response(
+        request.method === 'HEAD'
+          ? null
+          : JSON.stringify({
+              ok: true,
+              items: idx.items,
+              deletedIds: idx.deletedIds,
+              updatedAtMs: idx.updatedAtMs,
+            }),
+        {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'no-store',
+            ...corsHeaders(),
+          },
+        },
+      );
+    }
 
     // Public read stream for stored lesson PDFs
     if (request.method === 'GET' || request.method === 'HEAD') {
       const rawPathKey = decodeURIComponent(reqUrl.pathname.replace(/^\/+/, ''));
       if (!rawPathKey) {
-        return jsonResponse({ ok: true, service: 'inonu-pdf-uploader' }, 200);
+        return jsonResponse({ ok: true, service: 'inonu-pdf-uploader', materialsIndex: true }, 200);
       }
-      if (rawPathKey.includes('..')) {
+      if (rawPathKey.includes('..') || rawPathKey.startsWith('_meta/')) {
         return jsonResponse({ ok: false, error: 'INVALID_KEY' }, 400);
       }
       const object = await env.MY_BUCKET.get(rawPathKey);
@@ -121,6 +208,65 @@ export default {
 
     if (!(await verifySecret(request, env))) {
       return jsonResponse({ ok: false, error: 'UNAUTHORIZED' }, 401);
+    }
+
+    // Admin POST /materials -> upsert material metadata in R2 (zero Firebase quota)
+    if (request.method === 'POST' && cleanPath === 'materials') {
+      let body = null;
+      try {
+        body = await request.json();
+      } catch {
+        return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
+      }
+      const rec = normalizeMaterialRecord(body);
+      if (!rec) {
+        return jsonResponse({ ok: false, error: 'INVALID_MATERIAL' }, 400);
+      }
+      const idx = await readMaterialsIndex(env.MY_BUCKET);
+      const nextItems = idx.items.filter((m) => m && m.id !== rec.id);
+      nextItems.push(rec);
+      const nextDeleted = idx.deletedIds.filter((id) => id !== rec.id);
+      const savedIdx = await writeMaterialsIndex(env.MY_BUCKET, {
+        items: nextItems,
+        deletedIds: nextDeleted,
+      });
+      return jsonResponse({
+        ok: true,
+        material: rec,
+        items: savedIdx.items,
+        deletedIds: savedIdx.deletedIds,
+      });
+    }
+
+    // Admin DELETE /materials/<id> -> remove from R2 index, record tombstone, & delete PDF object
+    if (request.method === 'DELETE' && cleanPath.startsWith('materials/')) {
+      const matId = decodeURIComponent(cleanPath.slice('materials/'.length)).trim();
+      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(matId)) {
+        return jsonResponse({ ok: false, error: 'INVALID_MATERIAL_ID' }, 400);
+      }
+      const idx = await readMaterialsIndex(env.MY_BUCKET);
+      const existing = idx.items.find((m) => m && m.id === matId);
+      const pdfUrlParam = reqUrl.searchParams.get('url') || existing?.pdfUrl || '';
+      const r2Key = extractR2Key(pdfUrlParam, reqUrl.searchParams.get('name'));
+      if (r2Key && !r2Key.startsWith('_meta/') && r2Key !== 'materials' && !r2Key.startsWith('materials/')) {
+        try {
+          await env.MY_BUCKET.delete(r2Key);
+        } catch {
+          // Best-effort file cleanup
+        }
+      }
+      const nextItems = idx.items.filter((m) => m && m.id !== matId);
+      const nextDeleted = idx.deletedIds.includes(matId) ? idx.deletedIds : [...idx.deletedIds, matId];
+      const savedIdx = await writeMaterialsIndex(env.MY_BUCKET, {
+        items: nextItems,
+        deletedIds: nextDeleted,
+      });
+      return jsonResponse({
+        ok: true,
+        deleted: matId,
+        items: savedIdx.items,
+        deletedIds: savedIdx.deletedIds,
+      });
     }
 
     if (request.method === 'POST') {
@@ -176,7 +322,7 @@ export default {
 
     if (request.method === 'DELETE') {
       const key = extractR2Key(reqUrl.searchParams.get('url'), reqUrl.searchParams.get('name'));
-      if (!key) {
+      if (!key || key.startsWith('_meta/')) {
         return jsonResponse({ ok: false, error: 'MISSING_KEY' }, 400);
       }
       await env.MY_BUCKET.delete(key);
