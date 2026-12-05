@@ -1170,21 +1170,57 @@ body {
 
 /* Yemekhane & Daily Directional Day Slide Animations */
 @keyframes daySlideNext {
-  from {
+  0% {
     opacity: 0;
-    transform: translate3d(28px, 0, 0) scale(0.986);
+    transform: translate3d(32px, 0, 0) scale(0.982);
   }
-  to {
+  72% {
+    opacity: 1;
+    transform: translate3d(-2px, 0, 0) scale(1.002);
+  }
+  100% {
     opacity: 1;
     transform: translate3d(0, 0, 0) scale(1);
   }
 }
 @keyframes daySlidePrev {
-  from {
+  0% {
     opacity: 0;
-    transform: translate3d(-28px, 0, 0) scale(0.986);
+    transform: translate3d(-32px, 0, 0) scale(0.982);
   }
-  to {
+  72% {
+    opacity: 1;
+    transform: translate3d(2px, 0, 0) scale(1.002);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+@keyframes cardSpringSlideNext {
+  0% {
+    opacity: 0;
+    transform: translate3d(34px, 0, 0) scale(0.975);
+  }
+  70% {
+    opacity: 1;
+    transform: translate3d(-2.5px, 0, 0) scale(1.004);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+@keyframes cardSpringSlidePrev {
+  0% {
+    opacity: 0;
+    transform: translate3d(-34px, 0, 0) scale(0.975);
+  }
+  70% {
+    opacity: 1;
+    transform: translate3d(2.5px, 0, 0) scale(1.004);
+  }
+  100% {
     opacity: 1;
     transform: translate3d(0, 0, 0) scale(1);
   }
@@ -1201,20 +1237,83 @@ body {
 }
 .food-slide-next,
 .daily-slots-next {
-  animation: daySlideNext 0.34s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)) both;
+  animation: daySlideNext 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .food-slide-prev,
 .daily-slots-prev {
-  animation: daySlidePrev 0.34s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)) both;
+  animation: daySlidePrev 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.day-card-slide-next {
+  animation: cardSpringSlideNext 0.38s cubic-bezier(0.22, 1, 0.36, 1) var(--slide-delay, 0ms) both;
+  will-change: transform, opacity;
+}
+.day-card-slide-prev {
+  animation: cardSpringSlidePrev 0.38s cubic-bezier(0.22, 1, 0.36, 1) var(--slide-delay, 0ms) both;
+  will-change: transform, opacity;
 }
 .food-mode-morph {
   animation: foodModeMorph 0.32s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)) both;
 }
 .food-header-next {
-  animation: foodCalLabelNext 0.26s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)) both;
+  animation: foodCalLabelNext 0.28s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)) both;
 }
 .food-header-prev {
-  animation: foodCalLabelPrev 0.26s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)) both;
+  animation: foodCalLabelPrev 0.28s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)) both;
+}
+
+/* Micro-Feedback Animations (Note & PDF Save) */
+@keyframes microBtnPop {
+  0% { transform: scale(0.94); }
+  45% { transform: scale(1.045); }
+  100% { transform: scale(1); }
+}
+@keyframes microCheckDraw {
+  from {
+    stroke-dashoffset: 24;
+    opacity: 0.4;
+  }
+  to {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+@keyframes microBadgePop {
+  0% {
+    transform: scale(0.86);
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55);
+  }
+  45% {
+    transform: scale(1.16);
+    box-shadow: 0 0 0 7px rgba(16, 185, 129, 0);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
+  }
+}
+.micro-btn-saved {
+  background: linear-gradient(135deg, #10b981, #059669) !important;
+  color: #ffffff !important;
+  border-color: rgba(16, 185, 129, 0.55) !important;
+  box-shadow: 0 8px 22px -6px rgba(16, 185, 129, 0.58) !important;
+  animation: microBtnPop 0.36s cubic-bezier(0.22, 1.28, 0.36, 1) both !important;
+}
+.micro-check-svg path {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 0;
+  animation: microCheckDraw 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.micro-badge-pop {
+  animation: microBadgePop 0.62s cubic-bezier(0.22, 1.24, 0.36, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .day-card-slide-next,
+  .day-card-slide-prev,
+  .micro-btn-saved,
+  .micro-badge-pop,
+  .micro-check-svg path {
+    animation: none !important;
+  }
 }
 
 .palette-card {

@@ -3247,8 +3247,14 @@ function uploadPdfToCloudflareWorker(
   cleanFileName: string,
   secret: string,
   onProgress: (percent: number, loadedBytes: number) => void,
+  signal?: AbortSignal,
 ): Promise<{ key: string; url: string }> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new Error('UPLOAD_CANCELLED'));
+      return;
+    }
+
     const uploadUrl = `${CLOUDFLARE_PDF_WORKER_URL}?name=${encodeURIComponent(cleanFileName)}`;
     const xhr = new XMLHttpRequest();
     xhr.open('POST', uploadUrl, true);
@@ -3258,21 +3264,54 @@ function uploadPdfToCloudflareWorker(
       xhr.setRequestHeader('X-Admin-Secret', secret);
     }
 
+    const cleanupSignal = () => {
+      if (signal) {
+        signal.removeEventListener('abort', onSignalAbort);
+      }
+    };
+
+    const onSignalAbort = () => {
+      cleanupSignal();
+      try {
+        xhr.abort();
+      } catch {
+        // ignore abort error
+      }
+      reject(new Error('UPLOAD_CANCELLED'));
+    };
+
+    if (signal) {
+      signal.addEventListener('abort', onSignalAbort, { once: true });
+    }
+
     xhr.upload.onprogress = (ev) => {
+      if (signal?.aborted) return;
       if (ev.lengthComputable && ev.total > 0) {
         const pct = Math.min(94, Math.max(6, Math.round((ev.loaded / ev.total) * 90) + 4));
         onProgress(pct, ev.loaded);
       }
     };
 
+    xhr.onabort = () => {
+      cleanupSignal();
+      reject(new Error('UPLOAD_CANCELLED'));
+    };
+
     xhr.onerror = () => {
+      cleanupSignal();
       reject(new Error('CLOUDFLARE_UPLOAD_FAILED'));
     };
     xhr.ontimeout = () => {
+      cleanupSignal();
       reject(new Error('CLOUDFLARE_UPLOAD_FAILED'));
     };
 
     xhr.onload = () => {
+      cleanupSignal();
+      if (signal?.aborted) {
+        reject(new Error('UPLOAD_CANCELLED'));
+        return;
+      }
       const rawText = String(xhr.responseText || '').trim();
       let parsed: { ok?: boolean; key?: string; url?: string; error?: string } | null = null;
       try {
@@ -3321,6 +3360,7 @@ export async function uploadLessonPdfFile(
   materialId?: string,
   adminSecret?: string | ((percent: number, loadedBytes: number, totalBytes: number) => void),
   onProgress?: string | ((percent: number, loadedBytes: number, totalBytes: number) => void),
+  signal?: AbortSignal,
 ): Promise<{
   sourceType: 'server' | 'url' | 'file' | 'chunks';
   materialId: string;
@@ -3331,6 +3371,9 @@ export async function uploadLessonPdfFile(
   chunkCount: number;
   fallbackBase64?: string;
 }> {
+  if (signal?.aborted) {
+    throw new Error('UPLOAD_CANCELLED');
+  }
   if (!(file instanceof File) || file.size < 1) {
     throw new Error('INVALID_PDF_FILE');
   }
@@ -3342,6 +3385,9 @@ export async function uploadLessonPdfFile(
   const isPdfMime = !mimeLower || mimeLower === 'application/pdf' || mimeLower === 'application/x-pdf' || mimeLower === 'application/octet-stream';
   if ((!isPdfName && !isPdfMime) || !(await hasPdfMagicHeader(file))) {
     throw new Error('INVALID_PDF_FILE');
+  }
+  if (signal?.aborted) {
+    throw new Error('UPLOAD_CANCELLED');
   }
 
   // Defensive parameter normalization in case callers pass (file, secret, onProgress, materialId)
@@ -3375,13 +3421,23 @@ export async function uploadLessonPdfFile(
   };
   reportProgress(4, 0);
 
-  // Cache full PDF locally in IndexedDB so admin preview needs zero re-fetch
-  void saveStaticPdfBlob(cleanMatId, cleanFileName, file).catch(() => {});
-
   // Strictly upload PDF binary to Cloudflare R2 Worker (zero Firebase Firestore quota usage)
-  const uploaded = await uploadPdfToCloudflareWorker(file, cleanFileName, secret, (pct, loaded) => {
-    reportProgress(pct, loaded);
-  });
+  const uploaded = await uploadPdfToCloudflareWorker(
+    file,
+    cleanFileName,
+    secret,
+    (pct, loaded) => {
+      reportProgress(pct, loaded);
+    },
+    signal,
+  );
+
+  if (signal?.aborted) {
+    throw new Error('UPLOAD_CANCELLED');
+  }
+
+  // Cache full PDF locally in IndexedDB only after upload completes cleanly
+  void saveStaticPdfBlob(cleanMatId, cleanFileName, file).catch(() => {});
 
   reportProgress(100, file.size);
   return {

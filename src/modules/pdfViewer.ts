@@ -14,6 +14,8 @@ interface PdfViewerOpenOptions {
 }
 
 const BASE_SCALE = 1.15;
+const MIN_SCALE = 0.75;
+const MAX_SCALE = 2.5;
 
 let initialized = false;
 let modalOpen = false;
@@ -24,6 +26,11 @@ let currentOpts: PdfViewerOpenOptions | null = null;
 let renderGeneration = 0;
 let resizeTimer = 0;
 let lastMeasuredWidth = 0;
+let isPinching = false;
+let pageHudHideTimer = 0;
+let pageHudScrollRaf = 0;
+let currentVisiblePage = 1;
+let totalRenderedPages = 0;
 
 function openUrlSafely(url: string, fileName?: string): void {
   const a = document.createElement('a');
@@ -66,7 +73,12 @@ function ensureViewerModal(): HTMLElement {
           <button id="btnClosePdfViewer" type="button" class="ios-press touch-target-44 w-8 h-8 rounded-full ios-pill-control text-slate-500 dark:text-slate-300 flex items-center justify-center shrink-0" aria-label="Kapat">✕</button>
         </div>
       </div>
-      <div id="pdfViewerPages" class="pdf-viewer-pages"></div>
+      <div class="pdf-viewer-stage">
+        <div id="pdfViewerPageHud" class="pdf-viewer-page-hud tabular-nums" aria-live="polite"></div>
+        <div id="pdfViewerPages" class="pdf-viewer-pages">
+          <div id="pdfViewerPagesInner" class="pdf-viewer-pages-inner"></div>
+        </div>
+      </div>
     </div>
   `;
   document.body.appendChild(overlay);
@@ -110,10 +122,61 @@ function resetViewerDragStyles(): void {
   }
 }
 
+function hidePageHudImmediate(): void {
+  if (pageHudHideTimer) {
+    window.clearTimeout(pageHudHideTimer);
+    pageHudHideTimer = 0;
+  }
+  const hud = document.getElementById('pdfViewerPageHud');
+  if (hud) hud.classList.remove('is-visible');
+}
+
+function showPageHud(pageNum: number, total: number, holdMs = 1150): void {
+  const hud = document.getElementById('pdfViewerPageHud');
+  if (!hud || total <= 0) return;
+  const clamped = Math.max(1, Math.min(total, pageNum));
+  currentVisiblePage = clamped;
+  hud.textContent = `${clamped} / ${total}`;
+  hud.classList.add('is-visible');
+  if (pageHudHideTimer) {
+    window.clearTimeout(pageHudHideTimer);
+  }
+  pageHudHideTimer = window.setTimeout(() => {
+    pageHudHideTimer = 0;
+    hud.classList.remove('is-visible');
+  }, holdMs);
+}
+
+function detectAndShowCurrentPage(holdMs = 1150): void {
+  const pagesEl = document.getElementById('pdfViewerPages');
+  const innerEl = document.getElementById('pdfViewerPagesInner');
+  if (!pagesEl || !innerEl || totalRenderedPages <= 0) return;
+  const wraps = innerEl.querySelectorAll<HTMLElement>('.pdf-viewer-page-wrap');
+  if (wraps.length === 0) return;
+
+  const viewportMid = pagesEl.scrollTop + pagesEl.clientHeight * 0.42;
+  let bestIdx = 0;
+  let bestDist = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < wraps.length; i += 1) {
+    const w = wraps[i];
+    const center = w.offsetTop + w.offsetHeight * 0.5;
+    const dist = Math.abs(center - viewportMid);
+    if (dist < bestDist) {
+      bestDist = dist;
+      bestIdx = i;
+    }
+  }
+  showPageHud(bestIdx + 1, totalRenderedPages, holdMs);
+}
+
 function closePdfViewer(): void {
   if (!modalOpen) return;
   modalOpen = false;
+  isPinching = false;
+  totalRenderedPages = 0;
+  currentVisiblePage = 1;
   renderGeneration += 1;
+  hidePageHudImmediate();
   if (resizeTimer) {
     window.clearTimeout(resizeTimer);
     resizeTimer = 0;
@@ -127,8 +190,13 @@ function closePdfViewer(): void {
         overlay.classList.add('hidden');
         resetViewerDragStyles();
         const pagesEl = document.getElementById('pdfViewerPages');
+        const innerEl = document.getElementById('pdfViewerPagesInner');
+        if (innerEl) {
+          innerEl.innerHTML = '';
+          innerEl.style.removeProperty('transform');
+          innerEl.style.removeProperty('transform-origin');
+        }
         if (pagesEl) {
-          pagesEl.innerHTML = '';
           pagesEl.classList.remove('is-zoomed');
         }
         if (currentDoc) {
@@ -144,11 +212,16 @@ function closePdfViewer(): void {
   getBridge()?.syncModalScrollLock();
 }
 
-async function renderAllPages(doc: pdfjsLib.PDFDocumentProxy, gen: number): Promise<void> {
+async function renderAllPages(
+  doc: pdfjsLib.PDFDocumentProxy,
+  gen: number,
+  preserveScroll?: { ratioX: number; ratioY: number }
+): Promise<void> {
   const pagesEl = document.getElementById('pdfViewerPages');
+  const innerEl = document.getElementById('pdfViewerPagesInner');
   const metaEl = document.getElementById('pdfViewerMeta');
   const zoomEl = document.getElementById('pdfViewerZoomVal');
-  if (!pagesEl) return;
+  if (!pagesEl || !innerEl) return;
 
   if (pagesEl.clientWidth < 60) {
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
@@ -157,6 +230,7 @@ async function renderAllPages(doc: pdfjsLib.PDFDocumentProxy, gen: number): Prom
 
   const isEn = getBridge()?.getState().lang === 'en';
   const total = doc.numPages;
+  totalRenderedPages = total;
   const zoomFactor = currentScale / BASE_SCALE;
   const isZoomed = zoomFactor > 1.02;
 
@@ -168,13 +242,29 @@ async function renderAllPages(doc: pdfjsLib.PDFDocumentProxy, gen: number): Prom
   }
 
   pagesEl.classList.toggle('is-zoomed', isZoomed);
-  pagesEl.innerHTML = '';
+  innerEl.style.removeProperty('transform');
+  innerEl.style.removeProperty('transform-origin');
+  innerEl.innerHTML = '';
 
   const styles = window.getComputedStyle(pagesEl);
   const padX = (parseFloat(styles.paddingLeft) || 0) + (parseFloat(styles.paddingRight) || 0);
   const availableWidth = Math.max(200, Math.floor((pagesEl.clientWidth || window.innerWidth) - padX));
   lastMeasuredWidth = availableWidth;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  let scrollRestored = false;
+  const restoreScrollPosition = () => {
+    if (!preserveScroll || scrollRestored) return;
+    scrollRestored = true;
+    requestAnimationFrame(() => {
+      if (!modalOpen || gen !== renderGeneration) return;
+      const maxY = Math.max(0, pagesEl.scrollHeight - pagesEl.clientHeight);
+      const maxX = Math.max(0, pagesEl.scrollWidth - pagesEl.clientWidth);
+      pagesEl.scrollTop = Math.round(maxY * preserveScroll.ratioY);
+      pagesEl.scrollLeft = Math.round(maxX * preserveScroll.ratioX);
+      detectAndShowCurrentPage(1200);
+    });
+  };
 
   for (let p = 1; p <= total; p += 1) {
     if (!modalOpen || gen !== renderGeneration) return;
@@ -189,6 +279,7 @@ async function renderAllPages(doc: pdfjsLib.PDFDocumentProxy, gen: number): Prom
 
     const wrap = document.createElement('div');
     wrap.className = 'pdf-viewer-page-wrap';
+    wrap.dataset.pageNumber = String(p);
     wrap.style.width = `${cssWidth}px`;
     wrap.style.height = `${cssHeight}px`;
 
@@ -205,13 +296,19 @@ async function renderAllPages(doc: pdfjsLib.PDFDocumentProxy, gen: number): Prom
 
     wrap.appendChild(canvas);
     wrap.appendChild(pageTag);
-    pagesEl.appendChild(wrap);
+    innerEl.appendChild(wrap);
+
+    if (p === 1 && !preserveScroll) {
+      showPageHud(1, total, 1400);
+    }
 
     const ctx = canvas.getContext('2d');
     if (ctx) {
       await page.render({ canvasContext: ctx, viewport: renderViewport, canvas }).promise;
     }
   }
+
+  restoreScrollPosition();
 }
 
 export async function openPdfPreview(opts: PdfViewerOpenOptions): Promise<void> {
@@ -220,6 +317,7 @@ export async function openPdfPreview(opts: PdfViewerOpenOptions): Promise<void> 
   const titleEl = document.getElementById('pdfViewerTitle');
   const metaEl = document.getElementById('pdfViewerMeta');
   const pagesEl = document.getElementById('pdfViewerPages');
+  const innerEl = document.getElementById('pdfViewerPagesInner');
   const isEn = getBridge()?.getState().lang === 'en';
 
   currentOpts = opts;
@@ -227,6 +325,9 @@ export async function openPdfPreview(opts: PdfViewerOpenOptions): Promise<void> 
     ? (opts.blob.type === 'application/pdf' ? opts.blob : new Blob([opts.blob], { type: 'application/pdf' }))
     : null;
   currentScale = BASE_SCALE;
+  totalRenderedPages = 0;
+  currentVisiblePage = 1;
+  hidePageHudImmediate();
   renderGeneration += 1;
   const gen = renderGeneration;
 
@@ -241,7 +342,11 @@ export async function openPdfPreview(opts: PdfViewerOpenOptions): Promise<void> 
     pagesEl.classList.remove('is-zoomed');
     pagesEl.scrollTop = 0;
     pagesEl.scrollLeft = 0;
-    pagesEl.innerHTML = `
+  }
+  if (innerEl) {
+    innerEl.style.removeProperty('transform');
+    innerEl.style.removeProperty('transform-origin');
+    innerEl.innerHTML = `
       <div class="w-full max-w-lg mx-auto space-y-3 py-6 shrink-0">
         <div class="skeleton-shimmer h-56 rounded-2xl"></div>
         <div class="skeleton-shimmer h-56 rounded-2xl"></div>
@@ -296,8 +401,8 @@ export async function openPdfPreview(opts: PdfViewerOpenOptions): Promise<void> 
     console.warn('In-app PDF preview failed:', err);
     if (!modalOpen || gen !== renderGeneration) return;
     if (metaEl) metaEl.textContent = isEn ? 'Preview unavailable' : 'Önizleme açılamadı';
-    if (pagesEl) {
-      pagesEl.innerHTML = `
+    if (innerEl) {
+      innerEl.innerHTML = `
         <div class="ios-pill-control rounded-2xl p-6 max-w-sm mx-auto text-center space-y-3 my-8 shrink-0">
           <p class="text-xs font-bold text-slate-800 dark:text-slate-100">${
             isEn ? 'Could not render PDF inline.' : 'Bu PDF uygulama içinde önizlenemedi.'
@@ -312,7 +417,7 @@ export async function openPdfPreview(opts: PdfViewerOpenOptions): Promise<void> 
           </button>
         </div>
       `;
-      pagesEl.querySelector('#btnPdfFallbackDownload')?.addEventListener('click', () => {
+      innerEl.querySelector('#btnPdfFallbackDownload')?.addEventListener('click', () => {
         if (currentOpts?.onDownload) currentOpts.onDownload();
         else if (currentOpts?.url) openUrlSafely(currentOpts.url, currentOpts.fileName);
       });
@@ -439,7 +544,7 @@ function attachPdfViewerSwipeToDismiss(overlay: HTMLElement): void {
   card.addEventListener(
     'touchstart',
     (e) => {
-      if (!e.touches || e.touches.length !== 1) return;
+      if (isPinching || !e.touches || e.touches.length !== 1) return;
       beginTrack(e.touches[0].clientX, e.touches[0].clientY, e.target as HTMLElement | null, true);
     },
     { passive: true }
@@ -448,7 +553,7 @@ function attachPdfViewerSwipeToDismiss(overlay: HTMLElement): void {
   card.addEventListener(
     'touchmove',
     (e) => {
-      if (!e.touches || e.touches.length !== 1) {
+      if (isPinching || !e.touches || e.touches.length !== 1) {
         if (tracking || dragging) endTrack();
         return;
       }
@@ -479,11 +584,169 @@ function attachPdfViewerSwipeToDismiss(overlay: HTMLElement): void {
   });
 }
 
+function captureCurrentScrollRatios(pagesEl: HTMLElement): { ratioX: number; ratioY: number } {
+  const maxY = Math.max(1, pagesEl.scrollHeight - pagesEl.clientHeight);
+  const maxX = Math.max(1, pagesEl.scrollWidth - pagesEl.clientWidth);
+  return {
+    ratioX: pagesEl.scrollWidth > pagesEl.clientWidth ? pagesEl.scrollLeft / maxX : 0.5,
+    ratioY: pagesEl.scrollHeight > pagesEl.clientHeight ? pagesEl.scrollTop / maxY : 0,
+  };
+}
+
+function attachPdfViewerScrollAndPinch(): void {
+  const pagesEl = document.getElementById('pdfViewerPages');
+  const innerEl = document.getElementById('pdfViewerPagesInner');
+  if (!pagesEl || !innerEl || pagesEl.dataset.pdfGesturesBound === '1') return;
+  pagesEl.dataset.pdfGesturesBound = '1';
+
+  // Floating page progress pill (e.g. "3 / 19") while scrolling
+  pagesEl.addEventListener(
+    'scroll',
+    () => {
+      if (!modalOpen || totalRenderedPages <= 0 || isPinching) return;
+      if (pageHudScrollRaf) return;
+      pageHudScrollRaf = requestAnimationFrame(() => {
+        pageHudScrollRaf = 0;
+        detectAndShowCurrentPage(1150);
+      });
+    },
+    { passive: true }
+  );
+
+  // Two-finger pinch-to-zoom with live GPU transform + crisp re-render on release
+  let pinchStartDist = 0;
+  let pinchStartScale = BASE_SCALE;
+  let pinchTargetScale = BASE_SCALE;
+  let pinchScrollRatios = { ratioX: 0.5, ratioY: 0 };
+  let pinchRaf = 0;
+
+  const getTouchDistance = (t0: Touch, t1: Touch): number => {
+    const dx = t1.clientX - t0.clientX;
+    const dy = t1.clientY - t0.clientY;
+    return Math.hypot(dx, dy);
+  };
+
+  const applyPinchPreview = () => {
+    pinchRaf = 0;
+    if (!isPinching) return;
+    const liveFactor = pinchTargetScale / Math.max(0.1, currentScale);
+    innerEl.style.transform = `scale(${liveFactor.toFixed(3)})`;
+    const zoomEl = document.getElementById('pdfViewerZoomVal');
+    if (zoomEl) {
+      zoomEl.textContent = `${Math.round((pinchTargetScale / BASE_SCALE) * 100)}%`;
+    }
+  };
+
+  const commitPinch = () => {
+    if (!isPinching) return;
+    isPinching = false;
+    if (pinchRaf) {
+      cancelAnimationFrame(pinchRaf);
+      pinchRaf = 0;
+    }
+    innerEl.style.removeProperty('transform');
+    innerEl.style.removeProperty('transform-origin');
+    const nextScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, Number(pinchTargetScale.toFixed(2))));
+    if (currentDoc && Math.abs(nextScale - currentScale) >= 0.04) {
+      currentScale = nextScale;
+      getBridge()?.triggerHaptic('light');
+      renderGeneration += 1;
+      void renderAllPages(currentDoc, renderGeneration, pinchScrollRatios);
+    } else {
+      const zoomEl = document.getElementById('pdfViewerZoomVal');
+      if (zoomEl) {
+        zoomEl.textContent = `${Math.round((currentScale / BASE_SCALE) * 100)}%`;
+      }
+    }
+  };
+
+  // Double-tap zoom toggle (100% <-> 160%)
+  let lastTapTime = 0;
+  let lastTapX = 0;
+  let lastTapY = 0;
+
+  pagesEl.addEventListener(
+    'touchstart',
+    (e) => {
+      if (!modalOpen || !currentDoc) return;
+      if (e.touches.length === 2) {
+        isPinching = true;
+        pinchStartDist = Math.max(12, getTouchDistance(e.touches[0], e.touches[1]));
+        pinchStartScale = currentScale;
+        pinchTargetScale = currentScale;
+        pinchScrollRatios = captureCurrentScrollRatios(pagesEl);
+        const rect = pagesEl.getBoundingClientRect();
+        const midX = (e.touches[0].clientX + e.touches[1].clientX) * 0.5 - rect.left + pagesEl.scrollLeft;
+        const midY = (e.touches[0].clientY + e.touches[1].clientY) * 0.5 - rect.top + pagesEl.scrollTop;
+        innerEl.style.transformOrigin = `${Math.max(0, midX).toFixed(0)}px ${Math.max(0, midY).toFixed(0)}px`;
+        return;
+      }
+      if (e.touches.length === 1 && !isPinching) {
+        const now = Date.now();
+        const tx = e.touches[0].clientX;
+        const ty = e.touches[0].clientY;
+        if (now - lastTapTime < 280 && Math.hypot(tx - lastTapX, ty - lastTapY) < 30) {
+          lastTapTime = 0;
+          const ratios = captureCurrentScrollRatios(pagesEl);
+          const isZoomedIn = currentScale / BASE_SCALE > 1.15;
+          currentScale = isZoomedIn ? BASE_SCALE : Number((BASE_SCALE * 1.6).toFixed(2));
+          getBridge()?.triggerHaptic('light');
+          renderGeneration += 1;
+          void renderAllPages(currentDoc, renderGeneration, ratios);
+        } else {
+          lastTapTime = now;
+          lastTapX = tx;
+          lastTapY = ty;
+        }
+      }
+    },
+    { passive: true }
+  );
+
+  pagesEl.addEventListener(
+    'touchmove',
+    (e) => {
+      if (!isPinching) return;
+      if (e.touches.length < 2) {
+        commitPinch();
+        return;
+      }
+      if (e.cancelable) e.preventDefault();
+      const dist = getTouchDistance(e.touches[0], e.touches[1]);
+      const ratio = dist / Math.max(12, pinchStartDist);
+      pinchTargetScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, pinchStartScale * ratio));
+      if (!pinchRaf) {
+        pinchRaf = requestAnimationFrame(applyPinchPreview);
+      }
+    },
+    { passive: false }
+  );
+
+  pagesEl.addEventListener(
+    'touchend',
+    (e) => {
+      if (isPinching && e.touches.length < 2) {
+        commitPinch();
+      }
+    },
+    { passive: true }
+  );
+
+  pagesEl.addEventListener(
+    'touchcancel',
+    () => {
+      if (isPinching) commitPinch();
+    },
+    { passive: true }
+  );
+}
+
 export function initPdfViewer(): void {
   if (initialized) return;
   initialized = true;
   const overlay = ensureViewerModal();
   attachPdfViewerSwipeToDismiss(overlay);
+  attachPdfViewerScrollAndPinch();
 
   document.getElementById('btnClosePdfViewer')?.addEventListener('click', closePdfViewer);
   overlay.addEventListener('click', (e) => {
@@ -491,17 +754,21 @@ export function initPdfViewer(): void {
   });
 
   document.getElementById('btnPdfZoomIn')?.addEventListener('click', () => {
-    if (!currentDoc || currentScale >= 2.3) return;
-    currentScale = Math.min(2.3, currentScale + 0.2);
+    if (!currentDoc || currentScale >= MAX_SCALE) return;
+    const pagesEl = document.getElementById('pdfViewerPages');
+    const ratios = pagesEl ? captureCurrentScrollRatios(pagesEl) : undefined;
+    currentScale = Math.min(MAX_SCALE, Number((currentScale + 0.22).toFixed(2)));
     renderGeneration += 1;
-    void renderAllPages(currentDoc, renderGeneration);
+    void renderAllPages(currentDoc, renderGeneration, ratios);
   });
 
   document.getElementById('btnPdfZoomOut')?.addEventListener('click', () => {
-    if (!currentDoc || currentScale <= 0.75) return;
-    currentScale = Math.max(0.75, currentScale - 0.2);
+    if (!currentDoc || currentScale <= MIN_SCALE) return;
+    const pagesEl = document.getElementById('pdfViewerPages');
+    const ratios = pagesEl ? captureCurrentScrollRatios(pagesEl) : undefined;
+    currentScale = Math.max(MIN_SCALE, Number((currentScale - 0.22).toFixed(2)));
     renderGeneration += 1;
-    void renderAllPages(currentDoc, renderGeneration);
+    void renderAllPages(currentDoc, renderGeneration, ratios);
   });
 
   document.getElementById('btnPdfViewerShare')?.addEventListener('click', () => {
