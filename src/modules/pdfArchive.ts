@@ -49,11 +49,11 @@ export function initPdfArchive(): void {
             <p id="pdfArchSub" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">Tüm yüklenen ders notları tek yerde</p>
           </div>
         </div>
-        <button id="btnClosePdfArchive" type="button" class="ios-press w-8 h-8 rounded-full ios-pill-control text-slate-500 dark:text-slate-300 flex items-center justify-center shrink-0" aria-label="Kapat">✕</button>
+        <button id="btnClosePdfArchive" type="button" class="ios-press touch-target-44 w-8 h-8 rounded-full ios-pill-control text-slate-500 dark:text-slate-300 flex items-center justify-center shrink-0" aria-label="Kapat">✕</button>
       </div>
 
       <div class="pdf-arch-controls">
-        <input id="pdfArchSearchInput" type="search" placeholder="Ders, konu veya tarih ara..." class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40" />
+        <input id="pdfArchSearchInput" type="search" placeholder="Ders, konu veya tarih ara..." class="w-full ios-pill-control sr-focus-input rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400" />
         <div class="flex items-center justify-between gap-2 flex-wrap">
           <div id="pdfArchProgChips" class="flex items-center gap-1">
             <button type="button" data-arch-prog="" class="ios-press pdf-arch-chip is-active">Tümü</button>

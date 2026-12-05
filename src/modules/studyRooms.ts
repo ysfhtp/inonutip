@@ -479,7 +479,7 @@ export function initStudyRooms(): void {
           </span>
           <div class="min-w-0">
             <h3 id="srModalTitle" class="text-[15px] sm:text-base font-bold text-slate-900 dark:text-white leading-tight truncate">Çalışma Odaları</h3>
-            <p id="srModalSub" class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">Arkadaşlarınla canlı ders çalışma takibi</p>
+            <p id="srModalSub" class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">Arkadaşlarınla ortak çalışma ve odak takibi</p>
           </div>
         </div>
         <button id="btnCloseStudyRooms" type="button" class="ios-press touch-target-44 w-8 h-8 rounded-full ios-pill-control text-slate-500 dark:text-slate-300 flex items-center justify-center shrink-0" aria-label="Kapat">✕</button>
@@ -501,10 +501,9 @@ export function initStudyRooms(): void {
 
   const syncHeaderDot = () => {
     if (!headerDot) return;
-    const isStudying = Boolean(activeRoom && myMember && myMember.status === 'studying');
     const inRoom = Boolean(activeRoom);
     headerDot.classList.toggle('hidden', !inRoom);
-    headerDot.classList.toggle('animate-pulse', isStudying);
+    headerDot.classList.remove('animate-pulse');
   };
 
   const syncStaticLabels = () => {
@@ -519,8 +518,8 @@ export function initStudyRooms(): void {
           .filter(Boolean)
           .join(' · ')
       : en
-        ? 'Live focus sessions with classmates'
-        : 'Sınıf arkadaşlarınla canlı odaklanma odaları';
+        ? 'Shared study sessions with classmates'
+        : 'Arkadaşlarınla ortak çalışma ve odak takibi';
 
     const headerBtn = document.getElementById('btnOpenStudyRooms');
     if (headerBtn) {
@@ -823,7 +822,7 @@ export function initStudyRooms(): void {
             playGentleChime();
             getBridge()?.triggerHaptic('success');
             getBridge()?.showToast(
-              isEn() ? 'Shared break started! Send a cheer 🎉' : 'Ortak mola zili çaldı! Tebrik emojisi gönder 🎉'
+              isEn() ? 'Shared break started.' : 'Ortak mola başladı.'
             );
           }
           syncStaticLabels();
@@ -1186,12 +1185,12 @@ export function initStudyRooms(): void {
       getBridge()?.triggerHaptic('success');
       if (activeRoom.sharedPhase === 'focus') {
         getBridge()?.showToast(
-          isEn() ? 'Focus round complete! Starting synced break 🎉' : 'Ortak odaklanma bitti! Senkron mola başlıyor 🎉'
+          isEn() ? 'Focus round complete. Break started.' : 'Ortak odaklanma tamamlandı, mola başladı.'
         );
         void setSharedPomodoroPhase('break', activeRoom.sharedMode);
       } else {
         getBridge()?.showToast(
-          isEn() ? 'Break finished! Ready for next focus round.' : 'Mola tamamlandı! Yeni tura hazırsınız.'
+          isEn() ? 'Break finished. Ready for the next round.' : 'Mola tamamlandı, yeni tura geçilebilir.'
         );
         void setSharedPomodoroPhase('idle', activeRoom.sharedMode);
       }
@@ -1368,8 +1367,8 @@ export function initStudyRooms(): void {
               ? 'Synced Break'
               : 'Ortak Mola'
             : en
-              ? 'Ready to sync'
-              : 'Ortak sayaç hazır';
+              ? 'Ready'
+              : 'Hazır';
       const recentCheers = roomReactions.slice(0, 6);
 
       const roomRenderKey = `room:${activeRoom.id}`;
@@ -1408,7 +1407,7 @@ export function initStudyRooms(): void {
               ? `<div class="flex items-center justify-between gap-2 px-0.5">
                   <span class="sr-streak-medallion">
                     <span aria-hidden="true">🔥</span>
-                    <span>${en ? `${myStreak}-day focus streak` : `Üst üste ${myStreak} gündür çalışıyorsun`}</span>
+                    <span>${en ? `${myStreak}-day streak` : `${myStreak} günlük seri`}</span>
                   </span>
                   ${
                     activeRoom.sharedCycleCount > 0
@@ -1464,7 +1463,7 @@ export function initStudyRooms(): void {
                 ${['🎉', '☕', '👏', '🔥', '💪']
                   .map(
                     (em) =>
-                      `<button type="button" data-sr-cheer-emoji="${em}" class="sr-cheer-btn" aria-label="${em}">${em}</button>`
+                      `<button type="button" data-sr-cheer-emoji="${em}" class="ios-press sr-cheer-btn" aria-label="${em}">${em}</button>`
                   )
                   .join('')}
               </div>
@@ -1473,7 +1472,7 @@ export function initStudyRooms(): void {
                   id="srCheerMsgInput"
                   type="text"
                   maxlength="100"
-                  placeholder="${sharedPhase === 'break' ? (en ? 'Send a break cheer...' : 'Mola tebriği veya kısa mesaj...') : (en ? 'Quick motivation note...' : 'Kısa motivasyon mesajı...')}"
+                  placeholder="${en ? 'Leave a short note...' : 'Kısa not bırak...'}"
                   class="flex-1 min-w-0 ios-pill-control sr-focus-input rounded-full px-3 py-1.5 text-[11.5px] text-slate-900 dark:text-white placeholder:text-slate-400"
                 />
                 <button type="submit" class="ios-press sr-subtle-action px-3 min-h-[30px] rounded-full text-[11px] font-bold shrink-0">
@@ -1552,7 +1551,7 @@ export function initStudyRooms(): void {
                   type="text"
                   maxlength="80"
                   value="${escapeHtml(myMember.subject)}"
-                  placeholder="${en ? 'What are you studying? (e.g. Histology)' : 'Ne çalışıyorsun? (ör. Histoloji)'}"
+                  placeholder="${en ? 'Current topic (e.g. Histology)' : 'Çalıştığın konu (ör. Histoloji)'}"
                   class="flex-1 min-w-0 ios-pill-control sr-focus-input rounded-2xl px-3.5 py-2.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400"
                 />
                 <button id="btnSrSaveSubject" type="button" class="ios-press sr-subtle-action px-3.5 min-h-[38px] rounded-2xl text-xs font-bold shrink-0">
@@ -1778,10 +1777,10 @@ export function initStudyRooms(): void {
       `<div class="space-y-2.5 ${paneAnimClass}">
         <div class="flex items-center justify-between px-0.5">
           <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            ${en ? 'Live Library & Hall Barometer' : 'Canlı Kütüphane & Amfi Barometresi'}
+            ${en ? 'Library & Hall Occupancy' : 'Kütüphane ve Amfi Yoğunluğu'}
           </span>
           <span class="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-            ${en ? 'Tap active to undo' : 'Kaldırmak için tekrar bas'}
+            ${en ? 'Tap active to clear' : 'Seçiliye dokunarak kaldır'}
           </span>
         </div>
         ${CAMPUS_SPOTS.map((spot) => {
@@ -1845,18 +1844,18 @@ export function initStudyRooms(): void {
                 ${level ? `<div class="sr-barometer-fill is-${level}"></div>` : ''}
               </div>
               <div class="flex items-center gap-1.5">
-                <button type="button" data-sr-spot-id="${spot.id}" data-sr-spot-level="empty" class="sr-spot-level-btn ${level === 'empty' ? 'is-active-empty' : ''}">${en ? 'Open' : 'Boş'}</button>
-                <button type="button" data-sr-spot-id="${spot.id}" data-sr-spot-level="moderate" class="sr-spot-level-btn ${level === 'moderate' ? 'is-active-moderate' : ''}">${en ? 'Moderate' : 'Orta'}</button>
-                <button type="button" data-sr-spot-id="${spot.id}" data-sr-spot-level="full" class="sr-spot-level-btn ${level === 'full' ? 'is-active-full' : ''}">${en ? 'Full' : 'Dolu'}</button>
+                <button type="button" data-sr-spot-id="${spot.id}" data-sr-spot-level="empty" class="ios-press sr-spot-level-btn ${level === 'empty' ? 'is-active-empty' : ''}">${en ? 'Open' : 'Boş'}</button>
+                <button type="button" data-sr-spot-id="${spot.id}" data-sr-spot-level="moderate" class="ios-press sr-spot-level-btn ${level === 'moderate' ? 'is-active-moderate' : ''}">${en ? 'Moderate' : 'Orta'}</button>
+                <button type="button" data-sr-spot-id="${spot.id}" data-sr-spot-level="full" class="ios-press sr-spot-level-btn ${level === 'full' ? 'is-active-full' : ''}">${en ? 'Full' : 'Dolu'}</button>
               </div>
               <div class="flex items-center gap-1.5 flex-wrap">
                 <button type="button" data-sr-spot-id="${spot.id}" data-sr-spot-tag="quiet" class="ios-press px-2.5 py-1 rounded-full text-[10.5px] font-bold ${quietTag === 'quiet' ? 'sr-chip-active' : 'ios-pill-control text-slate-600 dark:text-slate-300'}">${en ? 'Quiet' : 'Sessiz'}</button>
-                <button type="button" data-sr-spot-id="${spot.id}" data-sr-spot-tag="seats" class="ios-press px-2.5 py-1 rounded-full text-[10.5px] font-bold ${quietTag === 'seats' ? 'bg-emerald-600 text-white' : 'ios-pill-control text-slate-600 dark:text-slate-300'}">${en ? 'Seats open' : 'Yer var'}</button>
+                <button type="button" data-sr-spot-id="${spot.id}" data-sr-spot-tag="seats" class="ios-press px-2.5 py-1 rounded-full text-[10.5px] font-bold ${quietTag === 'seats' ? 'sr-chip-active' : 'ios-pill-control text-slate-600 dark:text-slate-300'}">${en ? 'Seats open' : 'Yer var'}</button>
                 ${
                   canWithdraw
-                    ? `<button type="button" data-sr-spot-clear="${spot.id}" class="sr-spot-remove-btn" title="${en ? 'Remove your report' : 'Bildirimini geri kaldır'}">
+                    ? `<button type="button" data-sr-spot-clear="${spot.id}" class="ios-press sr-spot-remove-btn" title="${en ? 'Remove your report' : 'Bildirimini geri kaldır'}">
                         <span>✕</span>
-                        <span>${en ? 'Remove' : 'Bildirimi Kaldır'}</span>
+                        <span>${en ? 'Remove' : 'Kaldır'}</span>
                       </button>`
                     : ''
                 }
@@ -1866,29 +1865,30 @@ export function initStudyRooms(): void {
         }).join('')}
       </div>`;
 
+    const showLobbyMetaRow = personalStreak > 0 || (emptySpotsCount > 0 && lobbyTab !== 'spots');
     bodyEl.innerHTML = `
       <div class="space-y-4">
-        <div class="flex items-center justify-between gap-2 px-0.5">
-          <span class="sr-streak-medallion">
-            <span aria-hidden="true">🔥</span>
-            <span>${
-              personalStreak > 0
-                ? en
-                  ? `${personalStreak}-day focus streak`
-                  : `Üst üste ${personalStreak} gündür çalışıyorsun`
-                : en
-                  ? 'Start your daily focus streak'
-                  : 'Günlük odak serini başlat'
-            }</span>
-          </span>
-          ${
-            emptySpotsCount > 0 && lobbyTab !== 'spots'
-              ? `<button id="btnSrOpenSpotsQuick" type="button" class="ios-press text-[11px] font-bold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
-                  ${emptySpotsCount} ${en ? 'open spots' : 'boş mekan'} →
-                </button>`
-              : ''
-          }
-        </div>
+        ${
+          showLobbyMetaRow
+            ? `<div class="flex items-center justify-between gap-2 px-0.5">
+                ${
+                  personalStreak > 0
+                    ? `<span class="sr-streak-medallion">
+                        <span aria-hidden="true">🔥</span>
+                        <span>${en ? `${personalStreak}-day streak` : `${personalStreak} günlük seri`}</span>
+                      </span>`
+                    : '<span></span>'
+                }
+                ${
+                  emptySpotsCount > 0 && lobbyTab !== 'spots'
+                    ? `<button id="btnSrOpenSpotsQuick" type="button" class="ios-press text-[11px] font-bold sr-accent-text whitespace-nowrap">
+                        ${emptySpotsCount} ${en ? 'open spots' : 'boş mekan'} →
+                      </button>`
+                    : ''
+                }
+              </div>`
+            : ''
+        }
 
         <div id="srLobbySegBar" class="admin-seg-group sr-seg-bar w-full grid grid-cols-3" role="tablist">
           <div id="srLobbySegIndicator" class="segmented-pill-indicator segmented-pill-indicator-blue"></div>
@@ -1949,10 +1949,10 @@ export function initStudyRooms(): void {
                       ${en ? 'No active public rooms yet' : 'Şu an açık çalışma odası yok'}
                     </p>
                     <p class="text-[11.5px] text-slate-500 dark:text-slate-400 mt-1">
-                      ${en ? 'Switch to Create Room to start a live session and share the code.' : 'Oda Oluştur sekmesinden ilk odayı kurup kodunu arkadaşlarınla paylaşabilirsin.'}
+                      ${en ? 'Open a room from Create and share the code with classmates.' : 'Oda Kur sekmesinden yeni bir oda açıp kodunu paylaşabilirsin.'}
                     </p>
                     <button id="btnSrGoCreate" type="button" class="ios-press sr-subtle-action mt-3 px-4 py-2 rounded-full text-xs font-bold">
-                      ${en ? 'Create first room' : 'İlk odayı oluştur'}
+                      ${en ? 'Create room' : 'Oda kur'}
                     </button>
                   </div>`
                 : `<div class="sr-board-list">
@@ -1994,7 +1994,7 @@ export function initStudyRooms(): void {
                 id="srRoomNameInput"
                 type="text"
                 maxlength="60"
-                placeholder="${en ? 'e.g. Committee 2 Biochem Sprint' : 'ör. Kurul 2 Biyokimya Kampı'}"
+                placeholder="${en ? 'e.g. Biochemistry Review' : 'ör. Biyokimya Tekrar'}"
                 class="w-full ios-pill-control sr-focus-input rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400"
               />
             </div>

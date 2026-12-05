@@ -524,7 +524,7 @@ export function initInonuApp() {
   }
 
   function syncModalScrollLock() {
-    const hasOpenModal = Boolean(document.querySelector('.ios-safe-modal:not(.hidden), .ios-popover-backdrop:not(.hidden), #adminModal:not(.hidden), #adminSlotQuickModal:not(.hidden), #adminDateTimeModal:not(.hidden), #studentFeedbackModal.is-open, #pdfArchiveModal.is-open, #studyRoomsModal.is-open, #studentSlotContextModal:not(.hidden), #maintenanceGateOverlay:not(.hidden)'));
+    const hasOpenModal = Boolean(document.querySelector('.ios-safe-modal:not(.hidden), .ios-popover-backdrop:not(.hidden), #adminModal:not(.hidden), #adminSlotQuickModal:not(.hidden), #adminDateTimeModal:not(.hidden), #studentFeedbackModal.is-open, #pdfArchiveModal.is-open, #pdfViewerModal.is-open, #studyRoomsModal.is-open, #studentSlotContextModal:not(.hidden), #maintenanceGateOverlay:not(.hidden)'));
     document.documentElement.classList.toggle('modal-open', hasOpenModal);
     window.__INONU_IOS__?.syncSheetStackDepth();
   }
@@ -713,8 +713,8 @@ export function initInonuApp() {
   function getSystemThemeColor() {
     const y = window.scrollY || window.pageYOffset || document.documentElement.scrollTop || 0;
     const tab = state.activeTab || 'daily';
-    if (tab === 'food' || tab === 'search' || tab === 'info') {
-      const tabTheme = TAB_AMBIENT_STATUS_BAR_COLORS[tab];
+    if (tab === 'food') {
+      const tabTheme = TAB_AMBIENT_STATUS_BAR_COLORS.food;
       if (!state.darkMode) {
         return y > 15 ? tabTheme.lightScrolled : tabTheme.lightTop;
       }
@@ -731,6 +731,8 @@ export function initInonuApp() {
     if (y > 20) {
       return isWeekly ? (pal.darkWeeklyScrolled || pal.darkScrolled) : pal.darkScrolled;
     }
+    if (tab === 'search' && pal.darkSearch) return pal.darkSearch;
+    if (tab === 'info' && pal.darkInfo) return pal.darkInfo;
     return isWeekly ? pal.darkWeekly : pal.darkTop;
   }
 
@@ -803,6 +805,12 @@ export function initInonuApp() {
     state.palette = key;
     if (animate) triggerThemeTransitionWindow();
     document.documentElement.setAttribute('data-palette', key);
+    if (animate && state.activeTab !== 'food') {
+      const aura = document.getElementById('ambientAura');
+      if (aura) {
+        aura.setAttribute('data-bloom', aura.getAttribute('data-bloom') === 'a' ? 'b' : 'a');
+      }
+    }
     saveStore('palette', key);
     syncSystemBarsThemeColor();
     syncPaletteModalUI();
@@ -5184,6 +5192,8 @@ export function initInonuApp() {
     if (noticeBanner) container.appendChild(noticeBanner);
 
     if (!Array.isArray(items) || items.length === 0) {
+      container.dataset.foodState = 'empty';
+      container.dataset.foodIso = String(isoDate || '');
       subInfo.textContent = loc.foodSourceSub;
       const dt = parseISODate(isoDate);
       const isWeekend = dt.getDay() === 0 || dt.getDay() === 6;
@@ -5211,9 +5221,12 @@ export function initInonuApp() {
         emptyBox.appendChild(mondayBtn);
       }
       container.appendChild(emptyBox);
+      window.dispatchEvent(new CustomEvent('inonu-food-menu-sync'));
       return;
     }
 
+    container.dataset.foodState = 'ready';
+    container.dataset.foodIso = String(isoDate || '');
     const { regular, grouped, primaryList, totalKcal } = computeFoodDayStats(items);
     const statsParts = [loc.foodDishCount(primaryList.length)];
     if (totalKcal > 0) statsParts.push(loc.foodCalorieTotal(totalKcal));
@@ -5255,6 +5268,7 @@ export function initInonuApp() {
       sec.appendChild(grid);
       container.appendChild(sec);
     });
+    window.dispatchEvent(new CustomEvent('inonu-food-menu-sync'));
   }
 
   function renderFoodWeeklyItems(weekResults, weekdays, cacheMeta = null) {
@@ -5262,7 +5276,9 @@ export function initInonuApp() {
     const subInfo = document.getElementById('foodSubInfo');
     const loc = I18N[state.lang];
     const todayIso = formatISODate(getTodayDateObj());
+    container.dataset.foodState = 'weekly';
     container.innerHTML = '';
+    window.dispatchEvent(new CustomEvent('inonu-food-menu-sync'));
 
     const noticeBanner = createFoodCachedNoticeBanner(cacheMeta);
     if (noticeBanner) container.appendChild(noticeBanner);
@@ -5395,8 +5411,10 @@ export function initInonuApp() {
     const container = document.getElementById('foodMenuContainer');
     const subInfo = document.getElementById('foodSubInfo');
     const loc = I18N[state.lang];
+    container.dataset.foodState = 'loading';
     subInfo.textContent = isWeekly ? loc.foodWeekLoading : loc.foodLoading;
     container.innerHTML = '';
+    window.dispatchEvent(new CustomEvent('inonu-food-menu-sync'));
 
     if (isWeekly) {
       for (let d = 0; d < 3; d++) {
@@ -5433,6 +5451,7 @@ export function initInonuApp() {
   function renderFoodErrorCard() {
     const loc = I18N[state.lang];
     const container = document.getElementById('foodMenuContainer');
+    container.dataset.foodState = 'error';
     document.getElementById('foodSubInfo').textContent = loc.foodSourceSub;
     container.innerHTML = '';
     const errBox = document.createElement('div');
@@ -5448,6 +5467,7 @@ export function initInonuApp() {
     retryBtn.addEventListener('click', () => renderFoodView(true));
     errBox.appendChild(retryBtn);
     container.appendChild(errBox);
+    window.dispatchEvent(new CustomEvent('inonu-food-menu-sync'));
   }
 
   function stripHtmlText(raw) {
@@ -10381,7 +10401,7 @@ export function initInonuApp() {
         const sizeTxt = adminState.matFileSize > 0 ? ` (${formatPdfBytesLabel(adminState.matFileSize)})` : '';
         fileLabel.textContent = `Seçili PDF: ${adminState.matFileName}${sizeTxt}`;
       } else {
-        fileLabel.textContent = 'Cihazdan PDF dosyası seç (maks. 250 MB)...';
+        fileLabel.textContent = 'Cihazdan PDF dosyası seç (maks. 25 MB)...';
       }
     }
     if (heading) {
@@ -12942,8 +12962,8 @@ export function initInonuApp() {
           adminMatFileInput.value = '';
           return;
         }
-        if (file.size > 250 * 1024 * 1024) {
-          showToast('Dosya boyutu en fazla 250 MB olabilir.');
+        if (file.size > 25 * 1024 * 1024) {
+          showToast('Dosya boyutu en fazla 25 MB olabilir. Daha büyük PDF\'ler için URL modunu kullanın.');
           adminMatFileInput.value = '';
           return;
         }
@@ -13089,13 +13109,13 @@ export function initInonuApp() {
           };
 
           if (isFile && adminState.matFileObj) {
-            setAdminMatUploadProgress(true, 1, 0, adminState.matFileObj.size, 'Sunucuya yükleniyor...');
+            setAdminMatUploadProgress(true, 1, 0, adminState.matFileObj.size, 'Buluta yükleniyor...');
             await new Promise((r) => requestAnimationFrame(() => r()));
             const uploaded = await api.uploadLessonPdfFile(
               adminState.matFileObj,
               targetMatId,
               explicitSecret,
-              (pct, loaded, total) => setAdminMatUploadProgress(true, pct, loaded, total, pct >= 95 ? 'Kaydediliyor...' : '')
+              (pct, loaded, total) => setAdminMatUploadProgress(true, pct, loaded, total, pct >= 95 ? 'Kaydediliyor...' : 'Buluta yükleniyor...')
             );
             savePayload.id = uploaded.materialId || targetMatId;
             if (adminState.matExistingUrl && adminState.matExistingUrl.startsWith('/api/lesson-pdf/')) {
@@ -13168,18 +13188,16 @@ export function initInonuApp() {
           console.warn('Lesson material save error:', err);
           setAdminMatUploadProgress(false);
           const rawErr = err instanceof Error ? err.message : String(err || '');
-          if (rawErr === 'FILE_TOO_LARGE' || rawErr === 'PDF_TOO_LARGE') {
-            showToast('PDF dosyası maksimum boyut sınırını aşıyor.');
+          if (rawErr === 'FILE_TOO_LARGE' || rawErr === 'PDF_TOO_LARGE' || rawErr === 'FILE_TOO_LARGE_STATIC') {
+            showToast('PDF dosyası en fazla 25 MB olabilir. Daha büyük dosyalar için URL modunu kullanın.');
           } else if (rawErr === 'INVALID_PDF_FILE' || rawErr === 'INVALID_PDF_SIGNATURE') {
             showToast('Lütfen geçerli bir PDF dosyası seçin.');
-          } else if (rawErr === 'WORKER_NOT_DEPLOYED') {
-            showToast('Cloudflare Worker henüz güncellenmemiş; sunucu kapalıysa 1.5 MB altı PDF yüklenebilir.');
-          } else if (rawErr === 'WORKER_UNAUTHORIZED' || rawErr === 'ADMIN_AUTH_FAILED') {
-            showToast('Yönetici gizli anahtarı (ADMIN_SECRET) eşleşmedi.');
-          } else if (rawErr === 'WORKER_BUCKET_NOT_BOUND') {
-            showToast('Cloudflare R2 bucket (MY_BUCKET) bağlı değil.');
-          } else if (rawErr === 'BACKEND_OFFLINE' || rawErr === 'WORKER_CORS_OR_OFFLINE') {
-            showToast('Büyük PDF yüklemek için sunucu veya Cloudflare Worker bağlantısı gerekir.');
+          } else if (rawErr === 'FIREBASE_QUOTA_EXCEEDED') {
+            showToast('Günlük bulut kotası doldu. Daha sonra tekrar deneyin veya URL modunu kullanın.');
+          } else if (rawErr === 'ADMIN_AUTH_FAILED') {
+            showToast('Yönetici oturumu doğrulanamadı.');
+          } else if (rawErr === 'BACKEND_OFFLINE' || rawErr === 'FIREBASE_UPLOAD_FAILED') {
+            showToast('Bulut bağlantısı kurulamadı. İnternetinizi kontrol edip tekrar deneyin.');
           } else {
             showToast('PDF yüklenemedi. Lütfen tekrar deneyin.');
           }

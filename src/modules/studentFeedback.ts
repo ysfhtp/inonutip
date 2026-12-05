@@ -125,13 +125,13 @@ export function initStudentFeedback(): void {
           </span>
           <div class="min-w-0">
             <h3 id="fbModalTitle" class="text-sm sm:text-base font-bold text-slate-900 dark:text-white leading-tight truncate">Temsilciye Anonim İlet</h3>
-            <p id="fbModalSub" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">Kimliğin gizli tutulur, yanıtlar hesabına düşer</p>
+            <p id="fbModalSub" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">İsimsiz iletilir, yanıtlar burada görünür</p>
           </div>
         </div>
-        <button id="btnCloseFeedbackModal" type="button" class="ios-press w-8 h-8 rounded-full ios-pill-control text-slate-500 dark:text-slate-300 flex items-center justify-center shrink-0" aria-label="Kapat">✕</button>
+        <button id="btnCloseFeedbackModal" type="button" class="ios-press touch-target-44 w-8 h-8 rounded-full ios-pill-control text-slate-500 dark:text-slate-300 flex items-center justify-center shrink-0" aria-label="Kapat">✕</button>
       </div>
 
-      <div class="px-4 pt-3">
+      <div class="px-4 pt-3 shrink-0">
         <div id="fbTabSeg" class="admin-seg-group sr-seg-bar w-full grid grid-cols-2">
           <div id="fbTabSegIndicator" class="segmented-pill-indicator segmented-pill-indicator-blue"></div>
           <button type="button" data-fb-tab="compose" class="admin-seg-chip is-active ios-press text-center">Yeni Mesaj</button>
@@ -142,26 +142,28 @@ export function initStudentFeedback(): void {
         </div>
       </div>
 
-      <form id="studentFeedbackForm" class="p-4 space-y-3" novalidate>
-        <div id="fbAccountHint" class="fb-account-hint"></div>
+      <div class="fb-body">
+        <form id="studentFeedbackForm" class="p-4 space-y-3" novalidate>
+          <div id="fbAccountHint" class="fb-account-hint"></div>
 
-        <div class="space-y-1.5">
-          <span id="lblFbCategory" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Konu</span>
-          <div id="fbCategoryChips" class="flex items-center gap-1.5 flex-wrap"></div>
-        </div>
-
-        <div class="space-y-1">
-          <div class="flex items-center justify-between">
-            <label id="lblFbMessage" for="fbMessageInput" class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Mesajın</label>
-            <span id="fbCharCounter" class="text-[10.5px] font-semibold text-slate-400 tabular-nums">0 / 600</span>
+          <div class="space-y-1.5">
+            <span id="lblFbCategory" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Konu</span>
+            <div id="fbCategoryChips" class="flex items-center gap-1.5 flex-wrap"></div>
           </div>
-          <textarea id="fbMessageInput" rows="4" maxlength="600" placeholder="İstek, sorun veya önerini yaz..." class="w-full ios-pill-control sr-focus-input rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400"></textarea>
-        </div>
 
-        <button id="btnSubmitStudentFeedback" type="submit" class="ios-press fb-primary-btn vibrant-cta-btn w-full min-h-[44px] py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition">Anonim Gönder</button>
-      </form>
+          <div class="space-y-1">
+            <div class="flex items-center justify-between">
+              <label id="lblFbMessage" for="fbMessageInput" class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Mesajın</label>
+              <span id="fbCharCounter" class="text-[10.5px] font-semibold text-slate-400 tabular-nums">0 / 600</span>
+            </div>
+            <textarea id="fbMessageInput" rows="4" maxlength="600" placeholder="İstek, sorun veya önerini yaz..." class="w-full ios-pill-control sr-focus-input rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400"></textarea>
+          </div>
 
-      <div id="studentFeedbackInbox" class="hidden p-4 pt-3 max-h-[62vh] overflow-y-auto space-y-2.5"></div>
+          <button id="btnSubmitStudentFeedback" type="submit" class="ios-press fb-primary-btn vibrant-cta-btn w-full min-h-[44px] py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition">Anonim Gönder</button>
+        </form>
+
+        <div id="studentFeedbackInbox" class="hidden p-4 pt-3 space-y-2.5"></div>
+      </div>
     </div>
   `;
   document.body.appendChild(overlay);
@@ -233,8 +235,8 @@ export function initStudentFeedback(): void {
 
     titleEl.textContent = isEn ? 'Anonymous Feedback' : 'Temsilciye Anonim İlet';
     subEl.textContent = isEn
-      ? 'Your identity stays hidden; replies link to your account'
-      : 'Kimliğin gizli tutulur, yanıtlar hesabına düşer';
+      ? 'Sent anonymously; replies appear here'
+      : 'İsimsiz iletilir, yanıtlar burada görünür';
     catLbl.textContent = isEn ? 'Topic' : 'Konu';
     msgLbl.textContent = isEn ? 'Message' : 'Mesajın';
     msgInp.placeholder = isEn ? 'Write your request, issue, or suggestion...' : 'İstek, sorun veya önerini yaz...';
@@ -296,7 +298,7 @@ export function initStudentFeedback(): void {
       accountHintEl.innerHTML = `
         <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold sr-accent-text">
           <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
-          <span>${isEn ? 'Linked anonymously to your student account — admin cannot see who you are.' : 'Öğrenci hesabına anonim bağlı — temsilci kimliğini görmez, yanıtları buradan alırsın.'}</span>
+          <span>${isEn ? 'Linked privately to your account; your identity is hidden.' : 'Hesabına gizli bağlı; kimliğin temsilciye görünmez.'}</span>
         </span>
       `;
     } else {
@@ -343,9 +345,8 @@ export function initStudentFeedback(): void {
                 ${
                   hasReply
                     ? `<div class="fb-reply-bubble">
-                        <div class="flex items-center gap-1.5 mb-1">
-                          <span class="w-1.5 h-1.5 rounded-full sr-chip-active"></span>
-                          <span class="text-[10.5px] font-bold uppercase tracking-wider sr-accent-text">${isEn ? 'Representative Reply' : 'Temsilci Geri Dönütü'}</span>
+                        <div class="mb-1">
+                          <span class="text-[10.5px] font-bold uppercase tracking-wider sr-accent-text">${isEn ? 'Representative Reply' : 'Temsilci Yanıtı'}</span>
                         </div>
                         <p class="text-xs font-medium text-slate-800 dark:text-slate-100 leading-relaxed whitespace-pre-wrap break-words">${escapeHtml(fb.adminNote)}</p>
                       </div>`
@@ -475,7 +476,7 @@ export function initStudentFeedback(): void {
       activeTab = 'inbox';
       renderModalUI();
       bridge?.triggerHaptic('success');
-      bridge?.showToast(isEn ? 'Sent anonymously to class admin!' : 'Anonim olarak temsilciye iletildi!');
+      bridge?.showToast(isEn ? 'Sent to class representative.' : 'Temsilciye iletildi.');
     } finally {
       submitBtn.disabled = false;
     }

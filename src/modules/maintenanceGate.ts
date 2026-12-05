@@ -47,7 +47,6 @@ export function initMaintenanceGate(): void {
       </button>
 
       <div class="maint-status-pill">
-        <span class="em-banner-pulse" aria-hidden="true"></span>
         <span id="maintStatusText">Bakım Çalışması</span>
       </div>
 
@@ -326,7 +325,7 @@ export function initMaintenanceGate(): void {
         adminMaintBar.innerHTML = `
           <div class="maint-active-chip ios-glass">
             <div class="flex items-center gap-2 min-w-0">
-              <span class="w-2 h-2 rounded-full ${status === 'scheduled' ? 'bg-blue-500' : 'bg-amber-500'} shrink-0 animate-pulse"></span>
+              <span class="w-2 h-2 rounded-full ${status === 'scheduled' ? 'bg-blue-500' : 'bg-amber-500'} shrink-0"></span>
               <span class="text-[11.5px] font-bold text-amber-800 dark:text-amber-200 truncate tabular-nums">
                 ${noticeText}
               </span>

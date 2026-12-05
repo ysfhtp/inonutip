@@ -29,20 +29,21 @@ function ensureViewerModal(): HTMLElement {
   overlay.setAttribute('aria-hidden', 'true');
   overlay.innerHTML = `
     <div id="pdfViewerCard" class="pdf-viewer-card ios-glass" role="dialog" aria-modal="true" aria-labelledby="pdfViewerTitle">
+      <div class="sheet-grabber-wrap sm:hidden" aria-hidden="true"><span class="bs-grabber"></span></div>
       <div class="pdf-viewer-topbar">
         <div class="min-w-0 flex-1">
           <h3 id="pdfViewerTitle" class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">PDF Önizleme</h3>
           <p id="pdfViewerMeta" class="text-[10.5px] text-slate-500 dark:text-slate-400 truncate tabular-nums">Yükleniyor...</p>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
-          <button id="btnPdfZoomOut" type="button" class="ios-press min-w-[36px] min-h-[36px] rounded-full ios-pill-control text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center justify-center" aria-label="Küçült">−</button>
-          <span id="pdfViewerZoomVal" class="text-[11px] font-bold text-slate-600 dark:text-slate-300 tabular-nums min-w-[40px] text-center">100%</span>
-          <button id="btnPdfZoomIn" type="button" class="ios-press min-w-[36px] min-h-[36px] rounded-full ios-pill-control text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center justify-center" aria-label="Büyüt">+</button>
-          <button id="btnPdfViewerDownload" type="button" class="ios-press min-h-[36px] px-3 rounded-full vibrant-cta-btn text-[11px] font-bold flex items-center gap-1.5">
+          <button id="btnPdfZoomOut" type="button" class="ios-press min-w-[34px] min-h-[34px] rounded-full ios-pill-control text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center justify-center" aria-label="Küçült">−</button>
+          <span id="pdfViewerZoomVal" class="text-[11px] font-bold text-slate-600 dark:text-slate-300 tabular-nums min-w-[38px] text-center">100%</span>
+          <button id="btnPdfZoomIn" type="button" class="ios-press min-w-[34px] min-h-[34px] rounded-full ios-pill-control text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center justify-center" aria-label="Büyüt">+</button>
+          <button id="btnPdfViewerDownload" type="button" class="ios-press min-h-[34px] px-3 rounded-full vibrant-cta-btn text-[11px] font-bold flex items-center gap-1.5">
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
             <span id="lblPdfViewerDownload">İndir</span>
           </button>
-          <button id="btnClosePdfViewer" type="button" class="ios-press w-9 h-9 rounded-full ios-pill-control text-slate-500 dark:text-slate-300 flex items-center justify-center" aria-label="Kapat">✕</button>
+          <button id="btnClosePdfViewer" type="button" class="ios-press touch-target-44 w-8 h-8 rounded-full ios-pill-control text-slate-500 dark:text-slate-300 flex items-center justify-center shrink-0" aria-label="Kapat">✕</button>
         </div>
       </div>
       <div id="pdfViewerPages" class="pdf-viewer-pages"></div>

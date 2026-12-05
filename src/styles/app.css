@@ -8,7 +8,7 @@ button:not(.nav-tab-btn), a, summary, [role="button"] {
   touch-action: manipulation;
 }
 html {
-  background-color: #f4f7fd;
+  background-color: var(--palette-page-bg, #f4f7fd);
   min-height: 100%;
   overflow-x: clip;
   scrollbar-gutter: stable;
@@ -18,7 +18,7 @@ html {
   text-rendering: optimizeLegibility;
 }
 html.dark {
-  background-color: #050507;
+  background-color: var(--palette-page-bg-dark, #05060b);
 }
 html.modal-open {
   overflow: hidden !important;
@@ -102,13 +102,20 @@ html.modal-open #appNav {
   z-index: 0;
   pointer-events: none;
   overflow: hidden;
-  background: #f4f7fd;
+  background: var(--palette-page-bg, #f4f7fd);
   transform: translate3d(0, 0, 0);
   -webkit-backface-visibility: hidden;
   backface-visibility: hidden;
 }
 .dark .ios-ambient-bg {
-  background: #050507;
+  background: var(--palette-page-bg-dark, #05060b);
+}
+/* Yemekhane arka plan rengi tema değişimlerinden etkilenmez */
+body[data-active-tab="food"] .ios-ambient-bg {
+  background: #f5f4f0;
+}
+.dark body[data-active-tab="food"] .ios-ambient-bg {
+  background: #060607;
 }
 
 /* İki odaklı ambiyans aydınlatması: Biri alttan, biri yukarılardan, derin ve çok yumuşak */
@@ -221,6 +228,24 @@ html.modal-open #appNav {
   --palette-accent-shadow: rgba(37, 99, 235, 0.22);
   --palette-accent-glow: rgba(37, 99, 235, 0.14);
   --palette-aura-opacity: 1;
+  --palette-page-bg: #f4f7fd;
+  --palette-page-bg-dark: #05060b;
+  --amb-daily-top-a: 37, 99, 235;
+  --amb-daily-top-b: 96, 165, 250;
+  --amb-daily-bottom-a: 16, 185, 129;
+  --amb-daily-bottom-b: 52, 211, 153;
+  --amb-weekly-top-a: 99, 102, 241;
+  --amb-weekly-top-b: 129, 140, 248;
+  --amb-weekly-bottom-a: 139, 92, 246;
+  --amb-weekly-bottom-b: 167, 139, 250;
+  --amb-search-top-a: 168, 85, 247;
+  --amb-search-top-b: 192, 132, 252;
+  --amb-search-bottom-a: 236, 72, 153;
+  --amb-search-bottom-b: 217, 70, 239;
+  --amb-info-top-a: 79, 70, 229;
+  --amb-info-top-b: 118, 92, 246;
+  --amb-info-bottom-a: 124, 58, 237;
+  --amb-info-bottom-b: 147, 102, 250;
 }
 
 :root[data-palette="surgical-navy"] {
@@ -241,6 +266,24 @@ html.modal-open #appNav {
   --palette-accent-shadow: rgba(29, 78, 216, 0.22);
   --palette-accent-glow: rgba(29, 78, 216, 0.14);
   --palette-aura-opacity: 1;
+  --palette-page-bg: #ecf1fa;
+  --palette-page-bg-dark: #040712;
+  --amb-daily-top-a: 29, 78, 216;
+  --amb-daily-top-b: 59, 130, 246;
+  --amb-daily-bottom-a: 37, 99, 235;
+  --amb-daily-bottom-b: 56, 189, 248;
+  --amb-weekly-top-a: 55, 48, 163;
+  --amb-weekly-top-b: 99, 102, 241;
+  --amb-weekly-bottom-a: 30, 64, 175;
+  --amb-weekly-bottom-b: 96, 165, 250;
+  --amb-search-top-a: 109, 40, 217;
+  --amb-search-top-b: 139, 92, 246;
+  --amb-search-bottom-a: 37, 99, 235;
+  --amb-search-bottom-b: 99, 102, 241;
+  --amb-info-top-a: 67, 56, 202;
+  --amb-info-top-b: 99, 102, 241;
+  --amb-info-bottom-a: 91, 33, 182;
+  --amb-info-bottom-b: 129, 140, 248;
 }
 
 :root[data-palette="biochem-mint"] {
@@ -261,6 +304,24 @@ html.modal-open #appNav {
   --palette-accent-shadow: rgba(13, 148, 136, 0.22);
   --palette-accent-glow: rgba(16, 185, 129, 0.14);
   --palette-aura-opacity: 1;
+  --palette-page-bg: #eefaf6;
+  --palette-page-bg-dark: #040b09;
+  --amb-daily-top-a: 13, 148, 136;
+  --amb-daily-top-b: 45, 212, 191;
+  --amb-daily-bottom-a: 16, 185, 129;
+  --amb-daily-bottom-b: 52, 211, 153;
+  --amb-weekly-top-a: 5, 150, 105;
+  --amb-weekly-top-b: 52, 211, 153;
+  --amb-weekly-bottom-a: 8, 145, 178;
+  --amb-weekly-bottom-b: 34, 211, 238;
+  --amb-search-top-a: 20, 184, 166;
+  --amb-search-top-b: 45, 212, 191;
+  --amb-search-bottom-a: 14, 165, 233;
+  --amb-search-bottom-b: 56, 189, 248;
+  --amb-info-top-a: 79, 70, 229;
+  --amb-info-top-b: 129, 140, 248;
+  --amb-info-bottom-a: 13, 148, 136;
+  --amb-info-bottom-b: 45, 212, 191;
 }
 
 :root[data-palette="anatomy-crimson"] {
@@ -281,64 +342,95 @@ html.modal-open #appNav {
   --palette-accent-shadow: rgba(225, 29, 72, 0.22);
   --palette-accent-glow: rgba(244, 63, 94, 0.14);
   --palette-aura-opacity: 1;
+  --palette-page-bg: #fdf2f4;
+  --palette-page-bg-dark: #0d0407;
+  --amb-daily-top-a: 225, 29, 72;
+  --amb-daily-top-b: 251, 113, 133;
+  --amb-daily-bottom-a: 190, 18, 60;
+  --amb-daily-bottom-b: 244, 63, 94;
+  --amb-weekly-top-a: 219, 39, 119;
+  --amb-weekly-top-b: 244, 114, 182;
+  --amb-weekly-bottom-a: 147, 51, 234;
+  --amb-weekly-bottom-b: 192, 132, 252;
+  --amb-search-top-a: 192, 38, 211;
+  --amb-search-top-b: 232, 121, 249;
+  --amb-search-bottom-a: 225, 29, 72;
+  --amb-search-bottom-b: 251, 113, 133;
+  --amb-info-top-a: 99, 70, 229;
+  --amb-info-top-b: 139, 92, 246;
+  --amb-info-bottom-a: 190, 24, 93;
+  --amb-info-bottom-b: 244, 63, 94;
 }
 
-/* Tab colors: Renkli, yumuşak ve cam kartların arkasından parlayan iki odaklı eliptik auralar */
+/* Tab colors: Her tema ve sekme için özgün ambiyans renkleri, tüm sekmelerde eş oranlı yumuşak eliptik ışık alanı */
 /* Daily / Bugün */
-body[data-active-tab="daily"] .ambient-top,
-body[data-active-tab="weekly"] .ambient-top,
-body[data-active-tab="search"] .ambient-top,
-body[data-active-tab="info"] .ambient-top {
-  background: radial-gradient(ellipse 64% 50% at 50% 10%, color-mix(in oklab, var(--palette-accent, #2563eb) 25%, transparent) 0%, color-mix(in oklab, var(--palette-accent-active-dark, #60a5fa) 13%, transparent) 42%, transparent 88%);
+body[data-active-tab="daily"] .ambient-top {
+  background: radial-gradient(ellipse 72% 54% at 50% 10%, rgba(var(--amb-daily-top-a), 0.26) 0%, rgba(var(--amb-daily-top-b), 0.15) 44%, rgba(var(--amb-daily-top-a), 0.05) 68%, transparent 90%);
 }
 body[data-active-tab="daily"] .ambient-bottom {
-  background: radial-gradient(ellipse 62% 48% at 50% 90%, rgba(16, 185, 129, 0.22) 0%, color-mix(in oklab, var(--palette-accent, #2563eb) 11%, transparent) 46%, transparent 88%);
+  background: radial-gradient(ellipse 72% 55% at 50% 92%, rgba(var(--amb-daily-bottom-a), 0.25) 0%, rgba(var(--amb-daily-bottom-a), 0.14) 44%, rgba(var(--amb-daily-bottom-b), 0.05) 68%, transparent 90%);
 }
-.dark body[data-active-tab="daily"] .ambient-top,
-.dark body[data-active-tab="weekly"] .ambient-top,
-.dark body[data-active-tab="search"] .ambient-top,
-.dark body[data-active-tab="info"] .ambient-top {
-  background: radial-gradient(ellipse 64% 50% at 50% 10%, color-mix(in oklab, var(--palette-accent, #2563eb) 34%, transparent) 0%, color-mix(in oklab, var(--palette-accent-active-dark, #60a5fa) 18%, transparent) 42%, transparent 88%);
+.dark body[data-active-tab="daily"] .ambient-top {
+  background: radial-gradient(ellipse 72% 54% at 50% 10%, rgba(var(--amb-daily-top-a), 0.34) 0%, rgba(var(--amb-daily-top-b), 0.19) 44%, rgba(var(--amb-daily-top-a), 0.07) 68%, transparent 90%);
 }
 .dark body[data-active-tab="daily"] .ambient-bottom {
-  background: radial-gradient(ellipse 62% 48% at 50% 90%, rgba(16, 185, 129, 0.28) 0%, color-mix(in oklab, var(--palette-accent-active-dark, #60a5fa) 14%, transparent) 46%, transparent 88%);
+  background: radial-gradient(ellipse 72% 55% at 50% 92%, rgba(var(--amb-daily-bottom-a), 0.32) 0%, rgba(var(--amb-daily-bottom-a), 0.18) 44%, rgba(var(--amb-daily-bottom-b), 0.07) 68%, transparent 90%);
 }
 
-/* Weekly, Search & Info bottom aura shares the unified palette accent */
-body[data-active-tab="weekly"] .ambient-bottom,
-body[data-active-tab="search"] .ambient-bottom,
+/* Weekly / Haftalık */
+body[data-active-tab="weekly"] .ambient-top {
+  background: radial-gradient(ellipse 72% 54% at 50% 10%, rgba(var(--amb-weekly-top-a), 0.26) 0%, rgba(var(--amb-weekly-top-b), 0.16) 44%, rgba(var(--amb-weekly-top-a), 0.05) 68%, transparent 90%);
+}
+body[data-active-tab="weekly"] .ambient-bottom {
+  background: radial-gradient(ellipse 72% 55% at 50% 92%, rgba(var(--amb-weekly-bottom-a), 0.25) 0%, rgba(var(--amb-weekly-bottom-b), 0.15) 44%, rgba(var(--amb-weekly-bottom-a), 0.05) 68%, transparent 90%);
+}
+.dark body[data-active-tab="weekly"] .ambient-top {
+  background: radial-gradient(ellipse 72% 54% at 50% 10%, rgba(var(--amb-weekly-top-a), 0.35) 0%, rgba(var(--amb-weekly-top-b), 0.20) 44%, rgba(var(--amb-weekly-top-a), 0.07) 68%, transparent 90%);
+}
+.dark body[data-active-tab="weekly"] .ambient-bottom {
+  background: radial-gradient(ellipse 72% 55% at 50% 92%, rgba(var(--amb-weekly-bottom-a), 0.33) 0%, rgba(var(--amb-weekly-bottom-b), 0.19) 44%, rgba(var(--amb-weekly-bottom-a), 0.07) 68%, transparent 90%);
+}
+
+/* Search / Ara */
+body[data-active-tab="search"] .ambient-top {
+  background: radial-gradient(ellipse 72% 54% at 50% 10%, rgba(var(--amb-search-top-a), 0.26) 0%, rgba(var(--amb-search-top-b), 0.15) 44%, rgba(var(--amb-search-top-a), 0.05) 68%, transparent 90%);
+}
+body[data-active-tab="search"] .ambient-bottom {
+  background: radial-gradient(ellipse 72% 55% at 50% 92%, rgba(var(--amb-search-bottom-a), 0.23) 0%, rgba(var(--amb-search-bottom-b), 0.14) 44%, rgba(var(--amb-search-bottom-a), 0.05) 68%, transparent 90%);
+}
+.dark body[data-active-tab="search"] .ambient-top {
+  background: radial-gradient(ellipse 72% 54% at 50% 10%, rgba(var(--amb-search-top-a), 0.34) 0%, rgba(var(--amb-search-top-b), 0.20) 44%, rgba(var(--amb-search-top-a), 0.07) 68%, transparent 90%);
+}
+.dark body[data-active-tab="search"] .ambient-bottom {
+  background: radial-gradient(ellipse 72% 55% at 50% 92%, rgba(var(--amb-search-bottom-a), 0.30) 0%, rgba(var(--amb-search-bottom-b), 0.18) 44%, rgba(var(--amb-search-bottom-a), 0.07) 68%, transparent 90%);
+}
+
+/* Info / Sınav & Bilgi (Üst: mavi-mor geçişi, Alt: temaya uyumlu vurgu) */
+body[data-active-tab="info"] .ambient-top {
+  background: radial-gradient(ellipse 72% 54% at 50% 10%, rgba(var(--amb-info-top-a), 0.26) 0%, rgba(var(--amb-info-top-b), 0.16) 44%, rgba(var(--amb-info-top-a), 0.05) 68%, transparent 90%);
+}
 body[data-active-tab="info"] .ambient-bottom {
-  background: radial-gradient(ellipse 62% 48% at 50% 90%, color-mix(in oklab, var(--palette-accent-active-dark, #60a5fa) 21%, transparent) 0%, color-mix(in oklab, var(--palette-accent, #2563eb) 10%, transparent) 44%, transparent 88%);
+  background: radial-gradient(ellipse 72% 55% at 50% 92%, rgba(var(--amb-info-bottom-a), 0.24) 0%, rgba(var(--amb-info-bottom-b), 0.14) 44%, rgba(var(--amb-info-bottom-a), 0.05) 68%, transparent 90%);
 }
-.dark body[data-active-tab="weekly"] .ambient-bottom,
-.dark body[data-active-tab="search"] .ambient-bottom,
+.dark body[data-active-tab="info"] .ambient-top {
+  background: radial-gradient(ellipse 72% 54% at 50% 10%, rgba(var(--amb-info-top-a), 0.35) 0%, rgba(var(--amb-info-top-b), 0.20) 44%, rgba(var(--amb-info-top-a), 0.07) 68%, transparent 90%);
+}
 .dark body[data-active-tab="info"] .ambient-bottom {
-  background: radial-gradient(ellipse 62% 48% at 50% 90%, color-mix(in oklab, var(--palette-accent-active-dark, #60a5fa) 28%, transparent) 0%, color-mix(in oklab, var(--palette-accent, #2563eb) 14%, transparent) 44%, transparent 88%);
+  background: radial-gradient(ellipse 72% 55% at 50% 92%, rgba(var(--amb-info-bottom-a), 0.32) 0%, rgba(var(--amb-info-bottom-b), 0.18) 44%, rgba(var(--amb-info-bottom-a), 0.07) 68%, transparent 90%);
 }
 
-/* Palette-specific bottom accent overrides for daily */
-:root[data-palette="biochem-mint"] body[data-active-tab="daily"] .ambient-bottom,
-.dark[data-palette="biochem-mint"] body[data-active-tab="daily"] .ambient-bottom {
-  background: radial-gradient(ellipse 62% 48% at 50% 90%, rgba(16, 185, 129, 0.28) 0%, rgba(45, 212, 191, 0.15) 44%, transparent 88%);
-}
-
-:root[data-palette="anatomy-crimson"] body[data-active-tab="daily"] .ambient-bottom,
-.dark[data-palette="anatomy-crimson"] body[data-active-tab="daily"] .ambient-bottom {
-  background: radial-gradient(ellipse 62% 48% at 50% 90%, rgba(244, 63, 94, 0.24) 0%, rgba(225, 29, 72, 0.13) 44%, transparent 88%);
-}
-
-/* Food / Yemekhane */
+/* Food / Yemekhane (Tüm temalarda sabit Amber + sıcak turuncu) */
 body[data-active-tab="food"] .ambient-top {
-  background: radial-gradient(ellipse 62% 48% at 50% 10%, rgba(245, 158, 11, 0.27) 0%, rgba(251, 191, 36, 0.17) 38%, rgba(251, 146, 60, 0.06) 64%, transparent 88%);
+  background: radial-gradient(ellipse 72% 54% at 50% 10%, rgba(245, 158, 11, 0.26) 0%, rgba(251, 191, 36, 0.16) 44%, rgba(251, 146, 60, 0.05) 68%, transparent 90%);
 }
 body[data-active-tab="food"] .ambient-bottom {
-  background: radial-gradient(ellipse 62% 48% at 50% 90%, rgba(249, 115, 22, 0.26) 0%, rgba(245, 158, 11, 0.16) 38%, rgba(251, 191, 36, 0.06) 64%, transparent 88%);
+  background: radial-gradient(ellipse 72% 55% at 50% 92%, rgba(249, 115, 22, 0.25) 0%, rgba(245, 158, 11, 0.15) 44%, rgba(251, 191, 36, 0.05) 68%, transparent 90%);
 }
 .dark body[data-active-tab="food"] .ambient-top {
-  background: radial-gradient(ellipse 62% 48% at 50% 10%, rgba(245, 158, 11, 0.35) 0%, rgba(251, 191, 36, 0.21) 38%, rgba(249, 115, 22, 0.08) 64%, transparent 88%);
+  background: radial-gradient(ellipse 72% 54% at 50% 10%, rgba(245, 158, 11, 0.34) 0%, rgba(251, 191, 36, 0.20) 44%, rgba(249, 115, 22, 0.07) 68%, transparent 90%);
 }
 .dark body[data-active-tab="food"] .ambient-bottom {
-  background: radial-gradient(ellipse 62% 48% at 50% 90%, rgba(249, 115, 22, 0.34) 0%, rgba(245, 158, 11, 0.21) 38%, rgba(217, 119, 6, 0.08) 64%, transparent 88%);
+  background: radial-gradient(ellipse 72% 55% at 50% 92%, rgba(249, 115, 22, 0.32) 0%, rgba(245, 158, 11, 0.19) 44%, rgba(217, 119, 6, 0.07) 68%, transparent 90%);
 }
 
 /* ==================== UNIFIED iOS 18 LIQUID GLASS & SPRING SYSTEM ==================== */
@@ -3094,18 +3186,18 @@ html.dark .instructor-inline-btn:focus-visible {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  padding: 1.25px;
+  padding: 1.15px;
   pointer-events: none;
   z-index: 3;
-  opacity: calc(0.32 + var(--tilt-strength, 0) * 0.62);
+  opacity: calc(0.18 + var(--tilt-strength, 0) * 0.36);
   background: conic-gradient(
     from var(--tilt-angle, 132deg) at var(--tilt-gx, 50%) var(--tilt-gy, 22%),
     transparent 0deg,
-    rgba(255, 255, 255, 0.85) 38deg,
-    rgba(255, 255, 255, 0.20) 76deg,
+    rgba(255, 255, 255, 0.56) 38deg,
+    rgba(255, 255, 255, 0.13) 76deg,
     transparent 125deg,
     transparent 205deg,
-    rgba(255, 255, 255, 0.42) 245deg,
+    rgba(255, 255, 255, 0.25) 245deg,
     transparent 298deg,
     transparent 360deg
   );
@@ -3116,15 +3208,15 @@ html.dark .instructor-inline-btn:focus-visible {
   transition: opacity 0.25s ease;
 }
 .dark .ios-tilt-glass::before {
-  opacity: calc(0.26 + var(--tilt-strength, 0) * 0.56);
+  opacity: calc(0.16 + var(--tilt-strength, 0) * 0.34);
   background: conic-gradient(
     from var(--tilt-angle, 132deg) at var(--tilt-gx, 50%) var(--tilt-gy, 22%),
     transparent 0deg,
-    rgba(255, 255, 255, 0.62) 34deg,
-    color-mix(in oklab, var(--palette-accent-active-dark, #60a5fa) 55%, #ffffff) 58deg,
+    rgba(255, 255, 255, 0.38) 34deg,
+    color-mix(in oklab, var(--palette-accent-active-dark, #60a5fa) 36%, rgba(255, 255, 255, 0.42)) 58deg,
     transparent 118deg,
     transparent 210deg,
-    rgba(255, 255, 255, 0.26) 248deg,
+    rgba(255, 255, 255, 0.16) 248deg,
     transparent 305deg,
     transparent 360deg
   );
@@ -3136,11 +3228,11 @@ html.dark .instructor-inline-btn:focus-visible {
   border-radius: inherit;
   pointer-events: none;
   z-index: 0;
-  opacity: calc(var(--tilt-strength, 0) * 0.85);
+  opacity: calc(var(--tilt-strength, 0) * 0.52);
   background: radial-gradient(
     circle 210px at var(--tilt-gx, 50%) var(--tilt-gy, 18%),
-    rgba(255, 255, 255, 0.16) 0%,
-    rgba(255, 255, 255, 0.04) 44%,
+    rgba(255, 255, 255, 0.11) 0%,
+    rgba(255, 255, 255, 0.03) 44%,
     transparent 74%
   );
   transition: opacity 0.28s ease;
@@ -3148,8 +3240,8 @@ html.dark .instructor-inline-btn:focus-visible {
 .dark .ios-tilt-glass::after {
   background: radial-gradient(
     circle 210px at var(--tilt-gx, 50%) var(--tilt-gy, 18%),
-    rgba(255, 255, 255, 0.08) 0%,
-    color-mix(in oklab, var(--palette-accent-active-dark, #60a5fa) 5%, transparent) 46%,
+    rgba(255, 255, 255, 0.055) 0%,
+    color-mix(in oklab, var(--palette-accent-active-dark, #60a5fa) 3.5%, transparent) 46%,
     transparent 76%
   );
 }

@@ -43,6 +43,13 @@ import {
   fetchFirebaseExamCountdowns,
   saveFirebaseExamCountdown,
   deleteFirebaseExamCountdown,
+  subscribeFirebaseLessonMaterials,
+  fetchFirebaseLessonMaterials,
+  saveFirebaseLessonMaterial,
+  deleteFirebaseLessonMaterial,
+  uploadFirebasePdfChunks,
+  downloadFirebasePdfChunks,
+  MAX_FIREBASE_PDF_BYTES,
   subscribeFirebaseStudentDirectory,
   saveFirebaseStudentDirectory,
   fetchFirebaseStudentDirectory,
@@ -3293,71 +3300,31 @@ export async function uploadLessonPdfFile(
   // Cache full PDF locally in IndexedDB so admin preview needs zero re-fetch
   void saveStaticPdfBlob(cleanMatId, cleanFileName, file).catch(() => {});
 
-  // 1) Cloudflare Worker -> R2 Upload (max 50 MB)
-  let workerErrorCode = '';
-  const MAX_WORKER_BYTES = 50 * 1024 * 1024;
-  if (file.size <= MAX_WORKER_BYTES) {
+  // 1) Primary Cloud PDF Storage: Firestore chunked upload (works natively on GitHub Pages & all devices, up to 25 MB)
+  let firebaseErrCode = '';
+  if (file.size <= MAX_FIREBASE_PDF_BYTES && !isFirebaseQuotaExceeded()) {
     try {
-      reportProgress(16, Math.round(file.size * 0.16));
-      const workerUrl = `${CLOUDFLARE_PDF_WORKER_URL}?name=${encodeURIComponent(cleanFileName)}`;
-      const resp = await fetch(workerUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/pdf',
-          'X-Admin-Secret': secret,
-        },
-        body: file,
-        signal: AbortSignal.timeout(20_000),
+      reportProgress(6, 0);
+      const { chunkCount } = await uploadFirebasePdfChunks(cleanMatId, file, (pct, loaded) => {
+        reportProgress(pct, loaded);
       });
-      const rawText = await resp.text().catch(() => '');
-      let json: { ok?: boolean; url?: string; error?: string } = {};
-      try {
-        json = JSON.parse(rawText) as { ok?: boolean; url?: string; error?: string };
-      } catch {
-        json = {};
-      }
-      if (!json.ok && resp.ok && /hello world/i.test(rawText)) {
-        workerErrorCode = 'WORKER_NOT_DEPLOYED';
-        throw new Error(workerErrorCode);
-      }
-      if (resp.status === 401 || json.error === 'UNAUTHORIZED') {
-        workerErrorCode = 'WORKER_UNAUTHORIZED';
-        throw new Error(workerErrorCode);
-      }
-      if (json.error === 'BUCKET_NOT_BOUND') {
-        workerErrorCode = 'WORKER_BUCKET_NOT_BOUND';
-        throw new Error(workerErrorCode);
-      }
-      if (!resp.ok || !json.ok || !json.url) {
-        workerErrorCode = json.error || 'CLOUDFLARE_UPLOAD_FAILED';
-        throw new Error(workerErrorCode);
-      }
-
       reportProgress(100, file.size);
       return {
-        sourceType: 'server',
+        sourceType: 'chunks',
         materialId: cleanMatId,
-        url: json.url,
+        url: '',
         fileId: cleanMatId,
         fileName: cleanFileName,
         size: file.size,
-        chunkCount: 0,
+        chunkCount,
       };
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
-      if (
-        msg === 'WORKER_NOT_DEPLOYED' ||
-        msg === 'WORKER_UNAUTHORIZED' ||
-        msg === 'WORKER_BUCKET_NOT_BOUND' ||
-        msg === 'FILE_TOO_LARGE' ||
-        msg === 'INVALID_PDF_SIGNATURE'
-      ) {
-        workerErrorCode = msg;
-      } else {
-        workerErrorCode = workerErrorCode || 'WORKER_CORS_OR_OFFLINE';
-      }
-      console.warn('Cloudflare Worker upload failed, trying Express backend/fallback:', workerErrorCode, err);
+      firebaseErrCode = msg || 'FIREBASE_UPLOAD_FAILED';
+      console.warn('Firestore chunk PDF upload failed, trying fallback:', firebaseErrCode, err);
     }
+  } else if (file.size > MAX_FIREBASE_PDF_BYTES) {
+    firebaseErrCode = 'FILE_TOO_LARGE_STATIC';
   }
 
   // 2) Express Chunked Server Upload fallback (supports up to 250 MB when full-stack server is running)
@@ -3440,13 +3407,13 @@ export async function uploadLessonPdfFile(
     };
   }
 
-  // 3) Static small-file inline fallback (<= 1.5 MB works anywhere even without backend or Worker)
-  if (file.size <= 1_500_000) {
+  // 3) Small-file inline fallback (<= 550 KB) if Firestore chunks were unavailable
+  if (file.size <= 550_000) {
     const arrBuf = await file.arrayBuffer();
     const b64 = bytesToB64(new Uint8Array(arrBuf));
     reportProgress(100, file.size);
     return {
-      sourceType: 'server',
+      sourceType: 'file',
       materialId: cleanMatId,
       url: '',
       fileId: cleanMatId,
@@ -3457,12 +3424,12 @@ export async function uploadLessonPdfFile(
     };
   }
 
-  throw new Error(workerErrorCode || 'BACKEND_OFFLINE');
+  throw new Error(firebaseErrCode || 'BACKEND_OFFLINE');
 }
 
 export async function downloadLessonMaterialChunks(
   materialId: string,
-  _chunkCount: number,
+  chunkCount: number,
   onProgress?: (percent: number, loadedChunks: number, totalChunks: number) => void,
 ): Promise<Blob> {
   const cleanId = String(materialId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 100);
@@ -3478,9 +3445,27 @@ export async function downloadLessonMaterialChunks(
     // Ignore IndexedDB failure
   }
 
-  // 2. Fetch directly from external/R2/Worker URL OR Express server when online
+  // 2. Download chunked PDF directly from Firestore (works natively on GitHub Pages)
   const matMap = readStaticJson<Record<string, Record<string, unknown>>>('materials', {});
   const savedMat = matMap[cleanId];
+  const resolvedChunkCount = Math.max(
+    0,
+    Math.round(Number(chunkCount) || Number(savedMat?.chunkCount ?? savedMat?.chunk_count) || 0),
+  );
+  if (!isFirebaseQuotaExceeded()) {
+    try {
+      const fbBlob = await downloadFirebasePdfChunks(cleanId, resolvedChunkCount, onProgress);
+      if (fbBlob && fbBlob.size > 0) {
+        const cachedName = typeof savedMat?.pdfName === 'string' && savedMat.pdfName ? savedMat.pdfName : `${cleanId}.pdf`;
+        void saveStaticPdfBlob(cleanId, cachedName, fbBlob).catch(() => {});
+        return fbBlob;
+      }
+    } catch {
+      // Fallback to remote/server URL below
+    }
+  }
+
+  // 3. Fetch directly from external/R2 URL OR Express server when online
   const rawPdfUrl = typeof savedMat?.pdfUrl === 'string'
     ? savedMat.pdfUrl
     : typeof savedMat?.pdf_url === 'string'
@@ -3524,10 +3509,10 @@ function mapServerMaterial(m: Record<string, unknown>): LessonMaterial {
   const chunkCount = Number.isFinite(rawChunkCount) && rawChunkCount > 0 ? Math.round(rawChunkCount) : undefined;
   const rawSourceType = m.sourceType ?? m.source_type;
   const sourceType: 'url' | 'file' | 'server' | 'chunks' =
-    pdfUrl.startsWith('/api/lesson-pdf/') || rawSourceType === 'server'
-      ? 'server'
-      : (chunkCount && chunkCount > 0) || rawSourceType === 'chunks'
-        ? 'chunks'
+    (chunkCount && chunkCount > 0) || rawSourceType === 'chunks'
+      ? 'chunks'
+      : pdfUrl.startsWith('/api/lesson-pdf/') || rawSourceType === 'server'
+        ? 'server'
         : pdfData
           ? 'file'
           : 'url';
@@ -3552,27 +3537,47 @@ function mapServerMaterial(m: Record<string, unknown>): LessonMaterial {
   };
 }
 
+function writeMaterialsCacheFromList(list: LessonMaterial[]): LessonMaterial[] {
+  const nextMap: Record<string, Record<string, unknown>> = {};
+  list.forEach((item) => {
+    if (item && item.id) {
+      nextMap[item.id] = { ...item, deleted: false };
+    }
+  });
+  writeStaticJson('materials', nextMap);
+  return list
+    .filter((item) => item && item.id)
+    .sort((a, b) => (a.createdAtMs || a.updatedAtMs) - (b.createdAtMs || b.updatedAtMs));
+}
+
 export async function loadAllLessonMaterials(): Promise<LessonMaterial[]> {
+  let loadedFromCloud = false;
+
+  // 1. Primary cross-device source: Firestore lessonMaterials (works on GitHub Pages & everywhere)
+  const fbList = await fetchFirebaseLessonMaterials();
+  if (fbList !== null) {
+    loadedFromCloud = true;
+    const mapped = fbList.map((raw) => mapServerMaterial(raw as unknown as Record<string, unknown>));
+    if (mapped.length > 0 || !(await isApiBackendOnline())) {
+      return writeMaterialsCacheFromList(mapped);
+    }
+  }
+
+  // 2. Express backend fallback when running full-stack
   if (await isApiBackendOnline()) {
     try {
       const resp = await fetch('/api/materials', { cache: 'no-store' });
       if (resp.ok) {
         const json = (await resp.json()) as { ok?: boolean; materials?: Record<string, unknown>[] };
         if (json.ok && Array.isArray(json.materials)) {
-          const apiMap: Record<string, Record<string, unknown>> = {};
-          json.materials.forEach((raw) => {
-            const mapped = mapServerMaterial(raw);
-            if (mapped.id) {
-              apiMap[mapped.id] = { ...mapped, deleted: false };
-            }
-          });
-          writeStaticJson('materials', apiMap);
+          const mapped = json.materials.map(mapServerMaterial).filter((m) => Boolean(m.id));
+          return writeMaterialsCacheFromList(mapped);
         }
       }
     } catch {
       // Fallback to local cache
     }
-  } else {
+  } else if (!loadedFromCloud) {
     await syncStaticStoreFromDataJson();
   }
 
@@ -3585,9 +3590,18 @@ export async function loadAllLessonMaterials(): Promise<LessonMaterial[]> {
 
 export function subscribeLessonMaterials(onUpdate: (materials: LessonMaterial[]) => void): Unsubscribe {
   void loadAllLessonMaterials().then(onUpdate);
-  return addSseListener('materials', () => {
+  const unsubFb = subscribeFirebaseLessonMaterials((fbItems) => {
+    const mapped = fbItems.map((raw) => mapServerMaterial(raw as unknown as Record<string, unknown>));
+    const sorted = writeMaterialsCacheFromList(mapped);
+    onUpdate(sorted);
+  });
+  const unsubSse = addSseListener('materials', () => {
     void loadAllLessonMaterials().then(onUpdate);
   });
+  return () => {
+    unsubFb();
+    unsubSse();
+  };
 }
 
 export async function saveLessonMaterial(
@@ -3620,10 +3634,10 @@ export async function saveLessonMaterial(
   cleanUrl = cleanUrl.slice(0, 2000);
 
   const sourceType: 'url' | 'file' | 'server' | 'chunks' =
-    cleanUrl.startsWith('/api/lesson-pdf/') || input.sourceType === 'server'
-      ? 'server'
-      : cleanChunkCount > 0 || input.sourceType === 'chunks'
-        ? 'chunks'
+    cleanChunkCount > 0 || input.sourceType === 'chunks'
+      ? 'chunks'
+      : cleanUrl.startsWith('/api/lesson-pdf/') || input.sourceType === 'server'
+        ? 'server'
         : input.sourceType === 'file' || (rawData.length > 0 && !cleanUrl)
           ? 'file'
           : 'url';
@@ -3646,7 +3660,7 @@ export async function saveLessonMaterial(
     targetProg,
     title: cleanTitle,
     sourceType,
-    pdfUrl: sourceType === 'file' ? '' : cleanUrl,
+    pdfUrl: sourceType === 'file' || sourceType === 'chunks' ? '' : cleanUrl,
     pdfData: sourceType === 'file' ? rawData : undefined,
     chunkCount: cleanChunkCount > 0 ? cleanChunkCount : undefined,
     pdfName: String(input.pdfName || '').trim().slice(0, 120) || undefined,
@@ -3658,47 +3672,72 @@ export async function saveLessonMaterial(
   writeStaticJson('materials', map);
   emitLocalTopic('materials', { action: 'save', id: candidateId });
 
+  // Persist to Firestore so GitHub Pages & all student devices receive the PDF in real time
+  const fbSaved = await saveFirebaseLessonMaterial({
+    id: saved.id,
+    date: saved.date,
+    slotNo: saved.slotNo,
+    targetProg: saved.targetProg,
+    title: saved.title,
+    sourceType: saved.sourceType || sourceType,
+    pdfUrl: saved.pdfUrl || '',
+    pdfName: saved.pdfName || '',
+    ...(saved.pdfData && saved.pdfData.length <= 800_000 ? { pdfData: saved.pdfData } : {}),
+    chunkCount: saved.chunkCount || 0,
+    fileSize: saved.fileSize || 0,
+    createdAtMs: saved.createdAtMs,
+    updatedAtMs: saved.updatedAtMs,
+  });
+
   if (await isApiBackendOnline()) {
-    const resp = await fetch('/api/materials', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Admin-Secret': secret,
-      },
-      body: JSON.stringify({
-        id: candidateId,
-        date: cleanDate,
-        slotNo,
-        targetProg,
-        title: cleanTitle,
-        sourceType,
-        pdfUrl: sourceType === 'file' ? '' : cleanUrl,
-        pdfData: sourceType === 'file' ? rawData : '',
-        chunkCount: cleanChunkCount > 0 ? cleanChunkCount : 0,
-        pdfName: String(input.pdfName || '').trim().slice(0, 120),
-        fileSize: typeof input.fileSize === 'number' ? Math.round(input.fileSize) : 0,
-      }),
-    });
-    const json = (await resp.json().catch(() => ({}))) as {
-      ok?: boolean;
-      error?: string;
-      material?: Record<string, unknown>;
-    };
-    if (!resp.ok || !json.ok || !json.material) {
-      throw new Error(json.error || 'MATERIAL_SAVE_FAILED');
+    try {
+      const resp = await fetch('/api/materials', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Admin-Secret': secret,
+        },
+        body: JSON.stringify({
+          id: candidateId,
+          date: cleanDate,
+          slotNo,
+          targetProg,
+          title: cleanTitle,
+          sourceType,
+          pdfUrl: sourceType === 'file' || sourceType === 'chunks' ? '' : cleanUrl,
+          pdfData: sourceType === 'file' ? rawData : '',
+          chunkCount: cleanChunkCount > 0 ? cleanChunkCount : 0,
+          pdfName: String(input.pdfName || '').trim().slice(0, 120),
+          fileSize: typeof input.fileSize === 'number' ? Math.round(input.fileSize) : 0,
+        }),
+      });
+      const json = (await resp.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        material?: Record<string, unknown>;
+      };
+      if (resp.ok && json.ok && json.material) {
+        const serverSaved = mapServerMaterial(json.material);
+        map[serverSaved.id] = {
+          ...saved,
+          ...serverSaved,
+          chunkCount: saved.chunkCount || serverSaved.chunkCount,
+          sourceType: saved.sourceType === 'chunks' ? 'chunks' : serverSaved.pdfUrl.startsWith('/api/lesson-pdf/') ? 'server' : serverSaved.sourceType,
+          deleted: false,
+        };
+        writeStaticJson('materials', map);
+        emitLocalTopic('materials', { action: 'save', id: serverSaved.id });
+        bumpAppVersion();
+        return map[serverSaved.id];
+      }
+      if (!fbSaved) {
+        throw new Error(json.error || 'MATERIAL_SAVE_FAILED');
+      }
+    } catch (err) {
+      if (!fbSaved) throw err;
     }
-    const serverSaved = mapServerMaterial(json.material);
-    map[serverSaved.id] = {
-      ...saved,
-      ...serverSaved,
-      chunkCount: saved.chunkCount || serverSaved.chunkCount,
-      sourceType: serverSaved.pdfUrl.startsWith('/api/lesson-pdf/') ? 'server' : serverSaved.sourceType,
-      deleted: false,
-    };
-    writeStaticJson('materials', map);
-    emitLocalTopic('materials', { action: 'save', id: serverSaved.id });
-    bumpAppVersion();
-    return map[serverSaved.id];
+  } else if (!fbSaved && isFirebaseQuotaExceeded()) {
+    throw new Error('FIREBASE_QUOTA_EXCEEDED');
   }
 
   bumpAppVersion();
@@ -3717,6 +3756,8 @@ export async function deleteLessonMaterial(id: string, adminSecret?: string): Pr
     writeStaticJson('materials', map);
   }
   emitLocalTopic('materials', { action: 'delete', id: cleanId });
+
+  void deleteFirebaseLessonMaterial(cleanId);
 
   if (existingUrl) {
     void deleteServerPdfByUrl(existingUrl, secret);

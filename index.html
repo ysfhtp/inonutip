@@ -696,7 +696,7 @@
         Ders programını telefonuna uygulama gibi kurarak tam ekran ve çevrimdışı erişimle kullanabilirsin.
       </p>
       <div id="pwaInstallActionWrap" class="hidden pt-0.5">
-        <button id="btnInstallApp" type="button" class="inline-flex items-center gap-2 rounded-full bg-blue-600 hover:bg-blue-700 active:scale-95 px-4 py-2 text-xs sm:text-sm font-semibold text-white shadow-sm transition">
+        <button id="btnInstallApp" type="button" class="ios-press inline-flex items-center gap-2 rounded-full bg-blue-600 hover:bg-blue-700 px-4 py-2 text-xs sm:text-sm font-semibold text-white shadow-sm transition">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
           <span id="btnInstallAppLabel">Uygulamayı Yükle</span>
         </button>
@@ -714,7 +714,7 @@
     <div id="foodPhotoModalCard" class="ios-glass rounded-3xl max-w-lg w-full overflow-hidden shadow-2xl">
       <div class="relative bg-slate-900/80">
         <img id="foodPhotoModalImg" src="" alt="" class="w-full max-h-[65vh] object-contain mx-auto">
-        <button id="btnCloseFoodPhotoModal" type="button" class="absolute top-3 right-3 w-8 h-8 rounded-full bg-black/55 hover:bg-black/75 text-white flex items-center justify-center backdrop-blur-sm transition active:scale-95" aria-label="Fotoğrafı Kapat">✕</button>
+        <button id="btnCloseFoodPhotoModal" type="button" class="ios-press touch-target-44 absolute top-3 right-3 w-8 h-8 rounded-full bg-black/55 hover:bg-black/75 text-white flex items-center justify-center backdrop-blur-sm transition" aria-label="Fotoğrafı Kapat">✕</button>
       </div>
       <div class="p-3.5 min-[360px]:p-4 flex items-center justify-between gap-3">
         <div class="min-w-0">
@@ -765,8 +765,8 @@
       </div>
 
       <div class="flex items-center justify-between pt-1">
-        <button id="btnResetGroupFilter" type="button" class="px-3 py-1.5 rounded-full text-xs font-semibold text-rose-600 dark:text-rose-400">Sıfırla</button>
-        <button id="btnDoneGroupModal" type="button" class="px-4 py-1.5 rounded-full bg-blue-600 text-white text-xs font-semibold shadow-sm">Tamam</button>
+        <button id="btnResetGroupFilter" type="button" class="ios-press px-3 py-1.5 rounded-full text-xs font-semibold text-rose-600 dark:text-rose-400">Sıfırla</button>
+        <button id="btnDoneGroupModal" type="button" class="ios-press px-4 py-1.5 rounded-full bg-blue-600 text-white text-xs font-semibold shadow-sm">Tamam</button>
       </div>
     </div>
   </div>
@@ -1372,7 +1372,7 @@
                 <div id="adminMatFileDropzone" class="ios-press relative overflow-hidden cursor-pointer flex items-center justify-between gap-2 w-full ios-pill-control rounded-2xl px-3.5 py-2.5 border border-dashed border-blue-500/45 hover:border-blue-500/80 transition">
                   <div class="flex items-center gap-2 min-w-0 pointer-events-none">
                     <svg class="w-5 h-5 text-rose-500 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
-                    <span id="adminMatFileLabel" class="text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 truncate">Cihazdan PDF dosyası seç (maks. 250 MB)...</span>
+                    <span id="adminMatFileLabel" class="text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 truncate">Cihazdan PDF dosyası seç (maks. 25 MB)...</span>
                   </div>
                   <span class="pointer-events-none px-2.5 py-1 rounded-full bg-blue-500/15 text-blue-600 dark:text-blue-400 text-[11px] font-bold shrink-0">Dosya Seç</span>
                   <input id="adminMatFileInput" type="file" accept="application/pdf,.pdf" aria-label="Cihazdan PDF dosyası seç" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10">

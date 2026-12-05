@@ -851,3 +851,339 @@ export async function deleteFirebaseExamCountdown(id: string): Promise<boolean> 
     return false;
   }
 }
+
+// =========================================================================
+// LESSON MATERIALS & CHUNKED PDF STORAGE (GitHub Pages + Multi-Device Sync)
+// =========================================================================
+export const FIREBASE_PDF_CHUNK_BYTES = 450_000; // ~600 KB base64 per doc (< 1 MiB Firestore limit)
+export const MAX_FIREBASE_PDF_BYTES = 25 * 1024 * 1024; // 25 MB (<= 59 chunks)
+
+export interface FirebaseLessonMaterialRecord {
+  id: string;
+  date: string;
+  slotNo: number;
+  targetProg: '' | 'tr' | 'en';
+  title: string;
+  sourceType: 'chunks' | 'url' | 'file' | 'server';
+  pdfUrl: string;
+  pdfName: string;
+  pdfData?: string;
+  chunkCount: number;
+  fileSize: number;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+function uint8ToBase64(bytes: Uint8Array): string {
+  const CHUNK = 0x8000;
+  const parts: string[] = [];
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    const slice = bytes.subarray(i, Math.min(i + CHUNK, bytes.length));
+    let str = '';
+    for (let j = 0; j < slice.length; j += 1) {
+      str += String.fromCharCode(slice[j]);
+    }
+    parts.push(str);
+  }
+  return btoa(parts.join(''));
+}
+
+function base64ToUint8(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) {
+    out[i] = bin.charCodeAt(i);
+  }
+  return out;
+}
+
+function normalizeFirebaseLessonMaterial(
+  id: string,
+  data: Record<string, unknown>,
+): FirebaseLessonMaterialRecord | null {
+  const cleanId = String(data.id || id || '').trim();
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)) return null;
+  const cleanDate = String(data.date || '').trim().slice(0, 20);
+  const cleanTitle = String(data.title || '').trim().slice(0, 140);
+  if (cleanDate.length < 8 || !cleanTitle) return null;
+
+  const slotNo = Math.max(1, Math.min(20, Math.round(Number(data.slotNo) || 1)));
+  const rawProg = String(data.targetProg || '').trim().toLowerCase();
+  const targetProg: '' | 'tr' | 'en' = rawProg === 'en' ? 'en' : rawProg === 'tr' ? 'tr' : '';
+  const rawType = String(data.sourceType || '').trim();
+  const chunkCount = Math.max(0, Math.min(80, Math.round(Number(data.chunkCount) || 0)));
+  const pdfUrl = String(data.pdfUrl || '').trim().slice(0, 2048);
+  const pdfName = String(data.pdfName || '').trim().slice(0, 200);
+  const pdfData = typeof data.pdfData === 'string' && data.pdfData.length > 0 && data.pdfData.length <= 800_000
+    ? data.pdfData
+    : undefined;
+  const sourceType: 'chunks' | 'url' | 'file' | 'server' =
+    rawType === 'chunks' || chunkCount > 0
+      ? 'chunks'
+      : rawType === 'server'
+        ? 'server'
+        : rawType === 'file' || (pdfData && !pdfUrl)
+          ? 'file'
+          : 'url';
+  const fileSize = Math.max(0, Math.min(300_000_000, Math.round(Number(data.fileSize) || 0)));
+  const updatedAtMs = Math.max(0, Math.floor(Number(data.updatedAtMs) || 0));
+  const createdAtMs = Math.max(0, Math.floor(Number(data.createdAtMs) || updatedAtMs));
+
+  return {
+    id: cleanId,
+    date: cleanDate,
+    slotNo,
+    targetProg,
+    title: cleanTitle,
+    sourceType,
+    pdfUrl,
+    pdfName,
+    ...(pdfData ? { pdfData } : {}),
+    chunkCount,
+    fileSize,
+    createdAtMs,
+    updatedAtMs,
+  };
+}
+
+export async function fetchFirebaseLessonMaterials(): Promise<FirebaseLessonMaterialRecord[] | null> {
+  if (!db || isFirebaseQuotaExceeded()) return null;
+  const path = 'lessonMaterials';
+  try {
+    const snap = await getDocs(collection(db, 'lessonMaterials'));
+    const list: FirebaseLessonMaterialRecord[] = [];
+    snap.forEach((d) => {
+      const rec = normalizeFirebaseLessonMaterial(d.id, (d.data() || {}) as Record<string, unknown>);
+      if (rec) list.push(rec);
+    });
+    return list;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+    return null;
+  }
+}
+
+export function subscribeFirebaseLessonMaterials(
+  onChange: (items: FirebaseLessonMaterialRecord[]) => void,
+): Unsubscribe {
+  if (!db || isFirebaseQuotaExceeded()) return () => {};
+  const path = 'lessonMaterials';
+  try {
+    return onSnapshot(
+      collection(db, 'lessonMaterials'),
+      (snap) => {
+        const list: FirebaseLessonMaterialRecord[] = [];
+        snap.forEach((d) => {
+          const rec = normalizeFirebaseLessonMaterial(d.id, (d.data() || {}) as Record<string, unknown>);
+          if (rec) list.push(rec);
+        });
+        onChange(list);
+      },
+      (err) => {
+        handleFirestoreError(err, OperationType.LIST, path);
+      },
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+    return () => {};
+  }
+}
+
+export async function saveFirebaseLessonMaterial(
+  item: FirebaseLessonMaterialRecord,
+): Promise<boolean> {
+  if (!db || isFirebaseQuotaExceeded()) return false;
+  const rec = normalizeFirebaseLessonMaterial(item.id, item as unknown as Record<string, unknown>);
+  if (!rec) return false;
+  const path = `lessonMaterials/${rec.id}`;
+  try {
+    const payload: Record<string, unknown> = {
+      id: rec.id,
+      date: rec.date,
+      slotNo: rec.slotNo,
+      targetProg: rec.targetProg,
+      title: rec.title,
+      sourceType: rec.sourceType,
+      pdfUrl: rec.pdfUrl,
+      pdfName: rec.pdfName,
+      chunkCount: rec.chunkCount,
+      fileSize: rec.fileSize,
+      createdAtMs: Math.max(1, Math.floor(rec.createdAtMs || Date.now())),
+      updatedAtMs: Math.max(1, Math.floor(rec.updatedAtMs || Date.now())),
+    };
+    if (rec.pdfData && rec.pdfData.length <= 800_000) {
+      payload.pdfData = rec.pdfData;
+    }
+    await setDoc(doc(db, 'lessonMaterials', rec.id), payload);
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+    return false;
+  }
+}
+
+export async function deleteFirebasePdfChunks(materialId: string): Promise<void> {
+  if (!db || isFirebaseQuotaExceeded()) return;
+  const cleanId = String(materialId || '').trim();
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)) return;
+  try {
+    const snap = await getDocs(collection(db, 'lessonMaterials', cleanId, 'chunks'));
+    const docs = snap.docs;
+    const BATCH = 8;
+    for (let i = 0; i < docs.length; i += BATCH) {
+      await Promise.all(
+        docs.slice(i, i + BATCH).map((d) => deleteDoc(d.ref).catch(() => {})),
+      );
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `lessonMaterials/${cleanId}/chunks`);
+  }
+}
+
+export async function deleteFirebaseLessonMaterial(id: string): Promise<boolean> {
+  if (!db || isFirebaseQuotaExceeded() || !id) return false;
+  const cleanId = String(id).trim();
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)) return false;
+  const path = `lessonMaterials/${cleanId}`;
+  try {
+    await deleteFirebasePdfChunks(cleanId);
+    await deleteDoc(doc(db, 'lessonMaterials', cleanId));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+    return false;
+  }
+}
+
+export async function uploadFirebasePdfChunks(
+  materialId: string,
+  file: File,
+  onProgress?: (percent: number, loadedBytes: number, totalBytes: number) => void,
+): Promise<{ chunkCount: number }> {
+  if (!db) {
+    throw new Error('FIREBASE_NOT_INITIALIZED');
+  }
+  if (isFirebaseQuotaExceeded()) {
+    throw new Error('FIREBASE_QUOTA_EXCEEDED');
+  }
+  const cleanId = String(materialId || '').trim();
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)) {
+    throw new Error('INVALID_MATERIAL_ID');
+  }
+  if (file.size > MAX_FIREBASE_PDF_BYTES) {
+    throw new Error('FILE_TOO_LARGE_STATIC');
+  }
+
+  const totalChunks = Math.max(1, Math.ceil(file.size / FIREBASE_PDF_CHUNK_BYTES));
+  if (totalChunks > 80) {
+    throw new Error('FILE_TOO_LARGE_STATIC');
+  }
+
+  const rawBuf = await file.arrayBuffer();
+  const fullBytes = new Uint8Array(rawBuf);
+  const now = Date.now();
+  let uploadedBytes = 0;
+  const CONCURRENCY = 4;
+
+  const writeOneChunk = async (idx: number) => {
+    const start = idx * FIREBASE_PDF_CHUNK_BYTES;
+    const end = Math.min(fullBytes.length, start + FIREBASE_PDF_CHUNK_BYTES);
+    const slice = fullBytes.subarray(start, end);
+    const b64 = uint8ToBase64(slice);
+    const chunkId = String(idx).padStart(4, '0');
+    const path = `lessonMaterials/${cleanId}/chunks/${chunkId}`;
+    try {
+      await setDoc(doc(db!, 'lessonMaterials', cleanId, 'chunks', chunkId), {
+        index: idx,
+        data: b64,
+        updatedAtMs: now,
+      });
+      uploadedBytes += slice.length;
+      const pct = Math.min(96, Math.max(8, Math.round((uploadedBytes / Math.max(1, file.size)) * 92) + 4));
+      onProgress?.(pct, uploadedBytes, file.size);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, path);
+      throw err;
+    }
+  };
+
+  for (let i = 0; i < totalChunks; i += CONCURRENCY) {
+    const batch: Promise<void>[] = [];
+    for (let j = i; j < Math.min(totalChunks, i + CONCURRENCY); j += 1) {
+      batch.push(writeOneChunk(j));
+    }
+    await Promise.all(batch);
+  }
+
+  onProgress?.(100, file.size, file.size);
+  return { chunkCount: totalChunks };
+}
+
+export async function downloadFirebasePdfChunks(
+  materialId: string,
+  expectedChunkCount?: number,
+  onProgress?: (percent: number, loadedChunks: number, totalChunks: number) => void,
+): Promise<Blob | null> {
+  if (!db || isFirebaseQuotaExceeded()) return null;
+  const cleanId = String(materialId || '').trim();
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)) return null;
+
+  try {
+    const count = Math.max(0, Math.min(80, Math.round(Number(expectedChunkCount) || 0)));
+    if (count > 0) {
+      const parts: (Uint8Array | null)[] = new Array(count).fill(null);
+      let loaded = 0;
+      const CONCURRENCY = 4;
+
+      const fetchOne = async (idx: number) => {
+        const chunkId = String(idx).padStart(4, '0');
+        const snap = await getDoc(doc(db!, 'lessonMaterials', cleanId, 'chunks', chunkId));
+        if (!snap.exists()) {
+          throw new Error(`MISSING_CHUNK_${chunkId}`);
+        }
+        const data = (snap.data() || {}) as Record<string, unknown>;
+        const b64 = typeof data.data === 'string' ? data.data : '';
+        if (!b64) {
+          throw new Error(`EMPTY_CHUNK_${chunkId}`);
+        }
+        parts[idx] = base64ToUint8(b64);
+        loaded += 1;
+        const pct = Math.min(99, Math.max(5, Math.round((loaded / count) * 100)));
+        onProgress?.(pct, loaded, count);
+      };
+
+      for (let i = 0; i < count; i += CONCURRENCY) {
+        const batch: Promise<void>[] = [];
+        for (let j = i; j < Math.min(count, i + CONCURRENCY); j += 1) {
+          batch.push(fetchOne(j));
+        }
+        await Promise.all(batch);
+      }
+
+      const validParts = parts.filter((p): p is Uint8Array => p !== null);
+      if (validParts.length !== count) return null;
+      onProgress?.(100, count, count);
+      return new Blob(validParts as BlobPart[], { type: 'application/pdf' });
+    }
+
+    const snap = await getDocs(collection(db, 'lessonMaterials', cleanId, 'chunks'));
+    if (snap.empty) return null;
+    const items: Array<{ index: number; data: string }> = [];
+    snap.forEach((d) => {
+      const raw = (d.data() || {}) as Record<string, unknown>;
+      const b64 = typeof raw.data === 'string' ? raw.data : '';
+      if (b64) {
+        items.push({ index: Number(raw.index) || 0, data: b64 });
+      }
+    });
+    if (items.length === 0) return null;
+    items.sort((a, b) => a.index - b.index);
+    const parts = items.map((it) => base64ToUint8(it.data));
+    onProgress?.(100, parts.length, parts.length);
+    return new Blob(parts as BlobPart[], { type: 'application/pdf' });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, `lessonMaterials/${cleanId}/chunks`);
+    return null;
+  }
+}
+

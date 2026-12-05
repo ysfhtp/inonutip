@@ -63,7 +63,6 @@ export function initBannerAndLinks(): void {
       <div class="em-banner ios-glass ${toneCls}" role="alert" aria-live="assertive">
         <div class="em-banner-body">
           <span class="em-banner-tag">
-            <span class="em-banner-pulse" aria-hidden="true"></span>
             <span>${toneTag}</span>
           </span>
           <p class="em-banner-text">${escapeHtml(banner.text)}</p>

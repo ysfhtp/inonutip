@@ -39,6 +39,7 @@ const SHEET_STACK_IDS = [
   'foodDateModal',
   'studentFeedbackModal',
   'pdfArchiveModal',
+  'pdfViewerModal',
   'studyRoomsModal',
 ];
 
@@ -54,6 +55,7 @@ function isSheetOverlayVisible(id: string): boolean {
   if (
     id === 'studentFeedbackModal' ||
     id === 'pdfArchiveModal' ||
+    id === 'pdfViewerModal' ||
     id === 'studyRoomsModal'
   ) {
     return el.classList.contains('is-open');

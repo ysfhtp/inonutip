@@ -395,5 +395,50 @@ service cloud.firestore {
       allow create, update: if isValidId(spotId) && isValidCampusSpot(request.resource.data, spotId);
       allow delete: if isValidId(spotId);
     }
+
+    function isValidChunkId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 4 && id.matches('^[0-9]{1,4}$');
+    }
+
+    function isValidLessonMaterial(data, materialId) {
+      return data.keys().hasAll(['id', 'date', 'slotNo', 'targetProg', 'title', 'sourceType', 'pdfUrl', 'pdfName', 'chunkCount', 'fileSize', 'updatedAtMs']) &&
+        data.keys().hasOnly(['id', 'date', 'slotNo', 'targetProg', 'title', 'sourceType', 'pdfUrl', 'pdfName', 'pdfData', 'chunkCount', 'fileSize', 'createdAt', 'createdAtMs', 'updatedAtMs']) &&
+        isValidId(data.id) && data.id == materialId &&
+        data.date is string && data.date.size() >= 8 && data.date.size() <= 20 &&
+        (data.slotNo is int || data.slotNo is float) && data.slotNo >= 1 && data.slotNo <= 20 &&
+        data.targetProg is string && data.targetProg.size() <= 2 && data.targetProg in ['', 'tr', 'en'] &&
+        data.title is string && data.title.size() > 0 && data.title.size() <= 140 &&
+        data.sourceType is string && data.sourceType.size() <= 16 && data.sourceType in ['chunks', 'url', 'file', 'server'] &&
+        data.pdfUrl is string && data.pdfUrl.size() <= 2048 &&
+        data.pdfName is string && data.pdfName.size() <= 200 &&
+        (!('pdfData' in data) || (data.pdfData is string && data.pdfData.size() <= 800000)) &&
+        (data.chunkCount is int || data.chunkCount is float) && data.chunkCount >= 0 && data.chunkCount <= 80 &&
+        (data.fileSize is int || data.fileSize is float) && data.fileSize >= 0 && data.fileSize <= 300000000 &&
+        (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64)) &&
+        (!('createdAtMs' in data) || ((data.createdAtMs is int || data.createdAtMs is float) && data.createdAtMs >= 0)) &&
+        (data.updatedAtMs is int || data.updatedAtMs is float) && data.updatedAtMs >= 0;
+    }
+
+    function isValidLessonMaterialChunk(data) {
+      return data.keys().hasAll(['index', 'data', 'updatedAtMs']) &&
+        data.keys().hasOnly(['index', 'data', 'updatedAtMs']) &&
+        (data.index is int || data.index is float) && data.index >= 0 && data.index <= 80 &&
+        data.data is string && data.data.size() > 0 && data.data.size() <= 750000 &&
+        (data.updatedAtMs is int || data.updatedAtMs is float) && data.updatedAtMs >= 0;
+    }
+
+    match /lessonMaterials/{materialId} {
+      allow get: if isValidId(materialId);
+      allow list: if true;
+      allow create, update: if isValidId(materialId) && isValidLessonMaterial(request.resource.data, materialId);
+      allow delete: if isValidId(materialId);
+
+      match /chunks/{chunkId} {
+        allow get: if isValidId(materialId) && isValidChunkId(chunkId);
+        allow list: if isValidId(materialId);
+        allow create, update: if isValidId(materialId) && isValidChunkId(chunkId) && isValidLessonMaterialChunk(request.resource.data);
+        allow delete: if isValidId(materialId) && isValidChunkId(chunkId);
+      }
+    }
   }
 }

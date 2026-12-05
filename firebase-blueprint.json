@@ -401,6 +401,39 @@
         "updatedAtMs": { "type": "number" }
       },
       "required": ["id", "level", "quietTag", "reporterName", "reporterKey", "reportCount", "updatedAtMs"]
+    },
+    "LessonMaterial": {
+      "title": "LessonMaterial",
+      "description": "Metadata for an uploaded lesson PDF or external PDF link synced in real time across devices",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "slotNo": { "type": "number" },
+        "targetProg": { "type": "string", "enum": ["", "tr", "en"], "maxLength": 2 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "sourceType": { "type": "string", "enum": ["chunks", "url", "file", "server"], "maxLength": 16 },
+        "pdfUrl": { "type": "string", "maxLength": 2048 },
+        "pdfName": { "type": "string", "maxLength": 200 },
+        "pdfData": { "type": "string", "maxLength": 800000 },
+        "chunkCount": { "type": "number" },
+        "fileSize": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "createdAtMs": { "type": "number" },
+        "updatedAtMs": { "type": "number" }
+      },
+      "required": ["id", "date", "slotNo", "targetProg", "title", "sourceType", "pdfUrl", "pdfName", "chunkCount", "fileSize", "updatedAtMs"]
+    },
+    "LessonMaterialChunk": {
+      "title": "LessonMaterialChunk",
+      "description": "Base64-encoded binary slice of an uploaded lesson PDF stored under lessonMaterials/{materialId}/chunks/{chunkId}",
+      "type": "object",
+      "properties": {
+        "index": { "type": "number" },
+        "data": { "type": "string", "minLength": 1, "maxLength": 750000 },
+        "updatedAtMs": { "type": "number" }
+      },
+      "required": ["index", "data", "updatedAtMs"]
     }
   },
   "firestore": {
@@ -517,6 +550,18 @@
         "$ref": "#/entities/CampusSpot"
       },
       "description": "Live library, reading hall, and amphitheater occupancy reports"
+    },
+    "/lessonMaterials/{materialId}": {
+      "schema": {
+        "$ref": "#/entities/LessonMaterial"
+      },
+      "description": "Lesson PDF metadata records synced in real time to all students"
+    },
+    "/lessonMaterials/{materialId}/chunks/{chunkId}": {
+      "schema": {
+        "$ref": "#/entities/LessonMaterialChunk"
+      },
+      "description": "Chunked binary slices for PDF files uploaded directly from static hosts such as GitHub Pages"
     }
   }
 }
