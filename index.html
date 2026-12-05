@@ -1387,14 +1387,21 @@
                   <button type="button" data-mat-mode="url" class="px-3 py-1 rounded-full font-medium text-slate-600 dark:text-slate-300 transition-colors">URL</button>
                 </div>
               </div>
-              <div id="adminMatFileWrap" class="space-y-1.5">
+              <div id="adminMatFileWrap" class="space-y-2">
                 <div id="adminMatFileDropzone" class="ios-press relative overflow-hidden cursor-pointer flex items-center justify-between gap-2 w-full ios-pill-control rounded-2xl px-3.5 py-2.5 border border-dashed border-blue-500/45 hover:border-blue-500/80 transition">
                   <div class="flex items-center gap-2 min-w-0 pointer-events-none">
                     <svg class="w-5 h-5 text-rose-500 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
-                    <span id="adminMatFileLabel" class="text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 truncate">Cihazdan PDF dosyası seç (maks. 50 MB)...</span>
+                    <span id="adminMatFileLabel" class="text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 truncate">Cihazdan 1 veya birden fazla PDF seç (maks. 50 MB)...</span>
                   </div>
                   <span class="pointer-events-none px-2.5 py-1 rounded-full bg-blue-500/15 text-blue-600 dark:text-blue-400 text-[11px] font-bold shrink-0">Dosya Seç</span>
-                  <input id="adminMatFileInput" type="file" accept="application/pdf,.pdf" aria-label="Cihazdan PDF dosyası seç" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10">
+                  <input id="adminMatFileInput" type="file" accept="application/pdf,.pdf" multiple aria-label="Cihazdan bir veya birden fazla PDF dosyası seç" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10">
+                </div>
+                <div id="adminMatQueueWrap" class="hidden space-y-1.5 pt-0.5">
+                  <div class="flex items-center justify-between gap-2 px-1">
+                    <span id="adminMatQueueSummary" class="text-[11px] font-bold text-blue-600 dark:text-blue-400 tabular-nums">0 PDF sıraya alındı</span>
+                    <button id="btnAdminMatClearQueue" type="button" class="ios-press text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:underline">Listeyi Temizle</button>
+                  </div>
+                  <div id="adminMatQueueList" class="space-y-1.5 max-h-60 overflow-y-auto pr-0.5"></div>
                 </div>
                 <div id="adminMatUploadProgressWrap" class="hidden space-y-1 pt-0.5">
                   <div class="flex items-center justify-between text-[11px] font-semibold text-slate-600 dark:text-slate-300 tabular-nums">

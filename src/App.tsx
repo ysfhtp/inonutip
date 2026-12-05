@@ -1,15 +1,17 @@
 import { useEffect } from 'react';
 import { loadSchedulesDataset } from './data/schedules.ts';
-import { initInonuApp } from './legacyApp.ts';
-import { initModularMenus } from './modules/index.ts';
 
 export default function App() {
   useEffect(() => {
     let cancelled = false;
-    void loadSchedulesDataset().then(() => {
+    void Promise.all([
+      loadSchedulesDataset(),
+      import('./legacyApp.ts'),
+      import('./modules/index.ts'),
+    ]).then(([, legacyMod, modulesMod]) => {
       if (cancelled) return;
-      initInonuApp();
-      initModularMenus();
+      legacyMod.initInonuApp();
+      modulesMod.initModularMenus();
     });
     return () => {
       cancelled = true;

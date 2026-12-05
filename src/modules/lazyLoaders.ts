@@ -18,6 +18,14 @@ let adminExtrasLoaded = false;
 let pdfViewerPromise: Promise<void> | null = null;
 let pdfViewerLoaded = false;
 
+let foodRatingsPromise: Promise<void> | null = null;
+let foodRatingsLoaded = false;
+
+let committeeScoresPromise: Promise<void> | null = null;
+let committeeScoresLoaded = false;
+
+let deferredEnhancementsScheduled = false;
+
 async function importWithRetry<T>(importer: () => Promise<T>, retries = 2): Promise<T> {
   let lastError: unknown;
   for (let attempt = 0; attempt <= retries; attempt++) {
@@ -125,6 +133,68 @@ export async function ensurePdfViewer(): Promise<void> {
       });
   }
   return pdfViewerPromise;
+}
+
+export async function ensureFoodRatings(): Promise<void> {
+  if (foodRatingsLoaded) return;
+  if (!foodRatingsPromise) {
+    foodRatingsPromise = importWithRetry(() => import('./foodRatings.ts'))
+      .then((m) => {
+        m.initFoodRatings();
+        foodRatingsLoaded = true;
+      })
+      .catch((err) => {
+        foodRatingsPromise = null;
+        throw err;
+      });
+  }
+  return foodRatingsPromise;
+}
+
+export async function ensureCommitteeScores(): Promise<void> {
+  if (committeeScoresLoaded) return;
+  if (!committeeScoresPromise) {
+    committeeScoresPromise = importWithRetry(() => import('./committeeScores.ts'))
+      .then((m) => {
+        m.initCommitteeScores();
+        committeeScoresLoaded = true;
+      })
+      .catch((err) => {
+        committeeScoresPromise = null;
+        throw err;
+      });
+  }
+  return committeeScoresPromise;
+}
+
+export function scheduleDeferredEnhancements(): void {
+  if (deferredEnhancementsScheduled) return;
+  deferredEnhancementsScheduled = true;
+
+  const loadPostPaint = () => {
+    void Promise.allSettled([
+      import('./visualEffects.ts').then((m) => m.initVisualEffects()),
+      import('./bottomSheet.ts').then((m) => m.initBottomSheet()),
+      import('./offlineSupport.ts').then((m) => m.initOfflineSupport()),
+      import('./announcementReads.ts').then((m) => m.initAnnouncementReads()),
+      import('./bannerAndLinks.ts').then((m) => m.initBannerAndLinks()),
+      import('./livePolls.ts').then((m) => m.initLivePolls()),
+      import('./iosEnhancements.ts').then((m) => m.initIosEnhancements()),
+    ]);
+  };
+
+  requestAnimationFrame(() => {
+    const ric = (
+      window as Window & {
+        requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      }
+    ).requestIdleCallback;
+    if (typeof ric === 'function') {
+      ric(loadPostPaint, { timeout: 350 });
+    } else {
+      window.setTimeout(loadPostPaint, 80);
+    }
+  });
 }
 
 function injectLightweightLaunchers(): void {
@@ -411,6 +481,35 @@ export function initLazyModules(): void {
         notifyModuleLoadError();
       });
   });
+
+  // Tab-scoped lazy modules: load only when user opens that tab
+  const checkTabLazyModules = (tabName?: string) => {
+    const activeTab = tabName || getBridge()?.getState().activeTab || '';
+    if (activeTab === 'food') {
+      void ensureFoodRatings().catch(() => {
+        // retry on next tab/menu event
+      });
+    } else if (activeTab === 'info') {
+      void ensureCommitteeScores().catch(() => {
+        // retry on next tab event
+      });
+    }
+  };
+
+  window.addEventListener('inonu-tab-changed', (ev: Event) => {
+    const detail = (ev as CustomEvent<{ tab?: string }>).detail;
+    checkTabLazyModules(detail?.tab);
+  });
+
+  window.addEventListener('inonu-food-menu-sync', () => {
+    if (getBridge()?.getState().activeTab === 'food') {
+      void ensureFoodRatings().catch(() => {
+        // retry on next sync
+      });
+    }
+  });
+
+  checkTabLazyModules();
 
   // Restore ongoing study room indicator silently in background only if student left a room open
   try {

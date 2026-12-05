@@ -1899,6 +1899,7 @@ export function initInonuApp() {
     updateTabIndicator(tabName, animate);
     activateTabView(tabName, preserveScroll);
     window.__INONU_BACK_NAV__?.sync('tab');
+    window.dispatchEvent(new CustomEvent('inonu-tab-changed', { detail: { tab: tabName } }));
   }
 
   function isSecondaryCourseSlot(slot) {
@@ -8409,6 +8410,7 @@ export function initInonuApp() {
     matProg: 'tr',
     matMode: 'file',
     matFileObj: null,
+    matFileQueue: [] as any[],
     matFileData: '',
     matFileName: '',
     matFileSize: 0,
@@ -10995,16 +10997,135 @@ export function initInonuApp() {
     }
   }
 
+  function deriveCleanTitleFromPdfFileName(fileName) {
+    return String(fileName || '')
+      .replace(/\.pdf$/i, '')
+      .replace(/[_]+/g, ' ')
+      .replace(/\s*-\s*/g, ' - ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 120) || 'Ders Notu';
+  }
+
+  function updateAdminMatQueueRowStatus(itemId, status, pct = 0) {
+    const listEl = document.getElementById('adminMatQueueList');
+    if (!listEl) return;
+    const badge = listEl.querySelector<HTMLElement>(`[data-queue-status-id="${itemId}"]`);
+    if (!badge) return;
+    if (status === 'done') {
+      badge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 whitespace-nowrap shrink-0';
+      badge.textContent = '✓ Yüklendi';
+    } else if (status === 'uploading') {
+      badge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-500/15 text-blue-600 dark:text-blue-400 tabular-nums whitespace-nowrap shrink-0';
+      badge.textContent = `%${Math.round(pct)}`;
+    } else if (status === 'error') {
+      badge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-400 whitespace-nowrap shrink-0';
+      badge.textContent = 'Hata';
+    } else {
+      badge.className = 'px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-500/12 text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0';
+      badge.textContent = 'Bekliyor';
+    }
+  }
+
+  function renderAdminMatQueue(isUploading = false) {
+    const wrap = document.getElementById('adminMatQueueWrap');
+    const summaryEl = document.getElementById('adminMatQueueSummary');
+    const listEl = document.getElementById('adminMatQueueList');
+    const clearBtn = document.getElementById('btnAdminMatClearQueue') as HTMLButtonElement | null;
+    if (!wrap || !listEl) return;
+
+    const queue = Array.isArray(adminState.matFileQueue) ? adminState.matFileQueue : [];
+    const showQueue = adminState.matMode !== 'url' && !adminState.editingMatId && queue.length >= 2;
+    wrap.classList.toggle('hidden', !showQueue);
+    if (!showQueue) {
+      listEl.innerHTML = '';
+      return;
+    }
+
+    const totalSize = queue.reduce((acc, q) => acc + (Number(q.size) || 0), 0);
+    if (summaryEl) {
+      summaryEl.textContent = `${queue.length} PDF sıraya alındı (${formatPdfBytesLabel(totalSize)})`;
+    }
+    if (clearBtn) {
+      clearBtn.disabled = isUploading;
+      clearBtn.classList.toggle('opacity-40', isUploading);
+    }
+
+    listEl.innerHTML = '';
+    queue.forEach((item, idx) => {
+      const row = document.createElement('div');
+      row.className = 'ios-pill-control rounded-xl px-2.5 py-2 flex items-center gap-2';
+      const statusText = item.status === 'done'
+        ? '✓ Yüklendi'
+        : item.status === 'uploading'
+          ? `%${Math.round(item.pct || 0)}`
+          : item.status === 'error'
+            ? 'Hata'
+            : 'Bekliyor';
+      const statusCls = item.status === 'done'
+        ? 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 whitespace-nowrap shrink-0'
+        : item.status === 'uploading'
+          ? 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-500/15 text-blue-600 dark:text-blue-400 tabular-nums whitespace-nowrap shrink-0'
+          : item.status === 'error'
+            ? 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-400 whitespace-nowrap shrink-0'
+            : 'px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-500/12 text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0';
+
+      row.innerHTML = `
+        <span class="text-[10.5px] font-bold text-slate-400 tabular-nums shrink-0 w-4 text-center">${idx + 1}.</span>
+        <div class="min-w-0 flex-1 space-y-0.5">
+          <input type="text" maxlength="120" value="${escapeHtml(item.title)}" ${isUploading || item.status === 'done' ? 'disabled' : ''} class="queue-title-input w-full bg-transparent text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500/50 rounded px-1 -mx-1" placeholder="PDF başlığı">
+          <div class="text-[10px] text-slate-400 dark:text-slate-500 truncate tabular-nums">${escapeHtml(item.file.name)} · ${formatPdfBytesLabel(item.size)}</div>
+        </div>
+        <span data-queue-status-id="${escapeHtml(item.id)}" class="${statusCls}">${statusText}</span>
+        <button type="button" class="btn-remove-queue-item ios-press w-6 h-6 rounded-full flex items-center justify-center text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 text-xs font-bold shrink-0 transition${isUploading ? ' hidden' : ''}" aria-label="Listeden çıkar">✕</button>
+      `;
+
+      const titleInp = row.querySelector<HTMLInputElement>('.queue-title-input');
+      if (titleInp) {
+        titleInp.addEventListener('input', () => {
+          item.title = titleInp.value;
+        });
+      }
+      const removeBtn = row.querySelector<HTMLButtonElement>('.btn-remove-queue-item');
+      if (removeBtn) {
+        removeBtn.addEventListener('click', () => {
+          adminState.matFileQueue = adminState.matFileQueue.filter((q) => q.id !== item.id);
+          if (adminState.matFileQueue.length === 1) {
+            const single = adminState.matFileQueue[0];
+            adminState.matFileQueue = [];
+            adminState.matFileObj = single.file;
+            adminState.matFileName = single.file.name;
+            adminState.matFileSize = single.size;
+            const mainTitleEl = document.getElementById('adminMatTitleInput') as HTMLInputElement | null;
+            if (mainTitleEl) mainTitleEl.value = single.title || deriveCleanTitleFromPdfFileName(single.file.name);
+          }
+          syncAdminMaterialModeUI(false);
+        });
+      }
+      listEl.appendChild(row);
+    });
+  }
+
   function syncAdminMaterialModeUI(animateSeg = true) {
     const isFile = adminState.matMode !== 'url';
+    const queue = Array.isArray(adminState.matFileQueue) ? adminState.matFileQueue : [];
+    const isMultiQueue = isFile && !adminState.editingMatId && queue.length >= 2;
     const fileWrap = document.getElementById('adminMatFileWrap');
     const urlWrap = document.getElementById('adminMatUrlWrap');
     const fileLabel = document.getElementById('adminMatFileLabel');
+    const fileInputEl = document.getElementById('adminMatFileInput') as HTMLInputElement | null;
+    const titleInputEl = document.getElementById('adminMatTitleInput') as HTMLInputElement | null;
     const heading = document.getElementById('adminMatFormHeading');
     const cancelBtn = document.getElementById('btnAdminMatCancelEdit');
     const submitBtn = document.getElementById('btnAdminMatSubmit');
     syncAdminSegmentedControl('adminMatProgChips', 'adminMatProgIndicator', 'data-mat-prog', adminState.matProg === 'en' ? 'en' : 'tr', animateSeg);
     syncAdminSegmentedControl('adminMatModeBar', 'adminMatModeIndicator', 'data-mat-mode', isFile ? 'file' : 'url', animateSeg);
+    if (fileInputEl) {
+      fileInputEl.multiple = !adminState.editingMatId;
+    }
+    if (titleInputEl) {
+      titleInputEl.classList.toggle('hidden', isMultiQueue);
+    }
     if (fileWrap) {
       const wasHidden = fileWrap.classList.contains('hidden');
       fileWrap.classList.toggle('hidden', !isFile);
@@ -11024,11 +11145,16 @@ export function initInonuApp() {
       }
     }
     if (fileLabel) {
-      if (adminState.matFileName) {
+      if (isMultiQueue) {
+        const totalBytes = queue.reduce((acc, q) => acc + (Number(q.size) || 0), 0);
+        fileLabel.textContent = `${queue.length} PDF seçildi (${formatPdfBytesLabel(totalBytes)}) · + Daha ekle`;
+      } else if (adminState.matFileName) {
         const sizeTxt = adminState.matFileSize > 0 ? ` (${formatPdfBytesLabel(adminState.matFileSize)})` : '';
         fileLabel.textContent = `Seçili PDF: ${adminState.matFileName}${sizeTxt}`;
       } else {
-        fileLabel.textContent = 'Cihazdan PDF dosyası seç (maks. 50 MB)...';
+        fileLabel.textContent = adminState.editingMatId
+          ? 'Cihazdan yeni PDF dosyası seç (maks. 50 MB)...'
+          : 'Cihazdan 1 veya birden fazla PDF seç (maks. 50 MB)...';
       }
     }
     if (heading) {
@@ -11036,8 +11162,16 @@ export function initInonuApp() {
     }
     if (cancelBtn) cancelBtn.classList.toggle('hidden', !adminState.editingMatId);
     if (submitBtn) {
-      submitBtn.textContent = adminState.editingMatId ? 'PDF Değişikliklerini Kaydet' : 'PDF Materyalini Kaydet';
+      if (adminState.editingMatId) {
+        submitBtn.textContent = 'PDF Değişikliklerini Kaydet';
+      } else if (isMultiQueue) {
+        const pendingCount = queue.filter((q) => q.status !== 'done').length;
+        submitBtn.textContent = `${pendingCount > 0 ? pendingCount : queue.length} PDF'i Sırayla Yükle`;
+      } else {
+        submitBtn.textContent = 'PDF Materyalini Kaydet';
+      }
     }
+    renderAdminMatQueue(false);
   }
 
   function syncAdminMaterialFormDefaults() {
@@ -11168,6 +11302,7 @@ export function initInonuApp() {
         adminState.matProg = mat.targetProg === 'en' ? 'en' : 'tr';
         adminState.matMode = isFile ? 'file' : 'url';
         adminState.matFileObj = null;
+        adminState.matFileQueue = [];
         adminState.matFileData = mat.pdfData || '';
         adminState.matFileSize = mat.fileSize || 0;
         adminState.matExistingUrl = isFile && mat.pdfUrl ? mat.pdfUrl : '';
@@ -13240,6 +13375,7 @@ export function initInonuApp() {
         adminState.matMode = 'file';
         adminState.matSlotLocked = true;
         adminState.matFileObj = null;
+        adminState.matFileQueue = [];
         adminState.matFileData = '';
         adminState.matFileName = '';
         adminState.matFileSize = 0;
@@ -13694,37 +13830,60 @@ export function initInonuApp() {
       }
     });
 
-    const adminMatFileInput = document.getElementById('adminMatFileInput');
+    const btnAdminMatClearQueue = document.getElementById('btnAdminMatClearQueue');
+    if (btnAdminMatClearQueue) {
+      btnAdminMatClearQueue.addEventListener('click', () => {
+        adminState.matFileQueue = [];
+        adminState.matFileObj = null;
+        adminState.matFileName = '';
+        adminState.matFileSize = 0;
+        const fileInp = document.getElementById('adminMatFileInput') as HTMLInputElement | null;
+        if (fileInp) fileInp.value = '';
+        setAdminMatUploadProgress(false);
+        syncAdminMaterialModeUI(false);
+      });
+    }
+
+    const adminMatFileInput = document.getElementById('adminMatFileInput') as HTMLInputElement | null;
     if (adminMatFileInput) {
       adminMatFileInput.addEventListener('change', () => {
-        const file = adminMatFileInput.files && adminMatFileInput.files[0];
-        if (!file) return;
-        const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
-        if (!isPdf) {
-          showToast('Lütfen geçerli bir PDF dosyası seçin.');
+        const pickedFiles = Array.from(adminMatFileInput.files || []);
+        if (pickedFiles.length === 0) return;
+
+        const validFiles: File[] = [];
+        let invalidCount = 0;
+        let oversizeCount = 0;
+        for (const f of pickedFiles) {
+          const isPdf = f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
+          if (!isPdf) {
+            invalidCount += 1;
+            continue;
+          }
+          if (f.size > 50 * 1024 * 1024) {
+            oversizeCount += 1;
+            continue;
+          }
+          validFiles.push(f);
+        }
+
+        if (invalidCount > 0) {
+          showToast(invalidCount === 1 ? 'Geçersiz dosya atlandı (yalnızca PDF).' : `${invalidCount} geçersiz dosya atlandı (yalnızca PDF).`);
+        }
+        if (oversizeCount > 0) {
+          showToast('50 MB üzerindeki PDF dosyaları atlandı. Büyük dosyalar için URL modunu kullanın.');
+        }
+        if (validFiles.length === 0) {
           adminMatFileInput.value = '';
           return;
         }
-        if (file.size > 50 * 1024 * 1024) {
-          showToast('Dosya boyutu en fazla 50 MB olabilir. Daha büyük PDF\'ler için URL modunu kullanın.');
-          adminMatFileInput.value = '';
-          return;
-        }
-        adminState.matFileObj = file;
-        adminState.matFileData = '';
-        adminState.matFileName = file.name;
-        adminState.matFileSize = file.size;
-        const titleEl = document.getElementById('adminMatTitleInput');
-        if (titleEl && !titleEl.value.trim()) {
-          titleEl.value = file.name.replace(/\.pdf$/i, '').slice(0, 120);
-        }
-        // Auto-match lesson slot ONLY when admin has not explicitly chosen/locked a slot
-        if (!adminState.matSlotLocked && !adminState.editingMatId) {
+
+        const autoMatchSlotFromName = (sampleName: string) => {
+          if (adminState.matSlotLocked || adminState.editingMatId) return;
           try {
             const curDate = document.getElementById('adminMatDateSelect')?.value || state.selectedDate || '';
             const dayObj = getAdminMatScheduleDays().find((d) => d.date === curDate);
             if (dayObj && Array.isArray(dayObj.slots)) {
-              const lowerName = (file.name || '').toLocaleLowerCase('tr-TR');
+              const lowerName = (sampleName || '').toLocaleLowerCase('tr-TR');
               const keywordToCode = [
                 ['biyofizik', 'BF'],
                 ['biophysics', 'BF'],
@@ -13756,10 +13915,63 @@ export function initInonuApp() {
                 populateAdminMatSlotSelect(curDate, matchedSlot.slotNo);
               }
             }
-          } catch (e) {}
+          } catch {}
+        };
+
+        // Single-file mode when editing existing PDF or picking 1 file with empty queue & no prior file
+        if (adminState.editingMatId || (validFiles.length === 1 && adminState.matFileQueue.length === 0 && !adminState.matFileObj)) {
+          const file = validFiles[0];
+          adminState.matFileQueue = [];
+          adminState.matFileObj = file;
+          adminState.matFileData = '';
+          adminState.matFileName = file.name;
+          adminState.matFileSize = file.size;
+          const titleEl = document.getElementById('adminMatTitleInput') as HTMLInputElement | null;
+          if (titleEl && !titleEl.value.trim()) {
+            titleEl.value = deriveCleanTitleFromPdfFileName(file.name);
+          }
+          autoMatchSlotFromName(file.name);
+          setAdminMatUploadProgress(false);
+          syncAdminMaterialModeUI();
+          return;
         }
+
+        // Multi-PDF queue mode (2+ files picked, or adding more files onto an existing selection)
+        const nextQueue = Array.isArray(adminState.matFileQueue) ? [...adminState.matFileQueue] : [];
+        if (nextQueue.length === 0 && adminState.matFileObj) {
+          const existingTitle = (document.getElementById('adminMatTitleInput') as HTMLInputElement | null)?.value.trim() || deriveCleanTitleFromPdfFileName(adminState.matFileObj.name);
+          nextQueue.push({
+            id: `q_${Date.now()}_0_${Math.random().toString(36).slice(2, 6)}`,
+            file: adminState.matFileObj,
+            title: existingTitle,
+            size: adminState.matFileObj.size,
+            status: 'pending',
+            pct: 0,
+          });
+        }
+
+        validFiles.forEach((file, idx) => {
+          const dup = nextQueue.some((q) => q.file && q.file.name === file.name && q.size === file.size && q.status !== 'done');
+          if (dup) return;
+          nextQueue.push({
+            id: `q_${Date.now()}_${idx + 1}_${Math.random().toString(36).slice(2, 6)}`,
+            file,
+            title: deriveCleanTitleFromPdfFileName(file.name),
+            size: file.size,
+            status: 'pending',
+            pct: 0,
+          });
+        });
+
+        adminState.matFileQueue = nextQueue;
+        adminState.matFileObj = null;
+        adminState.matFileData = '';
+        adminState.matFileName = '';
+        adminState.matFileSize = 0;
+        adminMatFileInput.value = '';
+        autoMatchSlotFromName(validFiles[0].name);
         setAdminMatUploadProgress(false);
-        syncAdminMaterialModeUI();
+        syncAdminMaterialModeUI(false);
       });
     }
 
@@ -13783,6 +13995,7 @@ export function initInonuApp() {
         adminState.editingMatId = '';
         adminState.matSlotLocked = false;
         adminState.matFileObj = null;
+        adminState.matFileQueue = [];
         adminState.matFileData = '';
         adminState.matFileName = '';
         adminState.matFileSize = 0;
@@ -13830,12 +14043,17 @@ export function initInonuApp() {
         const titleVal = (document.getElementById('adminMatTitleInput')?.value || '').trim();
         const urlVal = (document.getElementById('adminMatUrlInput')?.value || '').trim();
         const isFile = adminState.matMode !== 'url';
+        const isMultiQueue = isFile && !adminState.editingMatId && Array.isArray(adminState.matFileQueue) && adminState.matFileQueue.length >= 2;
 
-        if (!dateVal || !titleVal) {
+        if (!dateVal) {
+          showToast('Lütfen ders tarihi ve saatini seçin.');
+          return;
+        }
+        if (!isMultiQueue && !titleVal) {
           showToast('Lütfen ders tarihi, saati ve PDF başlığını girin.');
           return;
         }
-        if (isFile && !adminState.matFileObj && !adminState.matFileData && !adminState.matExistingUrl && !(adminState.matExistingChunkCount > 0)) {
+        if (isFile && !isMultiQueue && !adminState.matFileObj && !adminState.matFileData && !adminState.matExistingUrl && !(adminState.matExistingChunkCount > 0)) {
           showToast('Lütfen cihazdan bir PDF dosyası seçin veya Web Bağlantısı moduna geçin.');
           return;
         }
@@ -13849,6 +14067,191 @@ export function initInonuApp() {
         adminMatUploadAbortController = uploadAbort;
         let uploadedUrlToCleanupIfAborted = '';
         const explicitSecret = secret === 'active' ? undefined : secret;
+
+        // Multi-PDF sequential queue upload flow
+        if (isMultiQueue) {
+          const pendingItems = adminState.matFileQueue.filter((q) => q.status !== 'done');
+          if (pendingItems.length === 0) {
+            adminState.matFileQueue = [];
+            syncAdminMaterialModeUI(false);
+            return;
+          }
+          if (btn) {
+            btn.disabled = true;
+            btn.textContent = `Yükleniyor (1/${pendingItems.length})`;
+          }
+          if (btnAdminMatCancelUpload) {
+            btnAdminMatCancelUpload.classList.remove('hidden');
+          }
+          renderAdminMatQueue(true);
+
+          let uploadedCount = 0;
+          let failedCount = 0;
+          let wasCancelled = false;
+
+          try {
+            for (let idx = 0; idx < pendingItems.length; idx += 1) {
+              if (uploadAbort.signal.aborted) {
+                wasCancelled = true;
+                break;
+              }
+              const qItem = pendingItems[idx];
+              const cleanTitle = (qItem.title || '').trim() || deriveCleanTitleFromPdfFileName(qItem.file.name);
+              qItem.title = cleanTitle;
+              qItem.status = 'uploading';
+              qItem.pct = 2;
+              updateAdminMatQueueRowStatus(qItem.id, 'uploading', 2);
+              setAdminMatUploadProgress(
+                true,
+                Math.round((idx / pendingItems.length) * 100),
+                0,
+                qItem.size,
+                `Yükleniyor (${idx + 1}/${pendingItems.length}): ${cleanTitle}`
+              );
+              if (btn) {
+                btn.textContent = `Yükleniyor (${idx + 1}/${pendingItems.length} · %0)`;
+              }
+
+              try {
+                const targetMatId =
+                  typeof api.generateLessonMaterialId === 'function'
+                    ? api.generateLessonMaterialId(dateVal, slotVal)
+                    : `mat_${Date.now()}_${idx}`;
+                const uploaded = await api.uploadLessonPdfFile(
+                  qItem.file,
+                  targetMatId,
+                  explicitSecret,
+                  (pct, loaded, total) => {
+                    if (uploadAbort.signal.aborted) return;
+                    qItem.pct = pct;
+                    updateAdminMatQueueRowStatus(qItem.id, 'uploading', pct);
+                    const overallPct = Math.min(99, Math.round(((idx + pct / 100) / pendingItems.length) * 100));
+                    setAdminMatUploadProgress(
+                      true,
+                      overallPct,
+                      loaded,
+                      total,
+                      `(${idx + 1}/${pendingItems.length}) ${cleanTitle}`
+                    );
+                    if (btn) {
+                      btn.textContent = `Yükleniyor (${idx + 1}/${pendingItems.length} · %${Math.round(pct)})`;
+                    }
+                  },
+                  uploadAbort.signal
+                );
+
+                if (uploaded.url) {
+                  uploadedUrlToCleanupIfAborted = uploaded.url;
+                }
+                if (uploadAbort.signal.aborted) {
+                  wasCancelled = true;
+                  break;
+                }
+
+                const savePayload = {
+                  id: uploaded.materialId || targetMatId,
+                  date: dateVal,
+                  slotNo: slotVal,
+                  targetProg,
+                  title: cleanTitle,
+                  sourceType: uploaded.sourceType === 'server' ? 'server' : 'url',
+                  pdfUrl: uploaded.url,
+                  pdfData: '',
+                  chunkCount: 0,
+                  pdfName: uploaded.fileName || qItem.file.name,
+                  fileSize: uploaded.size || qItem.size,
+                };
+
+                const savedMat = await api.saveLessonMaterial(savePayload, explicitSecret);
+                uploadedUrlToCleanupIfAborted = '';
+                if (savedMat && savedMat.id) {
+                  const existingIdx = adminState.materials.findIndex((m) => m.id === savedMat.id);
+                  if (existingIdx >= 0) adminState.materials[existingIdx] = savedMat;
+                  else adminState.materials.push(savedMat);
+                  applyLoadedLessonMaterialsList(adminState.materials);
+                }
+                qItem.status = 'done';
+                qItem.pct = 100;
+                updateAdminMatQueueRowStatus(qItem.id, 'done', 100);
+                uploadedCount += 1;
+              } catch (itemErr) {
+                const rawErr = itemErr instanceof Error ? itemErr.message : String(itemErr || '');
+                if (rawErr === 'UPLOAD_CANCELLED' || uploadAbort.signal.aborted) {
+                  qItem.status = 'pending';
+                  qItem.pct = 0;
+                  updateAdminMatQueueRowStatus(qItem.id, 'pending', 0);
+                  wasCancelled = true;
+                  break;
+                }
+                console.warn('Multi PDF item failed:', qItem.file.name, itemErr);
+                qItem.status = 'error';
+                updateAdminMatQueueRowStatus(qItem.id, 'error', 0);
+                failedCount += 1;
+              }
+            }
+          } finally {
+            setAdminMatUploadProgress(false);
+            if (adminMatUploadAbortController === uploadAbort) {
+              adminMatUploadAbortController = null;
+            }
+            if (btnAdminMatCancelUpload) {
+              btnAdminMatCancelUpload.classList.add('hidden');
+            }
+            if (btn) btn.disabled = false;
+          }
+
+          if (wasCancelled) {
+            if (uploadedUrlToCleanupIfAborted && typeof api.deleteServerPdfByUrl === 'function') {
+              void api.deleteServerPdfByUrl(uploadedUrlToCleanupIfAborted, explicitSecret);
+            }
+            // Keep unfinished items in queue so admin can resume or clear
+            adminState.matFileQueue = adminState.matFileQueue.filter((q) => q.status !== 'done');
+            if (adminState.matFileQueue.length === 1) {
+              const single = adminState.matFileQueue[0];
+              adminState.matFileQueue = [];
+              adminState.matFileObj = single.file;
+              adminState.matFileName = single.file.name;
+              adminState.matFileSize = single.size;
+              const mainTitleEl = document.getElementById('adminMatTitleInput') as HTMLInputElement | null;
+              if (mainTitleEl) mainTitleEl.value = single.title;
+            }
+            if (uploadedCount > 0) {
+              renderAdminMaterialsList(false);
+              void refreshAdminCloudData('materials');
+              void refreshLessonMaterials(true);
+            }
+            syncAdminMaterialModeUI(false);
+            triggerHaptic('light');
+            showToast(uploadedCount > 0 ? `İptal edildi (${uploadedCount} PDF kaydedildi)` : 'PDF yükleme iptal edildi');
+            return;
+          }
+
+          if (uploadedCount > 0) {
+            recentSavedPdfSlotKey = `${dateVal}|${slotVal}`;
+            renderAdminMaterialsList(false);
+            void refreshAdminCloudData('materials');
+            void refreshLessonMaterials(true);
+          }
+
+          if (failedCount === 0) {
+            adminState.matFileQueue = [];
+            adminState.matSlotLocked = false;
+            const titleEl = document.getElementById('adminMatTitleInput') as HTMLInputElement | null;
+            if (titleEl) titleEl.value = '';
+            if (adminMatFileInput) adminMatFileInput.value = '';
+            triggerHaptic('success');
+            syncAdminMaterialModeUI(false);
+            flashButtonSavedMicroFeedback(btn, `${uploadedCount} PDF Kaydedildi`, 1150, () => {
+              syncAdminMaterialModeUI(false);
+            });
+            showToast(`${uploadedCount} PDF (${targetProg.toUpperCase()}) sırayla kaydedildi`);
+          } else {
+            adminState.matFileQueue = adminState.matFileQueue.filter((q) => q.status !== 'done');
+            syncAdminMaterialModeUI(false);
+            showToast(`${uploadedCount} PDF kaydedildi, ${failedCount} PDF yüklenemedi.`);
+          }
+          return;
+        }
 
         if (btn) {
           btn.disabled = true;
@@ -13951,6 +14354,7 @@ export function initInonuApp() {
           adminState.editingMatId = '';
           adminState.matSlotLocked = false;
           adminState.matFileObj = null;
+          adminState.matFileQueue = [];
           adminState.matFileData = '';
           adminState.matFileName = '';
           adminState.matFileSize = 0;
@@ -15288,6 +15692,7 @@ export function initInonuApp() {
           adminState.matMode = 'file';
           adminState.matSlotLocked = true;
           adminState.matFileObj = null;
+          adminState.matFileQueue = [];
           adminState.matFileData = '';
           adminState.matFileName = '';
           adminState.matFileSize = 0;

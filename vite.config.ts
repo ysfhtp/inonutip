@@ -108,7 +108,20 @@ export default defineConfig(() => {
         manifest: pwaManifest,
         workbox: {
           globPatterns: ['**/*.{js,mjs,css,html,ico,png,svg,woff,woff2}'],
-          globIgnores: ['**/aistudio/**'],
+          globIgnores: [
+            '**/aistudio/**',
+            '**/pdfjs-vendor-*.js',
+            '**/pdf.worker*.mjs',
+            '**/pdfViewer-*.js',
+            '**/adminExtras-*.js',
+            '**/studyRooms-*.js',
+            '**/pdfArchive-*.js',
+            '**/studentFeedback-*.js',
+            '**/foodRatings-*.js',
+            '**/committeeScores-*.js',
+            '**/site_mockup.jpg',
+            '**/today_mockup.jpg',
+          ],
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           navigateFallbackDenylist: [/^\/api\//],
           runtimeCaching: [
@@ -231,6 +244,20 @@ export default defineConfig(() => {
                 },
               },
             },
+            {
+              urlPattern: /\/assets\/.*\.(js|mjs)$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'inonu-lazy-chunks-cache',
+                expiration: {
+                  maxEntries: 40,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
           ],
         },
         devOptions: {
@@ -253,7 +280,12 @@ export default defineConfig(() => {
         output: {
           manualChunks(id) {
             if (id.includes('node_modules/pdfjs-dist')) return 'pdfjs-vendor';
-            if (id.includes('node_modules/firebase')) return 'firebase-vendor';
+            if (id.includes('node_modules/@firebase') || id.includes('node_modules/firebase')) {
+              return 'firebase-vendor';
+            }
+            if (id.includes('/src/cloudApi.ts') || id.includes('\\src\\cloudApi.ts')) {
+              return 'cloud-api';
+            }
             if (id.includes('node_modules/react') || id.includes('node_modules/react-dom')) {
               return 'react-vendor';
             }
