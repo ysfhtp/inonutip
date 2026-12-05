@@ -14,7 +14,8 @@ import {
 import {
   db,
   handleFirestoreError,
-  isFirebaseQuotaExceeded,
+  isFirebaseReadQuotaExceeded,
+  isFirebaseWriteQuotaExceeded,
   OperationType,
 } from '../firebaseSync.ts';
 import { getBridge } from './bridge.ts';
@@ -99,8 +100,8 @@ const CAMPUS_SPOTS: CampusSpotMeta[] = [
 
 const ACTIVE_ROOM_LS_KEY = 'inonu_active_study_room_v1';
 const FOCUS_STREAK_LS_KEY = 'inonu_focus_streak_dates_v1';
-const HEARTBEAT_MS = 30_000;
-const STALE_STUDY_MS = 150_000; // 2.5 min heartbeat grace window
+const HEARTBEAT_MS = 90_000;
+const STALE_STUDY_MS = 300_000; // 5 min heartbeat grace window
 const RING_RADIUS = 58;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
@@ -562,22 +563,22 @@ export function initStudyRooms(): void {
   };
 
   const updateRoomActiveCount = async (room: StudyRoomDoc, count: number) => {
-    if (!db || isFirebaseQuotaExceeded()) return;
+    if (!db || isFirebaseWriteQuotaExceeded()) return;
     const cleanCount = Math.max(0, Math.min(200, Math.floor(count)));
-    if (room.activeCount === cleanCount && Date.now() - room.updatedAtMs < 60_000) return;
+    if (room.activeCount === cleanCount) return;
     try {
       await setDoc(doc(db, 'studyRooms', room.id), {
         ...room,
         activeCount: cleanCount,
         updatedAtMs: Date.now(),
       });
-    } catch {
-      // non-critical count sync
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `studyRooms/${room.id}`);
     }
   };
 
   const saveMyMemberState = async (next: StudyRoomMemberDoc) => {
-    if (!activeRoom || !db || isFirebaseQuotaExceeded()) return;
+    if (!activeRoom || !db || isFirebaseWriteQuotaExceeded()) return;
     myMember = next;
     syncHeaderDot();
     try {
@@ -611,7 +612,7 @@ export function initStudyRooms(): void {
   };
 
   const ensureCampusSpotsListener = () => {
-    if (unsubCampusSpots || !db || isFirebaseQuotaExceeded()) return;
+    if (unsubCampusSpots || !db || isFirebaseReadQuotaExceeded()) return;
     try {
       unsubCampusSpots = onSnapshot(
         collection(db, 'campusSpots'),
@@ -633,7 +634,7 @@ export function initStudyRooms(): void {
 
   const reportCampusSpot = async (spotId: string, level: SpotLevel, quietTag?: SpotQuietTag) => {
     const session = getSession();
-    if (!session || !session.hash || !db || isFirebaseQuotaExceeded()) return;
+    if (!session || !session.hash || !db || isFirebaseWriteQuotaExceeded()) return;
     const prev = campusSpotsMap.get(spotId);
     const nextTag: SpotQuietTag = quietTag !== undefined ? quietTag : (prev?.quietTag || (level === 'empty' ? 'seats' : level === 'moderate' ? 'quiet' : 'busy'));
     const payload: CampusSpotDoc = {
@@ -664,7 +665,7 @@ export function initStudyRooms(): void {
 
   const clearCampusSpotReport = async (spotId: string) => {
     const session = getSession();
-    if (!session || !session.hash || !db || isFirebaseQuotaExceeded()) return;
+    if (!session || !session.hash || !db || isFirebaseWriteQuotaExceeded()) return;
     const prev = campusSpotsMap.get(spotId);
     if (!prev) return;
     if (prev.reporterKey !== session.hash && !session.isAdmin) return;
@@ -693,7 +694,7 @@ export function initStudyRooms(): void {
     mode: SharedMode = activeRoom?.sharedMode || '25_5'
   ) => {
     const session = getSession();
-    if (!activeRoom || !session || !db || isFirebaseQuotaExceeded()) return;
+    if (!activeRoom || !session || !db || isFirebaseWriteQuotaExceeded()) return;
     const now = Date.now();
     const durationSec =
       phase === 'focus'
@@ -742,7 +743,7 @@ export function initStudyRooms(): void {
 
   const sendRoomCheer = async (emoji: string, text = '') => {
     const session = getSession();
-    if (!activeRoom || !session?.hash || !db || isFirebaseQuotaExceeded()) return;
+    if (!activeRoom || !session?.hash || !db || isFirebaseWriteQuotaExceeded()) return;
     const cleanEmoji = emoji.trim().slice(0, 12);
     const cleanText = text.trim().slice(0, 120);
     if (!cleanEmoji) return;
@@ -766,7 +767,7 @@ export function initStudyRooms(): void {
   };
 
   const ensurePublicRoomsListener = () => {
-    if (unsubPublicRooms || !db || isFirebaseQuotaExceeded()) return;
+    if (unsubPublicRooms || !db || isFirebaseReadQuotaExceeded()) return;
     try {
       const q = query(collection(db, 'studyRooms'), where('isPublic', '==', true), limit(30));
       unsubPublicRooms = onSnapshot(
@@ -797,7 +798,7 @@ export function initStudyRooms(): void {
     persistActiveRoomId(room.id);
     syncStaticLabels();
 
-    if (!db || isFirebaseQuotaExceeded()) return;
+    if (!db || isFirebaseReadQuotaExceeded()) return;
 
     unsubActiveRoom = onSnapshot(
       doc(db, 'studyRooms', room.id),
@@ -845,9 +846,6 @@ export function initStudyRooms(): void {
         if (session?.hash) {
           const mine = list.find((m) => m.memberKey === session.hash) || null;
           if (mine) myMember = mine;
-        }
-        if (activeRoom && session?.hash === activeRoom.creatorKey) {
-          void updateRoomActiveCount(activeRoom, list.length);
         }
         syncStaticLabels();
         if (modalOpen) render();
@@ -900,7 +898,7 @@ export function initStudyRooms(): void {
   const joinRoomDoc = async (room: StudyRoomDoc) => {
     const session = getSession();
     const bridge = getBridge();
-    if (!session || !session.hash || !db || isFirebaseQuotaExceeded()) return;
+    if (!session || !session.hash || !db || isFirebaseWriteQuotaExceeded()) return;
 
     const st = bridge?.getState();
     const now = Date.now();
@@ -943,7 +941,12 @@ export function initStudyRooms(): void {
           updatedAtMs: now,
         };
 
-    await setDoc(memberRef, memberPayload);
+    try {
+      await setDoc(memberRef, memberPayload);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `studyRooms/${room.id}/members/${session.hash}`);
+      return;
+    }
     myMember = memberPayload;
     subscribeToRoom(room);
     await updateRoomActiveCount(room, Math.max(1, room.activeCount + (existing ? 0 : 1)));
@@ -954,7 +957,7 @@ export function initStudyRooms(): void {
 
   const createRoom = async (name: string, topic: string, isPublic: boolean) => {
     const session = getSession();
-    if (!session || !session.hash || !db || isFirebaseQuotaExceeded()) return;
+    if (!session || !session.hash || !db || isFirebaseWriteQuotaExceeded()) return;
     const cleanName = name.trim().slice(0, 60);
     if (!cleanName) {
       lobbyError = isEn() ? 'Please enter a room name.' : 'Lütfen oda adı girin.';
@@ -1012,7 +1015,7 @@ export function initStudyRooms(): void {
       render();
       return;
     }
-    if (!db || isFirebaseQuotaExceeded()) return;
+    if (!db || isFirebaseReadQuotaExceeded()) return;
 
     busyAction = true;
     lobbyError = '';
@@ -1052,12 +1055,12 @@ export function initStudyRooms(): void {
     persistActiveRoomId(null);
     syncStaticLabels();
 
-    if (room && session?.hash && db && !isFirebaseQuotaExceeded()) {
+    if (room && session?.hash && db && !isFirebaseWriteQuotaExceeded()) {
       try {
         await deleteDoc(doc(db, 'studyRooms', room.id, 'members', session.hash));
         await updateRoomActiveCount(room, remainingCount);
-      } catch {
-        // ignore cleanup error
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `studyRooms/${room.id}/members/${session.hash}`);
       }
     }
     render();
@@ -1077,7 +1080,7 @@ export function initStudyRooms(): void {
     persistActiveRoomId(null);
     syncStaticLabels();
 
-    if (db && !isFirebaseQuotaExceeded()) {
+    if (db && !isFirebaseWriteQuotaExceeded()) {
       const firestore = db;
       try {
         await Promise.all(
@@ -2172,7 +2175,7 @@ export function initStudyRooms(): void {
   };
 
   const tryRestoreSavedRoom = async () => {
-    if (activeRoom || !db || isFirebaseQuotaExceeded()) return;
+    if (activeRoom || !db || isFirebaseReadQuotaExceeded()) return;
     const session = getSession();
     if (!session || !session.hash) return;
     let savedId = '';

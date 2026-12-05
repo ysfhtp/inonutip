@@ -40,8 +40,36 @@ export interface FirestoreErrorInfo {
   };
 }
 
-let firebaseQuotaExceeded = false;
+let firebaseReadQuotaExceeded = false;
+let firebaseWriteQuotaExceeded = false;
 const quotaListeners = new Set<(exceeded: boolean) => void>();
+
+const LS_READ_QUOTA_KEY = 'inonu_firebase_read_quota_exceeded_until';
+const LS_WRITE_QUOTA_KEY = 'inonu_firebase_write_quota_exceeded_until';
+const LEGACY_QUOTA_KEY = 'inonu_firebase_quota_exceeded';
+const LEGACY_QUOTA_AT_KEY = 'inonu_firebase_quota_exceeded_at';
+
+function computeNextPacificMidnightMs(): number {
+  const now = Date.now();
+  const fallback = now + 6 * 60 * 60 * 1000;
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/Los_Angeles',
+      hour12: false,
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    }).formatToParts(new Date(now));
+    const h = Number(parts.find((p) => p.type === 'hour')?.value ?? 0) % 24;
+    const m = Number(parts.find((p) => p.type === 'minute')?.value ?? 0);
+    const s = Number(parts.find((p) => p.type === 'second')?.value ?? 0);
+    const elapsedSec = h * 3600 + m * 60 + s;
+    const remainingSec = Math.max(300, 86400 - elapsedSec + 120);
+    return now + remainingSec * 1000;
+  } catch {
+    return fallback;
+  }
+}
 
 export function isFirestoreQuotaError(error: unknown): boolean {
   if (!error) return false;
@@ -51,8 +79,21 @@ export function isFirestoreQuotaError(error: unknown): boolean {
     code === 'resource-exhausted' ||
     msg.includes('quota') ||
     msg.includes('resource-exhausted') ||
-    msg.includes('free daily read units')
+    msg.includes('free daily read units') ||
+    msg.includes('free daily write units')
   );
+}
+
+export function isFirestoreWriteQuotaMessage(error: unknown): boolean {
+  if (!error) return false;
+  const msg = (error instanceof Error ? error.message : String(error)).toLowerCase();
+  return msg.includes('write units') || msg.includes('daily write');
+}
+
+export function isFirestoreReadQuotaMessage(error: unknown): boolean {
+  if (!error) return false;
+  const msg = (error instanceof Error ? error.message : String(error)).toLowerCase();
+  return msg.includes('read units') || msg.includes('daily read');
 }
 
 export function isFirestoreUnavailableError(error: unknown): boolean {
@@ -69,45 +110,98 @@ export function isFirestoreUnavailableError(error: unknown): boolean {
   );
 }
 
-export function isFirebaseQuotaExceeded(): boolean {
+function readQuotaLockActive(lsKey: string, memFlag: boolean): boolean {
   try {
     if (typeof localStorage !== 'undefined') {
-      const cached = localStorage.getItem('inonu_firebase_quota_exceeded');
-      if (cached === 'true') {
-        const atStr = localStorage.getItem('inonu_firebase_quota_exceeded_at');
-        const atMs = Number(atStr) || 0;
-        if (atMs > 0 && Date.now() - atMs > 6 * 60 * 60 * 1000) {
-          localStorage.removeItem('inonu_firebase_quota_exceeded');
-          localStorage.removeItem('inonu_firebase_quota_exceeded_at');
-          firebaseQuotaExceeded = false;
-          return false;
-        }
-        return true;
+      const untilMs = Number(localStorage.getItem(lsKey)) || 0;
+      if (untilMs > 0) {
+        if (Date.now() < untilMs) return true;
+        localStorage.removeItem(lsKey);
+        return false;
       }
     }
   } catch {}
-  return firebaseQuotaExceeded;
+  return memFlag;
 }
 
-export function setFirebaseQuotaExceeded(exceeded: boolean): void {
-  firebaseQuotaExceeded = exceeded;
+function notifyQuotaListeners(): void {
+  const anyExceeded = isFirebaseQuotaExceeded();
+  quotaListeners.forEach((fn) => {
+    try { fn(anyExceeded); } catch {}
+  });
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent('inonu-firebase-quota-changed', {
+        detail: {
+          exceeded: anyExceeded,
+          readExceeded: isFirebaseReadQuotaExceeded(),
+          writeExceeded: isFirebaseWriteQuotaExceeded(),
+        },
+      }),
+    );
+  }
+}
+
+export function isFirebaseReadQuotaExceeded(): boolean {
+  firebaseReadQuotaExceeded = readQuotaLockActive(LS_READ_QUOTA_KEY, firebaseReadQuotaExceeded);
+  return firebaseReadQuotaExceeded;
+}
+
+export function isFirebaseWriteQuotaExceeded(): boolean {
+  firebaseWriteQuotaExceeded = readQuotaLockActive(LS_WRITE_QUOTA_KEY, firebaseWriteQuotaExceeded);
+  return firebaseWriteQuotaExceeded;
+}
+
+export function isFirebaseQuotaExceeded(): boolean {
+  return isFirebaseReadQuotaExceeded() || isFirebaseWriteQuotaExceeded();
+}
+
+export function setFirebaseReadQuotaExceeded(exceeded: boolean): void {
+  firebaseReadQuotaExceeded = exceeded;
   try {
     if (typeof localStorage !== 'undefined') {
       if (exceeded) {
-        localStorage.setItem('inonu_firebase_quota_exceeded', 'true');
-        localStorage.setItem('inonu_firebase_quota_exceeded_at', String(Date.now()));
+        localStorage.setItem(LS_READ_QUOTA_KEY, String(computeNextPacificMidnightMs()));
       } else {
-        localStorage.removeItem('inonu_firebase_quota_exceeded');
-        localStorage.removeItem('inonu_firebase_quota_exceeded_at');
+        localStorage.removeItem(LS_READ_QUOTA_KEY);
       }
     }
   } catch {}
-  quotaListeners.forEach((fn) => {
-    try { fn(exceeded); } catch {}
-  });
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('inonu-firebase-quota-changed', { detail: { exceeded } }));
-  }
+  notifyQuotaListeners();
+}
+
+export function setFirebaseWriteQuotaExceeded(exceeded: boolean): void {
+  firebaseWriteQuotaExceeded = exceeded;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      if (exceeded) {
+        localStorage.setItem(LS_WRITE_QUOTA_KEY, String(computeNextPacificMidnightMs()));
+      } else {
+        localStorage.removeItem(LS_WRITE_QUOTA_KEY);
+      }
+    }
+  } catch {}
+  notifyQuotaListeners();
+}
+
+export function setFirebaseQuotaExceeded(exceeded: boolean): void {
+  firebaseReadQuotaExceeded = exceeded;
+  firebaseWriteQuotaExceeded = exceeded;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(LEGACY_QUOTA_KEY);
+      localStorage.removeItem(LEGACY_QUOTA_AT_KEY);
+      if (exceeded) {
+        const until = String(computeNextPacificMidnightMs());
+        localStorage.setItem(LS_READ_QUOTA_KEY, until);
+        localStorage.setItem(LS_WRITE_QUOTA_KEY, until);
+      } else {
+        localStorage.removeItem(LS_READ_QUOTA_KEY);
+        localStorage.removeItem(LS_WRITE_QUOTA_KEY);
+      }
+    }
+  } catch {}
+  notifyQuotaListeners();
 }
 
 export function onFirebaseQuotaChange(callback: (exceeded: boolean) => void): () => void {
@@ -154,7 +248,18 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
   }
   console.warn('Firestore Operation Error: ', JSON.stringify(errInfo));
   if (isFirestoreQuotaError(error)) {
-    setFirebaseQuotaExceeded(true);
+    const isWriteOp =
+      operationType === OperationType.WRITE ||
+      operationType === OperationType.CREATE ||
+      operationType === OperationType.UPDATE ||
+      operationType === OperationType.DELETE;
+    if (isFirestoreWriteQuotaMessage(error) || (isWriteOp && !isFirestoreReadQuotaMessage(error))) {
+      setFirebaseWriteQuotaExceeded(true);
+    } else if (isFirestoreReadQuotaMessage(error) || !isWriteOp) {
+      setFirebaseReadQuotaExceeded(true);
+    } else {
+      setFirebaseQuotaExceeded(true);
+    }
   }
   return errInfo;
 }
@@ -169,8 +274,9 @@ export async function testConnection(): Promise<boolean> {
   }
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
-    if (isFirebaseQuotaExceeded()) {
-      setFirebaseQuotaExceeded(false);
+    // A successful read confirms read availability only — never clear a write-quota lockout!
+    if (isFirebaseReadQuotaExceeded()) {
+      setFirebaseReadQuotaExceeded(false);
     }
     return true;
   } catch (error) {
@@ -178,11 +284,15 @@ export async function testConnection(): Promise<boolean> {
       return false;
     }
     if (isFirestoreQuotaError(error)) {
-      setFirebaseQuotaExceeded(true);
+      if (isFirestoreWriteQuotaMessage(error)) {
+        setFirebaseWriteQuotaExceeded(true);
+      } else {
+        setFirebaseReadQuotaExceeded(true);
+      }
       return false;
     }
-    if (isFirebaseQuotaExceeded()) {
-      setFirebaseQuotaExceeded(false);
+    if (isFirebaseReadQuotaExceeded()) {
+      setFirebaseReadQuotaExceeded(false);
     }
     return true;
   }
@@ -200,7 +310,7 @@ if (typeof window !== 'undefined') {
 export function subscribeFirebaseSiteAccess(
   onChange: (settings: { requireStudentLogin: boolean; updatedAtMs: number }) => void,
 ): Unsubscribe {
-  if (!db || isFirebaseQuotaExceeded()) return () => {};
+  if (!db || isFirebaseReadQuotaExceeded()) return () => {};
   const path = 'config/access';
   try {
     return onSnapshot(
@@ -227,7 +337,7 @@ export async function saveFirebaseSiteAccess(
   requireStudentLogin: boolean,
   updatedAtMs: number,
 ): Promise<boolean> {
-  if (!db || isFirebaseQuotaExceeded()) return false;
+  if (!db || isFirebaseWriteQuotaExceeded()) return false;
   const path = 'config/access';
   try {
     await setDoc(doc(db, 'config', 'access'), {
@@ -244,7 +354,7 @@ export async function saveFirebaseSiteAccess(
 export function subscribeFirebaseAnnouncements(
   onChange: (announcements: Array<Record<string, unknown>>) => void,
 ): Unsubscribe {
-  if (!db || isFirebaseQuotaExceeded()) return () => {};
+  if (!db || isFirebaseReadQuotaExceeded()) return () => {};
   const path = 'announcements';
   try {
     return onSnapshot(
@@ -272,7 +382,7 @@ export function subscribeFirebaseAnnouncements(
 export async function saveFirebaseAnnouncement(
   ann: Record<string, unknown>,
 ): Promise<boolean> {
-  if (!db || isFirebaseQuotaExceeded() || !ann.id) return false;
+  if (!db || isFirebaseWriteQuotaExceeded() || !ann.id) return false;
   const id = String(ann.id);
   const path = `announcements/${id}`;
   try {
@@ -288,7 +398,7 @@ export async function saveFirebaseAnnouncement(
 }
 
 export async function fetchFirebaseAnnouncements(): Promise<Array<Record<string, unknown>> | null> {
-  if (!db || isFirebaseQuotaExceeded()) return null;
+  if (!db || isFirebaseReadQuotaExceeded()) return null;
   const path = 'announcements';
   try {
     const snap = await getDocs(collection(db, 'announcements'));
@@ -309,7 +419,7 @@ export async function fetchFirebaseAnnouncements(): Promise<Array<Record<string,
 export async function deleteFirebaseAnnouncement(
   id: string,
 ): Promise<boolean> {
-  if (!db || isFirebaseQuotaExceeded() || !id) return false;
+  if (!db || isFirebaseWriteQuotaExceeded() || !id) return false;
   const cleanId = String(id).trim();
   const path = `announcements/${cleanId}`;
   try {
@@ -333,7 +443,7 @@ export interface FirebaseCancelledLessonDoc {
 export function subscribeFirebaseCancelledLessons(
   onChange: (items: FirebaseCancelledLessonDoc[]) => void,
 ): Unsubscribe {
-  if (!db || isFirebaseQuotaExceeded()) return () => {};
+  if (!db || isFirebaseReadQuotaExceeded()) return () => {};
   const path = 'cancelledLessons';
   try {
     return onSnapshot(
@@ -369,7 +479,7 @@ export function subscribeFirebaseCancelledLessons(
 }
 
 export async function fetchFirebaseCancelledLessons(): Promise<FirebaseCancelledLessonDoc[] | null> {
-  if (!db || isFirebaseQuotaExceeded()) return null;
+  if (!db || isFirebaseReadQuotaExceeded()) return null;
   const path = 'cancelledLessons';
   try {
     const snap = await getDocs(collection(db, 'cancelledLessons'));
@@ -401,7 +511,7 @@ export async function saveFirebaseCancelledLesson(
   item: FirebaseCancelledLessonDoc,
 ): Promise<boolean> {
   const cleanId = String(item.id || '').trim();
-  if (!db || isFirebaseQuotaExceeded() || !/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)) return false;
+  if (!db || isFirebaseWriteQuotaExceeded() || !/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)) return false;
   const path = `cancelledLessons/${cleanId}`;
   const payload: FirebaseCancelledLessonDoc = {
     id: cleanId,
@@ -422,7 +532,7 @@ export async function saveFirebaseCancelledLesson(
 
 export async function deleteFirebaseCancelledLesson(id: string): Promise<boolean> {
   const cleanId = String(id || '').trim();
-  if (!db || isFirebaseQuotaExceeded() || !/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)) return false;
+  if (!db || isFirebaseWriteQuotaExceeded() || !/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)) return false;
   const path = `cancelledLessons/${cleanId}`;
   try {
     await deleteDoc(doc(db, 'cancelledLessons', cleanId));
@@ -436,7 +546,7 @@ export async function deleteFirebaseCancelledLesson(id: string): Promise<boolean
 export function subscribeFirebaseStudentDirectory(
   onChange: (data: { customStudents?: Record<string, unknown>; studentDirectory?: Record<string, unknown> }) => void,
 ): Unsubscribe {
-  if (!db || isFirebaseQuotaExceeded()) return () => {};
+  if (!db || isFirebaseReadQuotaExceeded()) return () => {};
   const path = 'directory/students';
   try {
     return onSnapshot(
@@ -479,7 +589,7 @@ export async function fetchFirebaseStudentDirectory(): Promise<{
   studentDirectory?: Record<string, unknown>;
   updatedAtMs?: number;
 } | null> {
-  if (!db || isFirebaseQuotaExceeded()) return null;
+  if (!db || isFirebaseReadQuotaExceeded()) return null;
   const path = 'directory/students';
   try {
     const snap = await getDoc(doc(db, 'directory', 'students'));
@@ -517,7 +627,7 @@ export async function saveFirebaseStudentDirectory(
   customStudents: Record<string, unknown>,
   studentDirectory: Record<string, unknown>,
 ): Promise<boolean> {
-  if (!db || isFirebaseQuotaExceeded()) return false;
+  if (!db || isFirebaseWriteQuotaExceeded()) return false;
   const path = 'directory/students';
   try {
     const payload = JSON.stringify({ customStudents, studentDirectory });
@@ -619,7 +729,7 @@ export async function fetchFirebaseStudentPrefs(
   if (!db || !VALID_CLOUD_KEY_RE.test(cleanKey)) {
     return { ok: false };
   }
-  if (!options?.bypassQuotaCache && isFirebaseQuotaExceeded()) {
+  if (!options?.bypassQuotaCache && isFirebaseReadQuotaExceeded()) {
     return { ok: false };
   }
   const existing = inFlightStudentPrefsReads.get(cleanKey);
@@ -643,8 +753,9 @@ export async function fetchFirebaseStudentPrefs(
           snap = await getDoc(doc(db, 'studentPrefs', cleanKey));
         }
       }
-      if (isFirebaseQuotaExceeded()) {
-        setFirebaseQuotaExceeded(false);
+      // Successful read only clears read-quota state; never clear write-quota lockout
+      if (isFirebaseReadQuotaExceeded()) {
+        setFirebaseReadQuotaExceeded(false);
       }
       if (!snap.exists()) {
         return { ok: true, record: null, isLegacy: false };
@@ -672,7 +783,7 @@ export async function saveFirebaseStudentPrefs(
   prefs: FirebaseStudentPrefsRecord,
 ): Promise<boolean> {
   const cleanKey = String(cloudKey || '').trim().toLowerCase();
-  if (!db || !VALID_CLOUD_KEY_RE.test(cleanKey)) {
+  if (!db || isFirebaseWriteQuotaExceeded() || !VALID_CLOUD_KEY_RE.test(cleanKey)) {
     return false;
   }
   const path = `studentPrefs/${cleanKey}`;
@@ -698,8 +809,8 @@ export async function saveFirebaseStudentPrefs(
   };
   try {
     await setDoc(doc(db, 'studentPrefs', cleanKey), payload);
-    if (isFirebaseQuotaExceeded()) {
-      setFirebaseQuotaExceeded(false);
+    if (isFirebaseWriteQuotaExceeded()) {
+      setFirebaseWriteQuotaExceeded(false);
     }
     return true;
   } catch (err) {
@@ -713,7 +824,7 @@ export function subscribeFirebaseStudentPrefs(
   onChange: (record: FirebaseStudentPrefsRecord) => void,
 ): Unsubscribe {
   const cleanKey = String(cloudKey || '').trim().toLowerCase();
-  if (!db || isFirebaseQuotaExceeded() || !VALID_CLOUD_KEY_RE.test(cleanKey)) {
+  if (!db || isFirebaseReadQuotaExceeded() || !VALID_CLOUD_KEY_RE.test(cleanKey)) {
     return () => {};
   }
   const path = `studentPrefs/${cleanKey}`;
@@ -772,7 +883,7 @@ function normalizeFirebaseExamCountdown(
 }
 
 export async function fetchFirebaseExamCountdowns(): Promise<FirebaseExamCountdownRecord[] | null> {
-  if (!db || isFirebaseQuotaExceeded()) return null;
+  if (!db || isFirebaseReadQuotaExceeded()) return null;
   const path = 'examCountdowns';
   try {
     const snap = await getDocs(collection(db, 'examCountdowns'));
@@ -791,7 +902,7 @@ export async function fetchFirebaseExamCountdowns(): Promise<FirebaseExamCountdo
 export function subscribeFirebaseExamCountdowns(
   onChange: (items: FirebaseExamCountdownRecord[]) => void,
 ): Unsubscribe {
-  if (!db || isFirebaseQuotaExceeded()) return () => {};
+  if (!db || isFirebaseReadQuotaExceeded()) return () => {};
   const path = 'examCountdowns';
   try {
     return onSnapshot(
@@ -817,7 +928,7 @@ export function subscribeFirebaseExamCountdowns(
 export async function saveFirebaseExamCountdown(
   item: FirebaseExamCountdownRecord,
 ): Promise<boolean> {
-  if (!db || isFirebaseQuotaExceeded()) return false;
+  if (!db || isFirebaseWriteQuotaExceeded()) return false;
   const rec = normalizeFirebaseExamCountdown(item.id, item as unknown as Record<string, unknown>);
   if (!rec) return false;
   const path = `examCountdowns/${rec.id}`;
@@ -839,7 +950,7 @@ export async function saveFirebaseExamCountdown(
 }
 
 export async function deleteFirebaseExamCountdown(id: string): Promise<boolean> {
-  if (!db || isFirebaseQuotaExceeded() || !id) return false;
+  if (!db || isFirebaseWriteQuotaExceeded() || !id) return false;
   const cleanId = String(id).trim();
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)) return false;
   const path = `examCountdowns/${cleanId}`;
@@ -947,7 +1058,7 @@ function normalizeFirebaseLessonMaterial(
 }
 
 export async function fetchFirebaseLessonMaterials(): Promise<FirebaseLessonMaterialRecord[] | null> {
-  if (!db || isFirebaseQuotaExceeded()) return null;
+  if (!db || isFirebaseReadQuotaExceeded()) return null;
   const path = 'lessonMaterials';
   try {
     const snap = await getDocs(collection(db, 'lessonMaterials'));
@@ -966,7 +1077,7 @@ export async function fetchFirebaseLessonMaterials(): Promise<FirebaseLessonMate
 export function subscribeFirebaseLessonMaterials(
   onChange: (items: FirebaseLessonMaterialRecord[]) => void,
 ): Unsubscribe {
-  if (!db || isFirebaseQuotaExceeded()) return () => {};
+  if (!db || isFirebaseReadQuotaExceeded()) return () => {};
   const path = 'lessonMaterials';
   try {
     return onSnapshot(
@@ -992,7 +1103,7 @@ export function subscribeFirebaseLessonMaterials(
 export async function saveFirebaseLessonMaterial(
   item: FirebaseLessonMaterialRecord,
 ): Promise<boolean> {
-  if (!db || isFirebaseQuotaExceeded()) return false;
+  if (!db || isFirebaseWriteQuotaExceeded()) return false;
   const rec = normalizeFirebaseLessonMaterial(item.id, item as unknown as Record<string, unknown>);
   if (!rec) return false;
   const path = `lessonMaterials/${rec.id}`;
@@ -1023,7 +1134,7 @@ export async function saveFirebaseLessonMaterial(
 }
 
 export async function deleteFirebasePdfChunks(materialId: string): Promise<void> {
-  if (!db || isFirebaseQuotaExceeded()) return;
+  if (!db || isFirebaseWriteQuotaExceeded()) return;
   const cleanId = String(materialId || '').trim();
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)) return;
   try {
@@ -1041,7 +1152,7 @@ export async function deleteFirebasePdfChunks(materialId: string): Promise<void>
 }
 
 export async function deleteFirebaseLessonMaterial(id: string): Promise<boolean> {
-  if (!db || isFirebaseQuotaExceeded() || !id) return false;
+  if (!db || isFirebaseWriteQuotaExceeded() || !id) return false;
   const cleanId = String(id).trim();
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)) return false;
   const path = `lessonMaterials/${cleanId}`;
@@ -1063,7 +1174,7 @@ export async function uploadFirebasePdfChunks(
   if (!db) {
     throw new Error('FIREBASE_NOT_INITIALIZED');
   }
-  if (isFirebaseQuotaExceeded()) {
+  if (isFirebaseWriteQuotaExceeded()) {
     throw new Error('FIREBASE_QUOTA_EXCEEDED');
   }
   const cleanId = String(materialId || '').trim();
@@ -1124,7 +1235,7 @@ export async function downloadFirebasePdfChunks(
   expectedChunkCount?: number,
   onProgress?: (percent: number, loadedChunks: number, totalChunks: number) => void,
 ): Promise<Blob | null> {
-  if (!db || isFirebaseQuotaExceeded()) return null;
+  if (!db || isFirebaseReadQuotaExceeded()) return null;
   const cleanId = String(materialId || '').trim();
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)) return null;
 

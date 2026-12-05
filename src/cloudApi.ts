@@ -54,6 +54,7 @@ import {
   fetchFirebaseStudentPrefs,
   saveFirebaseStudentPrefs,
   isFirebaseQuotaExceeded,
+  isFirebaseWriteQuotaExceeded,
   setFirebaseQuotaExceeded,
   onFirebaseQuotaChange,
 } from './firebaseSync.ts';
@@ -2079,6 +2080,7 @@ export async function flushPendingStudentPrefsSync(): Promise<number> {
   const apiOnline = await isApiBackendOnline().catch(() => false);
 
   for (const entry of entries) {
+    if (isFirebaseWriteQuotaExceeded()) break;
     const cleanKey = String(entry.cloudKey || '').trim().toLowerCase();
     if (!isValidCloudDocId(cleanKey)) {
       clearPendingPrefsSyncIfNotNewer(cleanKey, Number.MAX_SAFE_INTEGER);
@@ -2266,7 +2268,7 @@ export async function loadCloudStudentPrefs(
     best.source === 'pending' ||
     (fbCandidate.ts < effectiveTs && buildPrefsSignature(fbCandidate.prefs) !== chosenSig);
 
-  if (fbNeedsBackfill) {
+  if (fbNeedsBackfill && !isFirebaseWriteQuotaExceeded()) {
     void saveFirebaseStudentPrefs(cleanKey, {
       cloudKey: cleanKey,
       authHash: chosen.authHash || '',
@@ -2402,7 +2404,9 @@ export async function saveCloudStudentPrefs(
   const fbPromise =
     lastFirebasePrefsSignature.get(cleanKey) === nextCompactSig
       ? (clearPendingPrefsSyncIfNotNewer(cleanKey, nowTs), Promise.resolve(true))
-      : saveFirebaseStudentPrefs(cleanKey, {
+      : isFirebaseWriteQuotaExceeded()
+        ? Promise.resolve(false)
+        : saveFirebaseStudentPrefs(cleanKey, {
           cloudKey: cleanKey,
           authHash: finalAuthHash,
           last4: finalLast4,

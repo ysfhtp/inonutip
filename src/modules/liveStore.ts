@@ -10,7 +10,8 @@ import {
 import {
   db,
   handleFirestoreError,
-  isFirebaseQuotaExceeded,
+  isFirebaseReadQuotaExceeded,
+  isFirebaseWriteQuotaExceeded,
   OperationType,
 } from '../firebaseSync.ts';
 
@@ -415,7 +416,7 @@ export function initLiveStore(): void {
   if (started) return;
   started = true;
 
-  if (!db || isFirebaseQuotaExceeded()) return;
+  if (!db || isFirebaseReadQuotaExceeded()) return;
 
   try {
     unsubs.push(
@@ -719,7 +720,7 @@ export async function saveEmergencyBanner(input: {
   };
   state = { ...state, banner: payload };
   notify(false);
-  if (db && !isFirebaseQuotaExceeded()) {
+  if (db && !isFirebaseWriteQuotaExceeded()) {
     try {
       await setDoc(doc(db, 'config', 'emergencyBanner'), payload);
     } catch (err) {
@@ -746,7 +747,7 @@ export async function saveMaintenanceConfig(input: {
   });
   state = { ...state, maintenance: payload };
   notify(false);
-  if (db && !isFirebaseQuotaExceeded()) {
+  if (db && !isFirebaseWriteQuotaExceeded()) {
     try {
       await setDoc(doc(db, 'config', 'maintenance'), payload);
     } catch (err) {
@@ -789,7 +790,7 @@ export async function saveLivePoll(input: {
   next.unshift(payload);
   state = { ...state, polls: next };
   notify(false);
-  if (db && !isFirebaseQuotaExceeded()) {
+  if (db && !isFirebaseWriteQuotaExceeded()) {
     try {
       await setDoc(doc(db, 'livePolls', id), payload);
     } catch (err) {
@@ -802,7 +803,7 @@ export async function saveLivePoll(input: {
 export async function deleteLivePoll(id: string): Promise<void> {
   state = { ...state, polls: state.polls.filter((p) => p.id !== id) };
   notify(false);
-  if (db && !isFirebaseQuotaExceeded()) {
+  if (db && !isFirebaseWriteQuotaExceeded()) {
     try {
       await deleteDoc(doc(db, 'livePolls', id));
     } catch (err) {
@@ -834,7 +835,7 @@ export async function voteLivePoll(pollId: string, optionIndex: number): Promise
   };
   notify(false);
 
-  if (db && !isFirebaseQuotaExceeded()) {
+  if (db && !isFirebaseWriteQuotaExceeded()) {
     const ref = doc(db, 'livePolls', pollId);
     try {
       await runTransaction(db, async (tx) => {
@@ -895,7 +896,7 @@ export async function saveLessonOverride(input: {
   next.unshift(payload);
   state = { ...state, overrides: next };
   notify(true);
-  if (db && !isFirebaseQuotaExceeded()) {
+  if (db && !isFirebaseWriteQuotaExceeded()) {
     try {
       await setDoc(doc(db, 'lessonOverrides', id), payload);
     } catch (err) {
@@ -908,7 +909,7 @@ export async function saveLessonOverride(input: {
 export async function deleteLessonOverride(id: string): Promise<void> {
   state = { ...state, overrides: state.overrides.filter((o) => o.id !== id) };
   notify(true);
-  if (db && !isFirebaseQuotaExceeded()) {
+  if (db && !isFirebaseWriteQuotaExceeded()) {
     try {
       await deleteDoc(doc(db, 'lessonOverrides', id));
     } catch (err) {
@@ -943,7 +944,7 @@ export async function saveExtraLesson(input: {
   next.unshift(payload);
   state = { ...state, extraLessons: next };
   notify(true);
-  if (db && !isFirebaseQuotaExceeded()) {
+  if (db && !isFirebaseWriteQuotaExceeded()) {
     try {
       await setDoc(doc(db, 'extraLessons', id), payload);
     } catch (err) {
@@ -956,7 +957,7 @@ export async function saveExtraLesson(input: {
 export async function deleteExtraLesson(id: string): Promise<void> {
   state = { ...state, extraLessons: state.extraLessons.filter((e) => e.id !== id) };
   notify(true);
-  if (db && !isFirebaseQuotaExceeded()) {
+  if (db && !isFirebaseWriteQuotaExceeded()) {
     try {
       await deleteDoc(doc(db, 'extraLessons', id));
     } catch (err) {
@@ -992,7 +993,7 @@ export async function saveQuickLink(input: {
   next.sort((a, b) => (a.order - b.order) || (b.updatedAtMs - a.updatedAtMs));
   state = { ...state, quickLinks: next, quickLinksFromCloud: true };
   notify(false);
-  if (db && !isFirebaseQuotaExceeded()) {
+  if (db && !isFirebaseWriteQuotaExceeded()) {
     try {
       await setDoc(doc(db, 'quickLinks', id), payload);
     } catch (err) {
@@ -1005,7 +1006,7 @@ export async function saveQuickLink(input: {
 export async function deleteQuickLink(id: string): Promise<void> {
   state = { ...state, quickLinks: state.quickLinks.filter((l) => l.id !== id) };
   notify(false);
-  if (db && !isFirebaseQuotaExceeded()) {
+  if (db && !isFirebaseWriteQuotaExceeded()) {
     try {
       await deleteDoc(doc(db, 'quickLinks', id));
     } catch (err) {
@@ -1037,7 +1038,7 @@ export async function submitStudentFeedback(input: {
   if (!payload.message) throw new Error('Message required');
   state = { ...state, feedbacks: [payload, ...state.feedbacks] };
   notify(false);
-  if (db && !isFirebaseQuotaExceeded()) {
+  if (db && !isFirebaseWriteQuotaExceeded()) {
     try {
       await setDoc(doc(db, 'studentFeedback', id), payload);
     } catch (err) {
@@ -1064,7 +1065,7 @@ export async function updateStudentFeedback(
     feedbacks: state.feedbacks.map((f) => (f.id === id ? updated : f)),
   };
   notify(false);
-  if (db && !isFirebaseQuotaExceeded()) {
+  if (db && !isFirebaseWriteQuotaExceeded()) {
     try {
       await setDoc(doc(db, 'studentFeedback', id), updated);
     } catch (err) {
@@ -1076,7 +1077,7 @@ export async function updateStudentFeedback(
 export async function deleteStudentFeedback(id: string): Promise<void> {
   state = { ...state, feedbacks: state.feedbacks.filter((f) => f.id !== id) };
   notify(false);
-  if (db && !isFirebaseQuotaExceeded()) {
+  if (db && !isFirebaseWriteQuotaExceeded()) {
     try {
       await deleteDoc(doc(db, 'studentFeedback', id));
     } catch (err) {
@@ -1173,7 +1174,7 @@ export async function submitFoodRating(
   };
   notify(false);
 
-  if (db && !isFirebaseQuotaExceeded()) {
+  if (db && !isFirebaseWriteQuotaExceeded()) {
     const ref = doc(db, 'foodRatings', dateIso);
     try {
       await runTransaction(db, async (tx) => {
@@ -1290,7 +1291,7 @@ export async function trackContentRead(
     },
   };
 
-  if (db && !isFirebaseQuotaExceeded()) {
+  if (db && !isFirebaseWriteQuotaExceeded()) {
     const ref = doc(db, 'readStats', statId);
     try {
       await runTransaction(db, async (tx) => {
@@ -1339,7 +1340,7 @@ export async function deleteAnnouncementReadStat(annId: string): Promise<void> {
   delete next[statId];
   state = { ...state, readStats: next };
   notify(false);
-  if (db && !isFirebaseQuotaExceeded()) {
+  if (db && !isFirebaseWriteQuotaExceeded()) {
     try {
       await deleteDoc(doc(db, 'readStats', statId));
     } catch (err) {
