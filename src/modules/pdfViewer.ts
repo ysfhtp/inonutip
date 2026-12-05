@@ -10,6 +10,7 @@ interface PdfViewerOpenOptions {
   title?: string;
   fileName?: string;
   onDownload?: () => void;
+  onShare?: () => void;
 }
 
 const BASE_SCALE = 1.15;
@@ -17,6 +18,7 @@ const BASE_SCALE = 1.15;
 let initialized = false;
 let modalOpen = false;
 let currentDoc: pdfjsLib.PDFDocumentProxy | null = null;
+let currentLoadedBlob: Blob | null = null;
 let currentScale = BASE_SCALE;
 let currentOpts: PdfViewerOpenOptions | null = null;
 let renderGeneration = 0;
@@ -54,6 +56,9 @@ function ensureViewerModal(): HTMLElement {
           <button id="btnPdfZoomOut" type="button" class="ios-press min-w-[32px] min-h-[32px] sm:min-w-[34px] sm:min-h-[34px] rounded-full ios-pill-control text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center justify-center" aria-label="Küçült">−</button>
           <span id="pdfViewerZoomVal" class="text-[11px] font-bold text-slate-600 dark:text-slate-300 tabular-nums min-w-[38px] text-center">100%</span>
           <button id="btnPdfZoomIn" type="button" class="ios-press min-w-[32px] min-h-[32px] sm:min-w-[34px] sm:min-h-[34px] rounded-full ios-pill-control text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center justify-center" aria-label="Büyüt">+</button>
+          <button id="btnPdfViewerShare" type="button" class="ios-press min-w-[32px] min-h-[32px] sm:min-w-[34px] sm:min-h-[34px] rounded-full ios-pill-control text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0" aria-label="Paylaş" title="Paylaş">
+            <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 12v7a2 2 0 002 2h12a2 2 0 002-2v-7M16 6l-4-4-4 4M12 2v13"/></svg>
+          </button>
           <button id="btnPdfViewerDownload" type="button" class="ios-press min-h-[32px] sm:min-h-[34px] px-2.5 sm:px-3 rounded-full vibrant-cta-btn text-[11px] font-bold flex items-center gap-1.5">
             <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
             <span id="lblPdfViewerDownload">İndir</span>
@@ -115,6 +120,7 @@ function closePdfViewer(): void {
           void disposePdfDoc(currentDoc);
           currentDoc = null;
         }
+        currentLoadedBlob = null;
         getBridge()?.syncModalScrollLock();
       }
     }, 260);
@@ -202,6 +208,9 @@ export async function openPdfPreview(opts: PdfViewerOpenOptions): Promise<void> 
   const isEn = getBridge()?.getState().lang === 'en';
 
   currentOpts = opts;
+  currentLoadedBlob = opts.blob
+    ? (opts.blob.type === 'application/pdf' ? opts.blob : new Blob([opts.blob], { type: 'application/pdf' }))
+    : null;
   currentScale = BASE_SCALE;
   renderGeneration += 1;
   const gen = renderGeneration;
@@ -242,7 +251,19 @@ export async function openPdfPreview(opts: PdfViewerOpenOptions): Promise<void> 
       const buf = await opts.blob.arrayBuffer();
       source = { data: new Uint8Array(buf) };
     } else if (opts.url) {
-      source = { url: opts.url };
+      try {
+        const resp = await fetch(opts.url, { mode: 'cors' });
+        if (resp.ok) {
+          const buf = await resp.arrayBuffer();
+          if (!modalOpen || gen !== renderGeneration) return;
+          currentLoadedBlob = new Blob([buf], { type: 'application/pdf' });
+          source = { data: new Uint8Array(buf) };
+        } else {
+          source = { url: opts.url };
+        }
+      } catch {
+        source = { url: opts.url };
+      }
     } else {
       throw new Error('NO_PDF_SOURCE');
     }
@@ -307,14 +328,72 @@ export function initPdfViewer(): void {
     void renderAllPages(currentDoc, renderGeneration);
   });
 
+  document.getElementById('btnPdfViewerShare')?.addEventListener('click', () => {
+    const isEn = getBridge()?.getState().lang === 'en';
+    const cleanName = currentOpts?.fileName || 'ders-notu.pdf';
+    const title = currentOpts?.title || cleanName;
+    const blob = currentLoadedBlob || currentOpts?.blob || null;
+
+    if (blob && typeof navigator.share === 'function') {
+      try {
+        const pdfFile = new File([blob], cleanName, { type: 'application/pdf', lastModified: Date.now() });
+        const canShareFiles = typeof navigator.canShare === 'function' ? navigator.canShare({ files: [pdfFile] }) : true;
+        if (canShareFiles) {
+          void navigator.share({ files: [pdfFile], title }).catch((err) => {
+            if (err && (err as { name?: string }).name === 'AbortError') return;
+            if (currentOpts?.url) {
+              void navigator.share({ title, url: currentOpts.url }).catch(() => {
+                if (navigator.clipboard?.writeText) {
+                  void navigator.clipboard.writeText(currentOpts!.url!).then(() => {
+                    getBridge()?.showToast(isEn ? 'PDF link copied' : 'PDF bağlantısı kopyalandı');
+                  });
+                }
+              });
+            }
+          });
+          return;
+        }
+      } catch {
+        // fallback below
+      }
+    }
+
+    if (currentOpts?.onShare) {
+      currentOpts.onShare();
+      return;
+    }
+
+    if (currentOpts?.url) {
+      if (typeof navigator.share === 'function') {
+        void navigator.share({ title, url: currentOpts.url }).catch((err) => {
+          if (err && (err as { name?: string }).name === 'AbortError') return;
+          if (navigator.clipboard?.writeText) {
+            void navigator.clipboard.writeText(currentOpts!.url!).then(() => {
+              getBridge()?.showToast(isEn ? 'PDF link copied' : 'PDF bağlantısı kopyalandı');
+            });
+          }
+        });
+        return;
+      }
+      if (navigator.clipboard?.writeText) {
+        void navigator.clipboard.writeText(currentOpts.url).then(() => {
+          getBridge()?.showToast(isEn ? 'PDF link copied' : 'PDF bağlantısı kopyalandı');
+        });
+        return;
+      }
+    }
+    getBridge()?.showToast(isEn ? 'Share is not supported in this browser' : 'Bu tarayıcıda paylaşım desteklenmiyor');
+  });
+
   document.getElementById('btnPdfViewerDownload')?.addEventListener('click', () => {
     if (currentOpts?.onDownload) {
       currentOpts.onDownload();
-    } else if (currentOpts?.blob) {
+    } else if (currentLoadedBlob || currentOpts?.blob) {
+      const b = currentLoadedBlob || currentOpts!.blob!;
       const a = document.createElement('a');
-      const u = URL.createObjectURL(currentOpts.blob);
+      const u = URL.createObjectURL(b);
       a.href = u;
-      a.download = currentOpts.fileName || 'ders-notu.pdf';
+      a.download = currentOpts?.fileName || 'ders-notu.pdf';
       document.body.appendChild(a);
       a.click();
       a.remove();

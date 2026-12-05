@@ -181,6 +181,7 @@ declare global {
         title?: string;
         fileName?: string;
         onDownload?: () => void;
+        onShare?: () => void;
       }) => Promise<void>;
       close: () => void;
     };

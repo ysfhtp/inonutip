@@ -75,6 +75,7 @@ export function initInonuApp() {
     palette: loadStore('palette', 'medical-blue'),
     glassDensity: loadStore('glassDensity', 'balanced'),
     cardDensity: loadStore('cardDensity', 'comfortable') === 'compact' ? 'compact' : 'comfortable',
+    pdfClickMode: loadStore('pdfClickMode', 'preview') === 'download' ? 'download' : 'preview',
     spotlightCategory: 'all',
     searchScope: 'all',
     recentSearches: Array.isArray(loadStore('recentSearches', [])) ? loadStore('recentSearches', []) : [],
@@ -870,6 +871,48 @@ export function initInonuApp() {
     }
   }
 
+  function normalizePdfClickMode(val) {
+    return val === 'download' ? 'download' : 'preview';
+  }
+
+  function applyPdfClickMode(mode, animate = false) {
+    const nextMode = normalizePdfClickMode(mode);
+    state.pdfClickMode = nextMode;
+    saveStore('pdfClickMode', nextMode);
+    syncPdfClickModeUI(animate);
+  }
+
+  function syncPdfClickModeUI(animate = false) {
+    const mode = normalizePdfClickMode(state.pdfClickMode);
+    const isEn = state.lang === 'en';
+    const isDl = mode === 'download';
+    const titleEl = document.getElementById('lblSettingsPdfClickMode');
+    const descEl = document.getElementById('descSettingsPdfClickMode');
+    const lblPrev = document.getElementById('lblPdfModePreview');
+    const lblDl = document.getElementById('lblPdfModeDownload');
+    const bar = document.getElementById('pdfClickModeSegmentedBar');
+    const ind = document.getElementById('pdfClickModeSegmentedIndicator');
+    const btnPrev = document.getElementById('btnPdfModePreview');
+    const btnDl = document.getElementById('btnPdfModeDownload');
+    if (titleEl) titleEl.textContent = isEn ? 'PDF Tap Action' : 'PDF Açma Davranışı';
+    if (descEl) {
+      descEl.textContent = isDl
+        ? (isEn ? 'Save directly to device' : 'Doğrudan cihaza indir')
+        : (isEn ? 'View without downloading' : 'İndirmeden görüntüle');
+    }
+    if (lblPrev) lblPrev.textContent = isEn ? 'Preview' : 'Önizle';
+    if (lblDl) lblDl.textContent = isEn ? 'Download' : 'İndir';
+    const activeCls = 'py-2 px-3 rounded-xl flex items-center justify-center gap-1.5 font-semibold text-slate-900 dark:text-white transition-colors';
+    const inactiveCls = 'py-2 px-3 rounded-xl flex items-center justify-center gap-1.5 font-medium text-slate-600 dark:text-slate-300 transition-colors';
+    if (btnPrev && btnDl) {
+      btnPrev.className = isDl ? inactiveCls : activeCls;
+      btnDl.className = isDl ? activeCls : inactiveCls;
+      btnPrev.setAttribute('aria-pressed', String(!isDl));
+      btnDl.setAttribute('aria-pressed', String(isDl));
+      updateSegmentedIndicator(bar, ind, isDl ? btnDl : btnPrev, animate, '!rounded-xl');
+    }
+  }
+
   function syncGlassDensityUI() {
     const key = normalizeGlassDensity(state.glassDensity);
     const idx = GLASS_DENSITY_LEVELS.indexOf(key);
@@ -939,6 +982,7 @@ export function initInonuApp() {
     syncPaletteModalUI();
     syncGlassDensityUI();
     syncCardDensityUI(animate);
+    syncPdfClickModeUI(animate);
   }
 
   let cachedPdfIds = new Set();
@@ -2169,7 +2213,7 @@ export function initInonuApp() {
             `;
             pBtn.addEventListener('click', () => {
               triggerHaptic('selection');
-              openOrDownloadLessonMaterial(mat);
+              handleLessonMaterialPrimaryAction(mat);
             });
             pdfSec.appendChild(pBtn);
           });
@@ -2569,7 +2613,7 @@ export function initInonuApp() {
         if (hasMultiplePdfs) {
           openLessonPdfsModal(slot, matList, pdfBtn);
         } else {
-          openOrDownloadLessonMaterial(firstMat);
+          handleLessonMaterialPrimaryAction(firstMat);
         }
       });
       actionsCol.appendChild(pdfBtn);
@@ -4072,7 +4116,7 @@ export function initInonuApp() {
         btn.addEventListener('click', () => {
           triggerHaptic('selection');
           if (q.length >= 2) addRecentSearch(q);
-          openOrDownloadLessonMaterial(mat);
+          handleLessonMaterialPrimaryAction(mat);
         });
         frag.appendChild(btn);
       }
@@ -7557,6 +7601,73 @@ export function initInonuApp() {
     }
   }
 
+  function buildCleanPdfFileName(material) {
+    const cleanCandidate = (raw) => {
+      let s = String(raw || '').trim();
+      if (!s) return '';
+      // Remove .pdf temporarily to inspect stem cleanly
+      s = s.replace(/\.pdf$/i, '').trim();
+      // Strip generated upload prefixes like "1764928172-x9k2-" or "mat_1764..."
+      s = s.replace(/^(?:mat[_-])?\d{10,14}(?:[-_][a-z0-9]{3,10})*[-_]?/i, '').trim();
+      // Reject pure hex/UUID/random-number-only stems
+      if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s)) return '';
+      if (/^[0-9_\-.]+$/.test(s)) return '';
+      // Replace illegal filesystem characters while preserving readable Turkish letters & spaces
+      s = s.replace(/[\\/:*?"<>|\r\n\t]+/g, ' ').replace(/\s+/g, ' ').replace(/^[\s._-]+|[\s._-]+$/g, '');
+      return s.slice(0, 96);
+    };
+
+    const titleStem = cleanCandidate(material?.title);
+    const pdfNameStem = cleanCandidate(material?.pdfName);
+    const lessonStem = cleanCandidate(material?.lessonTitle);
+    const dateSlotFallback = [material?.date, material?.slotNo ? `${material.slotNo}-Ders` : '']
+      .filter(Boolean)
+      .join('_')
+      .replace(/[^\w.-]+/g, '_');
+
+    const stem =
+      (titleStem && titleStem.toLowerCase() !== 'pdf' ? titleStem : '') ||
+      (pdfNameStem && pdfNameStem.toLowerCase() !== 'pdf' ? pdfNameStem : '') ||
+      lessonStem ||
+      (dateSlotFallback ? `Ders_Notu_${dateSlotFallback}` : 'Ders_Notu');
+
+    return stem.toLowerCase().endsWith('.pdf') ? stem : `${stem}.pdf`;
+  }
+
+  function buildNamedPdfUrl(rawUrl, fileName, forceDownload = false) {
+    const urlStr = String(rawUrl || '').trim();
+    if (!urlStr) return '';
+    try {
+      const u = new URL(urlStr, window.location.origin);
+      const isWorkerOrLocal =
+        u.pathname.startsWith('/api/lesson-pdf/') ||
+        /inonu-pdf-uploader.*\.workers\.dev$/i.test(u.hostname);
+      if (isWorkerOrLocal) {
+        if (fileName) u.searchParams.set('filename', fileName);
+        if (forceDownload) u.searchParams.set('download', '1');
+        return u.toString();
+      }
+      return u.toString();
+    } catch {
+      return urlStr;
+    }
+  }
+
+  function ensurePdfBlob(blob) {
+    if (!blob) return null;
+    if (blob.type === 'application/pdf') return blob;
+    return new Blob([blob], { type: 'application/pdf' });
+  }
+
+  function handleLessonMaterialPrimaryAction(material) {
+    if (!material) return;
+    if (normalizePdfClickMode(state.pdfClickMode) === 'download') {
+      void openOrDownloadLessonMaterial(material);
+    } else {
+      void previewLessonMaterial(material);
+    }
+  }
+
   function openPdfBlobInNewTabFallback(url) {
     if (!url) return;
     const a = document.createElement('a');
@@ -7576,12 +7687,14 @@ export function initInonuApp() {
         try { URL.revokeObjectURL(staleUrl); } catch {}
       }, 10000);
     }
-    const blobUrl = URL.createObjectURL(blob);
+    const cleanPdfBlob = ensurePdfBlob(blob);
+    const cleanName = fileName && fileName.toLowerCase().endsWith('.pdf') ? fileName : `${fileName || 'Ders_Notu'}.pdf`;
+    const blobUrl = URL.createObjectURL(cleanPdfBlob);
     activePdfDownloadBlobUrl = blobUrl;
-    activePdfDownloadBlob = blob;
-    activePdfDownloadExternalUrl = directOpenUrl || '';
-    activePdfDownloadFileName = fileName || 'ders.pdf';
-    activePdfDownloadTitle = displayTitle || activePdfDownloadFileName;
+    activePdfDownloadBlob = cleanPdfBlob;
+    activePdfDownloadExternalUrl = directOpenUrl ? buildNamedPdfUrl(directOpenUrl, cleanName, false) : '';
+    activePdfDownloadFileName = cleanName;
+    activePdfDownloadTitle = displayTitle || cleanName;
 
     const openLink = document.getElementById('pdfDownloadOpenLink');
     const shareBtn = document.getElementById('pdfDownloadShareBtn');
@@ -7592,7 +7705,7 @@ export function initInonuApp() {
     const readyWrap = document.getElementById('pdfDownloadReadyActions');
 
     if (openLink) {
-      openLink.href = (!triggerAnchorClick && directOpenUrl) ? directOpenUrl : blobUrl;
+      openLink.href = activePdfDownloadExternalUrl || '#';
       openLink.removeAttribute('download');
       openLink.textContent = state.lang === 'en' ? 'Open' : 'Aç';
     }
@@ -7601,7 +7714,7 @@ export function initInonuApp() {
     }
     if (titleEl) titleEl.textContent = activePdfDownloadTitle;
     if (statusEl) {
-      const sizeTxt = blob.size > 0 ? ` (${formatPdfBytesLabel(blob.size)})` : '';
+      const sizeTxt = cleanPdfBlob.size > 0 ? ` (${formatPdfBytesLabel(cleanPdfBlob.size)})` : '';
       statusEl.textContent = state.lang === 'en' ? `Ready${sizeTxt}` : `PDF hazır${sizeTxt}`;
     }
     if (progWrap) progWrap.classList.add('hidden');
@@ -7630,7 +7743,7 @@ export function initInonuApp() {
       a.remove();
     }
 
-    schedulePdfDownloadBannerAutoHide(4500);
+    schedulePdfDownloadBannerAutoHide(6500);
   }
 
   function showExternalUrlDownloadReadyBanner(downloadHref, openHref, fileName, displayTitle) {
@@ -7641,10 +7754,12 @@ export function initInonuApp() {
         try { URL.revokeObjectURL(staleUrl); } catch {}
       }, 5000);
     }
+    const cleanName = fileName && fileName.toLowerCase().endsWith('.pdf') ? fileName : `${fileName || 'Ders_Notu'}.pdf`;
+    const namedOpenHref = buildNamedPdfUrl(openHref || downloadHref || '', cleanName, false);
     activePdfDownloadBlob = null;
-    activePdfDownloadExternalUrl = openHref || downloadHref || '';
-    activePdfDownloadFileName = fileName || 'ders.pdf';
-    activePdfDownloadTitle = displayTitle || activePdfDownloadFileName;
+    activePdfDownloadExternalUrl = namedOpenHref;
+    activePdfDownloadFileName = cleanName;
+    activePdfDownloadTitle = displayTitle || cleanName;
 
     const openLink = document.getElementById('pdfDownloadOpenLink');
     const shareBtn = document.getElementById('pdfDownloadShareBtn');
@@ -7655,7 +7770,7 @@ export function initInonuApp() {
     const readyWrap = document.getElementById('pdfDownloadReadyActions');
 
     if (openLink) {
-      openLink.href = openHref || downloadHref || '#';
+      openLink.href = namedOpenHref || '#';
       openLink.removeAttribute('download');
       openLink.textContent = state.lang === 'en' ? 'Open' : 'Aç';
     }
@@ -7682,7 +7797,7 @@ export function initInonuApp() {
       }
     }
 
-    schedulePdfDownloadBannerAutoHide(4500);
+    schedulePdfDownloadBannerAutoHide(6500);
   }
 
   function getGoogleDriveDirectDownloadUrl(rawUrl) {
@@ -7697,20 +7812,37 @@ export function initInonuApp() {
     }
   }
 
-  function handlePdfBannerOpenClick() {
-    schedulePdfDownloadBannerAutoHide(4500);
+  function createShareablePdfFile(blob, fileName) {
+    const pdfBlob = ensurePdfBlob(blob);
+    if (!pdfBlob) return null;
+    const cleanName = (fileName || 'Ders_Notu.pdf').replace(/[\\/:*?"<>|\r\n]+/g, ' ').trim() || 'Ders_Notu.pdf';
+    const finalName = cleanName.toLowerCase().endsWith('.pdf') ? cleanName : `${cleanName}.pdf`;
+    try {
+      return new File([pdfBlob], finalName, { type: 'application/pdf', lastModified: Date.now() });
+    } catch {
+      return null;
+    }
   }
 
-  function handlePdfBannerShareClick(e) {
+  function handlePdfBannerOpenClick(e) {
     if (e) e.preventDefault();
     const blob = activePdfDownloadBlob;
-    const blobUrl = activePdfDownloadBlobUrl;
     const extUrl = activePdfDownloadExternalUrl;
+    const fileName = activePdfDownloadFileName || 'Ders_Notu.pdf';
+    const title = activePdfDownloadTitle || fileName;
+    const viewer = (window as any).__INONU_PDF_VIEWER__;
 
+    // On mobile/touch devices, invoke native OS chooser ("Birlikte Aç / Paylaş" sheet) directly with the named PDF file
     if (blob && typeof navigator.share === 'function') {
-      try {
-        const pdfFile = new File([blob], activePdfDownloadFileName || 'ders.pdf', { type: 'application/pdf' });
-        if (!navigator.canShare || navigator.canShare({ files: [pdfFile] })) {
+      const pdfFile = createShareablePdfFile(blob, fileName);
+      if (pdfFile) {
+        let canShareFiles = false;
+        try {
+          canShareFiles = typeof navigator.canShare === 'function' ? navigator.canShare({ files: [pdfFile] }) : true;
+        } catch {
+          canShareFiles = false;
+        }
+        if (canShareFiles) {
           if (activePdfDownloadHideTimer) {
             clearTimeout(activePdfDownloadHideTimer);
             activePdfDownloadHideTimer = null;
@@ -7718,54 +7850,117 @@ export function initInonuApp() {
           Promise.resolve(
             navigator.share({
               files: [pdfFile],
-              title: activePdfDownloadTitle || activePdfDownloadFileName || 'PDF'
+              title
             })
           )
             .catch((err) => {
               if (err && err.name === 'AbortError') return;
-              if (blobUrl) openPdfBlobInNewTabFallback(blobUrl);
+              if (extUrl) {
+                openPdfBlobInNewTabFallback(buildNamedPdfUrl(extUrl, fileName, false));
+              } else if (viewer && typeof viewer.open === 'function') {
+                void viewer.open({ blob, title, fileName });
+              }
             })
             .finally(() => {
-              schedulePdfDownloadBannerAutoHide(4500);
+              schedulePdfDownloadBannerAutoHide(6500);
             });
           return;
         }
-      } catch {}
+      }
     }
 
-    if (extUrl && typeof navigator.share === 'function') {
+    // Desktop / non-WebShare fallback: open named HTTPS PDF URL (never unnamed blob download) or in-app viewer
+    if (extUrl) {
+      openPdfBlobInNewTabFallback(buildNamedPdfUrl(extUrl, fileName, false));
+    } else if (blob && viewer && typeof viewer.open === 'function') {
+      void viewer.open({ blob, title, fileName });
+    }
+    schedulePdfDownloadBannerAutoHide(6500);
+  }
+
+  function handlePdfBannerShareClick(e) {
+    if (e) e.preventDefault();
+    const isEn = state.lang === 'en';
+    const blob = activePdfDownloadBlob;
+    const extUrl = activePdfDownloadExternalUrl;
+    const fileName = activePdfDownloadFileName || 'Ders_Notu.pdf';
+    const title = activePdfDownloadTitle || fileName;
+    const namedUrl = extUrl ? buildNamedPdfUrl(extUrl, fileName, false) : '';
+
+    const fallbackCopyLinkOrToast = () => {
+      if (namedUrl && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        navigator.clipboard.writeText(namedUrl).then(() => {
+          showToast(isEn ? 'PDF link copied' : 'PDF bağlantısı kopyalandı');
+        }).catch(() => {
+          showToast(isEn ? 'Share menu is not available in this browser' : 'Bu tarayıcıda paylaşım menüsü desteklenmiyor');
+        });
+      } else {
+        showToast(isEn ? 'Share menu is not available in this browser' : 'Bu tarayıcıda paylaşım menüsü desteklenmiyor');
+      }
+    };
+
+    if (blob && typeof navigator.share === 'function') {
+      const pdfFile = createShareablePdfFile(blob, fileName);
+      if (pdfFile) {
+        let canShareFiles = false;
+        try {
+          canShareFiles = typeof navigator.canShare === 'function' ? navigator.canShare({ files: [pdfFile] }) : true;
+        } catch {
+          canShareFiles = false;
+        }
+        if (canShareFiles) {
+          if (activePdfDownloadHideTimer) {
+            clearTimeout(activePdfDownloadHideTimer);
+            activePdfDownloadHideTimer = null;
+          }
+          Promise.resolve(
+            navigator.share({
+              files: [pdfFile],
+              title
+            })
+          )
+            .catch((err) => {
+              if (err && err.name === 'AbortError') return;
+              if (namedUrl) {
+                Promise.resolve(navigator.share({ title, url: namedUrl })).catch((err2) => {
+                  if (err2 && err2.name === 'AbortError') return;
+                  fallbackCopyLinkOrToast();
+                });
+              } else {
+                fallbackCopyLinkOrToast();
+              }
+            })
+            .finally(() => {
+              schedulePdfDownloadBannerAutoHide(6500);
+            });
+          return;
+        }
+      }
+    }
+
+    if (namedUrl && typeof navigator.share === 'function') {
       if (activePdfDownloadHideTimer) {
         clearTimeout(activePdfDownloadHideTimer);
         activePdfDownloadHideTimer = null;
       }
       Promise.resolve(
         navigator.share({
-          title: activePdfDownloadTitle || activePdfDownloadFileName || 'PDF',
-          url: extUrl
+          title,
+          url: namedUrl
         })
       )
         .catch((err) => {
           if (err && err.name === 'AbortError') return;
-          openPdfBlobInNewTabFallback(extUrl);
+          fallbackCopyLinkOrToast();
         })
         .finally(() => {
-          schedulePdfDownloadBannerAutoHide(4500);
+          schedulePdfDownloadBannerAutoHide(6500);
         });
       return;
     }
 
-    if (blobUrl) {
-      openPdfBlobInNewTabFallback(blobUrl);
-    } else if (extUrl) {
-      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-        navigator.clipboard.writeText(extUrl).then(() => {
-          showToast(state.lang === 'en' ? 'Link copied' : 'Bağlantı kopyalandı');
-        }).catch(() => openPdfBlobInNewTabFallback(extUrl));
-      } else {
-        openPdfBlobInNewTabFallback(extUrl);
-      }
-    }
-    schedulePdfDownloadBannerAutoHide(4500);
+    fallbackCopyLinkOrToast();
+    schedulePdfDownloadBannerAutoHide(6500);
   }
 
   async function openOrDownloadLessonMaterial(material) {
@@ -7785,9 +7980,8 @@ export function initInonuApp() {
       }
     }
 
-    const rawName = (mat.pdfName || mat.title || `ders_${mat.date}_${mat.slotNo}`).trim();
-    const fileName = rawName.toLowerCase().endsWith('.pdf') ? rawName : `${rawName}.pdf`;
-    const displayTitle = mat.title || fileName;
+    const fileName = buildCleanPdfFileName(mat);
+    const displayTitle = mat.title || fileName.replace(/\.pdf$/i, '');
     const shouldAutoSaveDownload = !(/iPad|iPhone|iPod/i.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
 
     if (mat.pdfData) {
@@ -7817,7 +8011,7 @@ export function initInonuApp() {
       try {
         const cachedBlob = await authApi.getCachedLessonPdfBlob(mat.id);
         if (cachedBlob && cachedBlob.size > 0) {
-          triggerBlobDownloadWithReadyBanner(cachedBlob, fileName, displayTitle, shouldAutoSaveDownload, mat.pdfUrl);
+          triggerBlobDownloadWithReadyBanner(ensurePdfBlob(cachedBlob), fileName, displayTitle, shouldAutoSaveDownload, mat.pdfUrl);
           return;
         }
       } catch {}
@@ -7826,7 +8020,8 @@ export function initInonuApp() {
     async function readResponseBlobWithProgress(resp, fallbackMime, onProgress) {
       const totalHeader = Number(resp.headers.get('content-length')) || 0;
       if (!resp.body || typeof resp.body.getReader !== 'function') {
-        return await resp.blob();
+        const rawB = await resp.blob();
+        return ensurePdfBlob(rawB);
       }
       const reader = resp.body.getReader();
       const chunks = [];
@@ -7845,13 +8040,12 @@ export function initInonuApp() {
           }
         }
       }
-      const ct = resp.headers.get('content-type') || fallbackMime || 'application/pdf';
-      return new Blob(chunks, { type: ct });
+      return new Blob(chunks, { type: fallbackMime || 'application/pdf' });
     }
 
-    // 2. Express server / Supabase Storage URL
+    // 2. Express server / local API URL
     if (mat.pdfUrl && mat.pdfUrl.startsWith('/api/lesson-pdf/')) {
-      const dlUrl = mat.pdfUrl.includes('?') ? `${mat.pdfUrl}&download=1` : `${mat.pdfUrl}?download=1`;
+      const dlUrl = buildNamedPdfUrl(mat.pdfUrl, fileName, true);
       if (activePdfDownloadInFlight.has(dlUrl)) return;
       activePdfDownloadInFlight.add(dlUrl);
       showPdfDownloadProgressBanner(displayTitle, state.lang === 'en' ? 'Fetching PDF...' : 'Sunucudan alınıyor...', 8);
@@ -7896,7 +8090,7 @@ export function initInonuApp() {
               }
             );
             void refreshPdfCacheStatsUI(true);
-            triggerBlobDownloadWithReadyBanner(fallbackBlob, fileName, displayTitle, shouldAutoSaveDownload);
+            triggerBlobDownloadWithReadyBanner(ensurePdfBlob(fallbackBlob), fileName, displayTitle, shouldAutoSaveDownload);
             return;
           } catch {}
         }
@@ -7934,7 +8128,7 @@ export function initInonuApp() {
           );
         });
         void refreshPdfCacheStatsUI(true);
-        triggerBlobDownloadWithReadyBanner(blob, fileName, displayTitle, shouldAutoSaveDownload);
+        triggerBlobDownloadWithReadyBanner(ensurePdfBlob(blob), fileName, displayTitle, shouldAutoSaveDownload);
       } catch (err) {
         console.warn('Cloud chunk PDF download failed:', err);
         closePdfDownloadBanner(true);
@@ -7947,14 +8141,15 @@ export function initInonuApp() {
 
     if (mat.pdfUrl) {
       const safeUrl = /^https?:\/\//i.test(mat.pdfUrl) ? mat.pdfUrl : `https://${mat.pdfUrl}`;
+      const namedFetchUrl = buildNamedPdfUrl(safeUrl, fileName, false);
       const driveDl = getGoogleDriveDirectDownloadUrl(safeUrl);
-      if (!driveDl && /\.pdf(\?|$)/i.test(safeUrl)) {
+      if (!driveDl) {
         try {
           showPdfDownloadProgressBanner(displayTitle, state.lang === 'en' ? 'Downloading PDF...' : 'PDF indiriliyor...', 12);
-          const resp = await fetch(safeUrl, { mode: 'cors' });
+          const resp = await fetch(namedFetchUrl, { mode: 'cors' });
           if (resp.ok) {
             const ct = (resp.headers.get('content-type') || '').toLowerCase();
-            if (ct.includes('pdf') || ct.includes('octet-stream')) {
+            if (ct.includes('pdf') || ct.includes('octet-stream') || /\.pdf(\?|$)/i.test(safeUrl)) {
               const blob = await readResponseBlobWithProgress(resp, 'application/pdf', (pct, received, total) => {
                 const sizeTxt = total > 0
                   ? `${formatPdfBytesLabel(received)} / ${formatPdfBytesLabel(total)}`
@@ -7970,14 +8165,14 @@ export function initInonuApp() {
               if (mat.id && authApi && typeof authApi.cacheLessonPdfBlob === 'function') {
                 void authApi.cacheLessonPdfBlob(mat.id, fileName, blob).then(() => refreshPdfCacheStatsUI(true));
               }
-              triggerBlobDownloadWithReadyBanner(blob, fileName, displayTitle, shouldAutoSaveDownload, safeUrl);
+              triggerBlobDownloadWithReadyBanner(blob, fileName, displayTitle, shouldAutoSaveDownload, namedFetchUrl);
               return;
             }
           }
         } catch {}
         closePdfDownloadBanner(true);
       }
-      showExternalUrlDownloadReadyBanner(driveDl || safeUrl, safeUrl, fileName, displayTitle);
+      showExternalUrlDownloadReadyBanner(driveDl || buildNamedPdfUrl(safeUrl, fileName, true), namedFetchUrl, fileName, displayTitle);
     }
   }
 
@@ -7988,9 +8183,8 @@ export function initInonuApp() {
       return openOrDownloadLessonMaterial(material);
     }
 
-    const rawName = (material.pdfName || material.title || `ders_${material.date}_${material.slotNo}`).trim();
-    const fileName = rawName.toLowerCase().endsWith('.pdf') ? rawName : `${rawName}.pdf`;
-    const displayTitle = material.title || fileName;
+    const fileName = buildCleanPdfFileName(material);
+    const displayTitle = material.title || fileName.replace(/\.pdf$/i, '');
     const onDownload = () => { void openOrDownloadLessonMaterial(material); };
 
     let mat = material;
@@ -8023,7 +8217,10 @@ export function initInonuApp() {
       try {
         const cachedBlob = await authApi.getCachedLessonPdfBlob(mat.id);
         if (cachedBlob && cachedBlob.size > 0) {
-          await viewer.open({ blob: cachedBlob, title: displayTitle, fileName, onDownload });
+          const safeUrl = mat.pdfUrl
+            ? buildNamedPdfUrl(/^https?:\/\//i.test(mat.pdfUrl) ? mat.pdfUrl : `https://${mat.pdfUrl}`, fileName, false)
+            : undefined;
+          await viewer.open({ blob: ensurePdfBlob(cachedBlob), url: safeUrl, title: displayTitle, fileName, onDownload });
           return;
         }
       } catch {}
@@ -8037,7 +8234,7 @@ export function initInonuApp() {
           showPdfDownloadProgressBanner(displayTitle, `${pct}%`, pct);
         });
         closePdfDownloadBanner(true);
-        await viewer.open({ blob, title: displayTitle, fileName, onDownload });
+        await viewer.open({ blob: ensurePdfBlob(blob), title: displayTitle, fileName, onDownload });
         return;
       } catch {
         closePdfDownloadBanner(true);
@@ -8045,42 +8242,14 @@ export function initInonuApp() {
     }
 
     if (mat.pdfUrl) {
-      const safeUrl = /^https?:\/\//i.test(mat.pdfUrl) ? mat.pdfUrl : `https://${mat.pdfUrl}`;
+      const safeUrl = /^https?:\/\//i.test(mat.pdfUrl) || mat.pdfUrl.startsWith('/') ? mat.pdfUrl : `https://${mat.pdfUrl}`;
       const driveDl = getGoogleDriveDirectDownloadUrl(safeUrl);
       if (driveDl) {
         return openOrDownloadLessonMaterial(mat);
       }
-      if (/\.pdf(\?|$)/i.test(safeUrl)) {
-        try {
-          showPdfDownloadProgressBanner(displayTitle, state.lang === 'en' ? 'Preparing preview...' : 'Önizleme hazırlanıyor...', 12);
-          const resp = await fetch(safeUrl, { mode: 'cors' });
-          if (resp.ok) {
-            const ct = (resp.headers.get('content-type') || '').toLowerCase();
-            if (ct.includes('pdf') || ct.includes('octet-stream')) {
-              const blob = await readResponseBlobWithProgress(resp, 'application/pdf', (pct, received, total) => {
-                const sizeTxt = total > 0
-                  ? `${formatPdfBytesLabel(received)} / ${formatPdfBytesLabel(total)}`
-                  : formatPdfBytesLabel(received);
-                showPdfDownloadProgressBanner(
-                  displayTitle,
-                  state.lang === 'en' ? `Loading preview... %${pct} (${sizeTxt})` : `Önizleme yükleniyor... %${pct} (${sizeTxt})`,
-                  pct
-                );
-              });
-              closePdfDownloadBanner(true);
-              if (mat.id && authApi && typeof authApi.cacheLessonPdfBlob === 'function') {
-                void authApi.cacheLessonPdfBlob(mat.id, fileName, blob).then(() => refreshPdfCacheStatsUI(true));
-              }
-              await viewer.open({ blob, title: displayTitle, fileName, onDownload });
-              return;
-            }
-          }
-        } catch {
-          // Fall back to direct URL in viewer
-        }
-        closePdfDownloadBanner(true);
-      }
-      await viewer.open({ url: safeUrl, title: displayTitle, fileName, onDownload });
+      // Stream directly into the in-app PDF viewer without downloading to device storage
+      const previewUrl = buildNamedPdfUrl(safeUrl, fileName, false);
+      await viewer.open({ url: previewUrl, title: displayTitle, fileName, onDownload });
       return;
     }
 
@@ -10780,9 +10949,35 @@ export function initInonuApp() {
     syncAdminMaterialModeUI(false);
   }
 
+  function captureAncestorScrollTops(el) {
+    const saved = [];
+    let cur = el ? el.parentElement : null;
+    while (cur && cur !== document.body) {
+      if (cur.scrollTop > 0) {
+        saved.push({ node: cur, top: cur.scrollTop });
+      }
+      if (cur.id === 'adminModalCard' || cur.id === 'adminModal') break;
+      cur = cur.parentElement;
+    }
+    return saved;
+  }
+
+  function restoreAncestorScrollTops(saved) {
+    if (!Array.isArray(saved) || saved.length === 0) return;
+    for (const entry of saved) {
+      if (entry.node) entry.node.scrollTop = entry.top;
+    }
+    requestAnimationFrame(() => {
+      for (const entry of saved) {
+        if (entry.node) entry.node.scrollTop = entry.top;
+      }
+    });
+  }
+
   function renderAdminMaterialsList(animateSeg = true) {
     const listEl = document.getElementById('adminMaterialsList');
     if (!listEl) return;
+    const savedScrolls = captureAncestorScrollTops(listEl);
     listEl.innerHTML = '';
     const filterProg = adminState.matListFilterProg || '';
     syncAdminSegmentedControl('adminMatListFilterChips', 'adminMatListFilterIndicator', 'data-mat-list-filter', filterProg, animateSeg);
@@ -10792,8 +10987,12 @@ export function initInonuApp() {
       : allMats;
     if (mats.length === 0) {
       listEl.innerHTML = `<div class="ios-pill-control rounded-2xl p-5 text-center text-xs text-slate-500 dark:text-slate-400 admin-card-reveal">Bu filtre için eklenmiş ders PDF'i yok.</div>`;
+      restoreAncestorScrollTops(savedScrolls);
       return;
     }
+    const delIdleCls = 'btn-del-mat ios-press min-h-[34px] px-3 py-1 rounded-full bg-rose-500/15 hover:bg-rose-500/25 text-rose-600 dark:text-rose-400 text-xs font-semibold transition';
+    const delArmedCls = 'btn-del-mat ios-press min-h-[34px] px-3 py-1 rounded-full bg-rose-600 text-white text-xs font-bold transition';
+
     mats.forEach((mat, idx) => {
       const progDays = mat.targetProg === 'en' ? SCHEDULE_DAYS_EN : (mat.targetProg === 'tr' ? SCHEDULE_DAYS_TR : getScheduleDays());
       const dayMatch = progDays.find((d) => d.date === mat.date);
@@ -10805,6 +11004,7 @@ export function initInonuApp() {
       const subInfo = isFile
         ? `${mat.pdfName || mat.title || 'ders.pdf'}${sizeLabel ? ` · ${sizeLabel}` : ''}`
         : mat.pdfUrl;
+      const isConfirming = adminState.deleteConfirmMatId === mat.id;
 
       const row = document.createElement('div');
       row.className = 'ios-pill-control rounded-2xl px-3.5 py-3 flex items-center justify-between gap-2.5 flex-wrap admin-stagger-item';
@@ -10819,12 +11019,16 @@ export function initInonuApp() {
           ${lessonInfo ? `<p class="text-[11px] font-medium text-slate-600 dark:text-slate-300 truncate">${escapeHtml(lessonInfo)}</p>` : ''}
           <p class="text-[11px] text-slate-400 dark:text-slate-500 truncate">${escapeHtml(subInfo)}</p>
         </div>
-        <div class="flex items-center gap-1.5 shrink-0">
-          <button type="button" class="btn-view-mat ios-press min-h-[34px] px-3 py-1 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-700 dark:text-emerald-300 text-xs font-semibold transition">${isFile ? 'İndir' : 'Aç'}</button>
+        <div class="flex items-center gap-1.5 flex-wrap shrink-0">
+          <button type="button" class="btn-preview-mat ios-press min-h-[34px] px-3 py-1 rounded-full ios-pill-control text-slate-700 dark:text-slate-200 text-xs font-semibold transition">Önizle</button>
+          <button type="button" class="btn-view-mat ios-press min-h-[34px] px-3 py-1 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-700 dark:text-emerald-300 text-xs font-semibold transition">İndir</button>
           <button type="button" class="btn-edit-mat ios-press min-h-[34px] px-3 py-1 rounded-full bg-blue-500/15 hover:bg-blue-500/25 text-blue-600 dark:text-blue-400 text-xs font-semibold transition">Düzenle</button>
-          <button type="button" class="btn-del-mat ios-press min-h-[34px] px-3 py-1 rounded-full bg-rose-500/15 hover:bg-rose-500/25 text-rose-600 dark:text-rose-400 text-xs font-semibold transition" data-mat-id="${escapeHtml(mat.id)}">${adminState.deleteConfirmMatId === mat.id ? 'Emin misin?' : 'Sil'}</button>
+          <button type="button" class="${isConfirming ? delArmedCls : delIdleCls}" data-mat-id="${escapeHtml(mat.id)}">${isConfirming ? 'Emin misin?' : 'Sil'}</button>
         </div>
       `;
+      row.querySelector('.btn-preview-mat').addEventListener('click', () => {
+        void previewLessonMaterial(mat);
+      });
       row.querySelector('.btn-view-mat').addEventListener('click', () => {
         openOrDownloadLessonMaterial(mat);
       });
@@ -10855,13 +11059,19 @@ export function initInonuApp() {
           formEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         }
       });
-      row.querySelector('.btn-del-mat').addEventListener('click', async () => {
+      const delBtn = row.querySelector('.btn-del-mat');
+      delBtn.addEventListener('click', async () => {
         const api = window.__INONU_AUTH__;
         const secret = ensureAdminSecretReady();
         if (!api || !secret) return;
         if (adminState.deleteConfirmMatId !== mat.id) {
           adminState.deleteConfirmMatId = mat.id;
-          renderAdminMaterialsList(false);
+          // Update confirmation state in-place without rebuilding DOM so scroll never jumps
+          listEl.querySelectorAll('.btn-del-mat').forEach((otherBtn) => {
+            const isTarget = otherBtn === delBtn;
+            otherBtn.textContent = isTarget ? 'Emin misin?' : 'Sil';
+            otherBtn.className = isTarget ? delArmedCls : delIdleCls;
+          });
           return;
         }
         adminState.deleteConfirmMatId = '';
@@ -10887,6 +11097,7 @@ export function initInonuApp() {
       });
       listEl.appendChild(row);
     });
+    restoreAncestorScrollTops(savedScrolls);
   }
 
   async function refreshAdminCloudData(scope = 'all', options = {}) {
@@ -11016,6 +11227,7 @@ export function initInonuApp() {
     applyPalette(state.palette, false);
     applyGlassDensity(state.glassDensity, false);
     applyCardDensity(state.cardDensity, false);
+    applyPdfClickMode(state.pdfClickMode, false);
     applyTheme();
     try { localStorage.removeItem(STORE_KEY + 'navViewState'); } catch (e) {}
     const savedNav = loadSessionStore('navViewState', null);
@@ -11384,6 +11596,27 @@ export function initInonuApp() {
           triggerHaptic('selection');
           applyCardDensity('compact', true);
           showToast(I18N[state.lang].settingsDensityToast('compact'));
+        }
+      });
+    }
+
+    const btnPdfModePrev = document.getElementById('btnPdfModePreview');
+    const btnPdfModeDl = document.getElementById('btnPdfModeDownload');
+    if (btnPdfModePrev) {
+      btnPdfModePrev.addEventListener('click', () => {
+        if (normalizePdfClickMode(state.pdfClickMode) !== 'preview') {
+          triggerHaptic('selection');
+          applyPdfClickMode('preview', true);
+          showToast(state.lang === 'en' ? 'PDFs will preview without downloading' : 'PDF\'ler indirilmeden önizlenecek');
+        }
+      });
+    }
+    if (btnPdfModeDl) {
+      btnPdfModeDl.addEventListener('click', () => {
+        if (normalizePdfClickMode(state.pdfClickMode) !== 'download') {
+          triggerHaptic('selection');
+          applyPdfClickMode('download', true);
+          showToast(state.lang === 'en' ? 'PDFs will download directly' : 'PDF\'ler doğrudan indirilecek');
         }
       });
     }
@@ -14679,7 +14912,7 @@ export function initInonuApp() {
         const mats = getSlotMaterials(slot);
         if (!Array.isArray(mats) || mats.length === 0) return false;
         if (mats.length === 1) {
-          openOrDownloadLessonMaterial(mats[0]);
+          handleLessonMaterialPrimaryAction(mats[0]);
         } else {
           openLessonPdfsModal(slot, mats, originEl || null);
         }

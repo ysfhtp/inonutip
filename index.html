@@ -318,6 +318,25 @@
         </button>
       </div>
 
+      <!-- 3b. PDF Açma Davranışı: Önizle / İndir -->
+      <div class="pt-2 border-t border-slate-200/60 dark:border-slate-800/80 space-y-1.5">
+        <div class="flex items-center justify-between gap-2 px-0.5">
+          <p id="lblSettingsPdfClickMode" class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">PDF Açma Davranışı</p>
+          <span id="descSettingsPdfClickMode" class="text-[10px] font-medium text-slate-400 dark:text-slate-500">İndirmeden görüntüle</span>
+        </div>
+        <div id="pdfClickModeSegmentedBar" class="segmented-pill-bar ios-pill-control p-1 rounded-2xl grid grid-cols-2 gap-1 items-center text-xs" role="group" aria-labelledby="lblSettingsPdfClickMode">
+          <div id="pdfClickModeSegmentedIndicator" class="segmented-pill-indicator !rounded-xl"></div>
+          <button id="btnPdfModePreview" type="button" class="py-2 px-3 rounded-xl flex items-center justify-center gap-1.5 font-semibold text-slate-900 dark:text-white transition-colors">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path></svg>
+            <span id="lblPdfModePreview">Önizle</span>
+          </button>
+          <button id="btnPdfModeDownload" type="button" class="py-2 px-3 rounded-xl flex items-center justify-center gap-1.5 font-medium text-slate-600 dark:text-slate-300 transition-colors">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+            <span id="lblPdfModeDownload">İndir</span>
+          </button>
+        </div>
+      </div>
+
       <!-- 4. Çevrimdışı PDF Önbelleği -->
       <div id="settingsPdfCacheRow" class="pt-2 border-t border-slate-200/60 dark:border-slate-800/80 flex items-center justify-between gap-2.5">
         <div class="flex items-center gap-2.5 min-w-0">

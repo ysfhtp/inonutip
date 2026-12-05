@@ -89,13 +89,34 @@ function isProtectedInternalKey(key) {
 }
 
 function sanitizeFileName(raw) {
-  const clean = String(raw || 'ders-notu.pdf')
-    .replace(/[^a-zA-Z0-9._-]+/g, '-')
+  const trMap = {
+    ç: 'c', Ç: 'C', ğ: 'g', Ğ: 'G', ı: 'i', İ: 'I',
+    ö: 'o', Ö: 'O', ş: 's', Ş: 'S', ü: 'u', Ü: 'U',
+  };
+  const ascii = String(raw || 'ders-notu.pdf').replace(/[çÇğĞıİöÖşŞüÜ]/g, (ch) => trMap[ch] || ch);
+  const clean = ascii
+    .replace(/[^a-zA-Z0-9._ -]+/g, '-')
+    .replace(/\s+/g, '_')
     .replace(/-+/g, '-')
-    .replace(/^-|-$/g, '')
+    .replace(/^[-_.]+|[-_.]+$/g, '')
     .slice(0, 100);
   if (!clean) return 'ders-notu.pdf';
   return clean.toLowerCase().endsWith('.pdf') ? clean : `${clean}.pdf`;
+}
+
+function buildContentDisposition(rawName, forceAttachment = false) {
+  const utf8Clean = String(rawName || 'ders-notu.pdf')
+    .replace(/[\\/:*?"<>|\r\n]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 110);
+  const utf8Final = utf8Clean
+    ? (utf8Clean.toLowerCase().endsWith('.pdf') ? utf8Clean : `${utf8Clean}.pdf`)
+    : 'ders-notu.pdf';
+  const asciiFallback = sanitizeFileName(utf8Final);
+  const encodedUtf8 = encodeURIComponent(utf8Final).replace(/['()]/g, escape).replace(/\*/g, '%2A');
+  const dispType = forceAttachment ? 'attachment' : 'inline';
+  return `${dispType}; filename="${asciiFallback}"; filename*=UTF-8''${encodedUtf8}`;
 }
 
 function extractR2Key(urlParam, nameParam) {
@@ -885,6 +906,15 @@ export default {
       object.writeHttpMetadata(headers);
       headers.set('Content-Type', 'application/pdf');
       headers.set('Content-Length', String(object.size));
+      const reqFileName = reqUrl.searchParams.get('filename') || '';
+      const forceDl = reqUrl.searchParams.get('download') === '1';
+      if (reqFileName || forceDl) {
+        const fallbackFromKey = rawPathKey.replace(/^\d+-[a-z0-9]{3,6}-/i, '') || 'ders-notu.pdf';
+        headers.set('Content-Disposition', buildContentDisposition(reqFileName || fallbackFromKey, forceDl));
+      } else if (!headers.get('Content-Disposition')) {
+        const fallbackFromKey = rawPathKey.replace(/^\d+-[a-z0-9]{3,6}-/i, '') || 'ders-notu.pdf';
+        headers.set('Content-Disposition', buildContentDisposition(fallbackFromKey, false));
+      }
       headers.set('Cache-Control', 'public, max-age=31536000, immutable');
       headers.set('etag', object.httpEtag);
       return new Response(request.method === 'HEAD' ? null : object.body, {
