@@ -318,9 +318,23 @@ export function initLazyModules(): void {
 
   // Register lightweight global proxies so callers work before a chunk downloads
   window.__INONU_STUDY_ROOMS__ = {
-    open: () => {
+    open: (initialTopic?: string) => {
       void ensureStudyRooms()
-        .then(() => window.__INONU_STUDY_ROOMS__?.open())
+        .then(() => window.__INONU_STUDY_ROOMS__?.open(initialTopic))
+        .catch((err) => {
+          console.warn('Study rooms module load failed:', err);
+          notifyModuleLoadError();
+        });
+    },
+    openForTopic: (topic: string) => {
+      void ensureStudyRooms()
+        .then(() => {
+          if (window.__INONU_STUDY_ROOMS__?.openForTopic) {
+            window.__INONU_STUDY_ROOMS__.openForTopic(topic);
+          } else {
+            window.__INONU_STUDY_ROOMS__?.open(topic);
+          }
+        })
         .catch((err) => {
           console.warn('Study rooms module load failed:', err);
           notifyModuleLoadError();

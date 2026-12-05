@@ -167,7 +167,8 @@ declare global {
       }) => void;
     };
     __INONU_STUDY_ROOMS__?: {
-      open: () => void;
+      open: (initialTopic?: string) => void;
+      openForTopic?: (topic: string) => void;
       close: () => void;
     };
     __INONU_WIDGETS__?: {
@@ -180,6 +181,8 @@ declare global {
         url?: string;
         title?: string;
         fileName?: string;
+        materialId?: string;
+        lessonTitle?: string;
         onDownload?: () => void;
         onShare?: () => void;
       }) => Promise<void>;

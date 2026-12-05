@@ -1,5 +1,10 @@
 import { getBridge } from './bridge.ts';
-import { getBannerReadCount, getLiveStore, subscribeLiveStore, trackContentRead } from './liveStore.ts';
+import {
+  getBannerReadCount,
+  getLiveStore,
+  subscribeLiveStore,
+  trackContentRead,
+} from './liveStore.ts';
 
 let initialized = false;
 

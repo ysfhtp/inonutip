@@ -8297,6 +8297,8 @@ export function initInonuApp() {
 
     const fileName = buildCleanPdfFileName(material);
     const displayTitle = material.title || fileName.replace(/\.pdf$/i, '');
+    const materialId = String(material.id || '');
+    const lessonTitle = String(material.lessonTitle || material.title || displayTitle);
     const onDownload = () => { void openOrDownloadLessonMaterial(material); };
 
     let mat = material;
@@ -8319,7 +8321,7 @@ export function initInonuApp() {
         const bytes = new Uint8Array(bin.length);
         for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
         const blob = new Blob([bytes], { type: 'application/pdf' });
-        await viewer.open({ blob, title: displayTitle, fileName, onDownload });
+        await viewer.open({ blob, title: displayTitle, fileName, materialId, lessonTitle, onDownload });
         return;
       } catch {}
     }
@@ -8332,7 +8334,7 @@ export function initInonuApp() {
           const safeUrl = mat.pdfUrl
             ? buildNamedPdfUrl(/^https?:\/\//i.test(mat.pdfUrl) ? mat.pdfUrl : `https://${mat.pdfUrl}`, fileName, false)
             : undefined;
-          await viewer.open({ blob: ensurePdfBlob(cachedBlob), url: safeUrl, title: displayTitle, fileName, onDownload });
+          await viewer.open({ blob: ensurePdfBlob(cachedBlob), url: safeUrl, title: displayTitle, fileName, materialId, lessonTitle, onDownload });
           return;
         }
       } catch {}
@@ -8346,7 +8348,7 @@ export function initInonuApp() {
           showPdfDownloadProgressBanner(displayTitle, `${pct}%`, pct);
         });
         closePdfDownloadBanner(true);
-        await viewer.open({ blob: ensurePdfBlob(blob), title: displayTitle, fileName, onDownload });
+        await viewer.open({ blob: ensurePdfBlob(blob), title: displayTitle, fileName, materialId, lessonTitle, onDownload });
         return;
       } catch {
         closePdfDownloadBanner(true);
@@ -8361,7 +8363,7 @@ export function initInonuApp() {
       }
       // Stream directly into the in-app PDF viewer without downloading to device storage
       const previewUrl = buildNamedPdfUrl(safeUrl, fileName, false);
-      await viewer.open({ url: previewUrl, title: displayTitle, fileName, onDownload });
+      await viewer.open({ url: previewUrl, title: displayTitle, fileName, materialId, lessonTitle, onDownload });
       return;
     }
 

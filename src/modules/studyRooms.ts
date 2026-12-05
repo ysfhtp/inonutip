@@ -2209,7 +2209,7 @@ export function initStudyRooms(): void {
     }
   };
 
-  const open = () => {
+  const open = (initialTopic?: string) => {
     const bridge = getBridge();
     if (bridge?.isSiteLocked()) return;
     if (closeAnimTimer !== null) {
@@ -2230,6 +2230,25 @@ export function initStudyRooms(): void {
     lastRenderKey = '';
     lastLobbySegRect = null;
     lastTimerSegRect = null;
+
+    const cleanTopic = typeof initialTopic === 'string' ? initialTopic.trim().slice(0, 75) : '';
+    if (cleanTopic && !activeRoom) {
+      const subjectHead = cleanTopic.split(/[\-–•·]/)[0].trim().toLowerCase();
+      const matched = publicRooms.find((r) => {
+        const hay = `${r.name} ${r.topic}`.toLowerCase();
+        return subjectHead.length >= 3 && hay.includes(subjectHead);
+      });
+      if (matched && getSession()?.hash) {
+        void joinRoomDoc(matched).then(() => {
+          void updateMySubject(cleanTopic);
+        });
+      } else {
+        lobbyTab = 'create';
+      }
+    } else if (cleanTopic && activeRoom && myMember) {
+      void updateMySubject(cleanTopic);
+    }
+
     ensurePublicRoomsListener();
     ensureCampusSpotsListener();
     startTickInterval();
@@ -2242,9 +2261,29 @@ export function initStudyRooms(): void {
     bridge?.syncModalScrollLock();
     window.__INONU_BACK_NAV__?.sync('open');
     render();
-    if (!activeRoom) {
+
+    if (cleanTopic && !activeRoom && lobbyTab === 'create') {
+      requestAnimationFrame(() => {
+        const nameInp = document.getElementById('srRoomNameInput') as HTMLInputElement | null;
+        const topicInp = document.getElementById('srRoomTopicInput') as HTMLInputElement | null;
+        const shortSub = cleanTopic.split(/[\-–•·]/)[0].trim() || cleanTopic;
+        const en = isEn();
+        if (nameInp && !nameInp.value) {
+          nameInp.value = en ? `${shortSub} Study Room` : `${shortSub} Çalışma Odası`;
+        }
+        if (topicInp && !topicInp.value) {
+          topicInp.value = cleanTopic;
+        }
+      });
+    }
+
+    if (!activeRoom && !cleanTopic) {
       void tryRestoreSavedRoom();
     }
+  };
+
+  const openForTopic = (topic: string) => {
+    open(topic);
   };
 
   const close = () => {
@@ -2304,6 +2343,7 @@ export function initStudyRooms(): void {
 
   window.__INONU_STUDY_ROOMS__ = {
     open,
+    openForTopic,
     close,
   };
 }

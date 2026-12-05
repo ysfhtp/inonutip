@@ -9,6 +9,8 @@ interface PdfViewerOpenOptions {
   url?: string;
   title?: string;
   fileName?: string;
+  materialId?: string;
+  lessonTitle?: string;
   onDownload?: () => void;
   onShare?: () => void;
 }
@@ -31,6 +33,7 @@ let pageHudHideTimer = 0;
 let pageHudScrollRaf = 0;
 let currentVisiblePage = 1;
 let totalRenderedPages = 0;
+let jumpPopoverOpen = false;
 
 function openUrlSafely(url: string, fileName?: string): void {
   const a = document.createElement('a');
@@ -57,7 +60,7 @@ function ensureViewerModal(): HTMLElement {
       <div class="pdf-viewer-topbar">
         <div class="min-w-0 flex-1">
           <h3 id="pdfViewerTitle" class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">PDF Önizleme</h3>
-          <p id="pdfViewerMeta" class="text-[10.5px] text-slate-500 dark:text-slate-400 truncate tabular-nums">Yükleniyor...</p>
+          <button id="pdfViewerMeta" type="button" class="text-[10.5px] text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 truncate tabular-nums text-left transition">Yükleniyor...</button>
         </div>
         <div class="pdf-viewer-controls">
           <button id="btnPdfZoomOut" type="button" class="ios-press min-w-[32px] min-h-[32px] sm:min-w-[34px] sm:min-h-[34px] rounded-full ios-pill-control text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center justify-center" aria-label="Küçült">−</button>
@@ -73,8 +76,23 @@ function ensureViewerModal(): HTMLElement {
           <button id="btnClosePdfViewer" type="button" class="ios-press touch-target-44 w-8 h-8 rounded-full ios-pill-control text-slate-500 dark:text-slate-300 flex items-center justify-center shrink-0" aria-label="Kapat">✕</button>
         </div>
       </div>
+
       <div class="pdf-viewer-stage">
-        <div id="pdfViewerPageHud" class="pdf-viewer-page-hud tabular-nums" aria-live="polite"></div>
+        <button id="pdfViewerPageHud" type="button" class="pdf-viewer-page-hud tabular-nums" aria-live="polite" title="Sayfaya gitmek için dokun"></button>
+
+        <!-- In-App Quick Page Jump Popover -->
+        <div id="pdfViewerJumpPopover" class="pdf-jump-popover hidden" role="dialog" aria-label="Sayfaya Git">
+          <div class="flex items-center justify-between gap-2 mb-2">
+            <span id="lblPdfJumpTitle" class="text-[11px] font-bold text-slate-800 dark:text-slate-100">Sayfaya Git</span>
+            <span id="lblPdfJumpRange" class="text-[10px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums">1 - 1</span>
+          </div>
+          <form id="pdfViewerJumpForm" class="flex items-center gap-1.5" novalidate>
+            <input id="pdfViewerJumpInput" type="number" inputmode="numeric" min="1" max="999" placeholder="Sayfa..." class="w-20 ios-pill-control rounded-xl px-2.5 py-1.5 text-xs font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/45" />
+            <button id="btnPdfJumpSubmit" type="submit" class="ios-press px-3 py-1.5 rounded-xl vibrant-cta-btn text-xs font-bold shrink-0">Git</button>
+          </form>
+          <div id="pdfViewerJumpQuickChips" class="flex items-center gap-1 flex-wrap mt-2"></div>
+        </div>
+
         <div id="pdfViewerPages" class="pdf-viewer-pages">
           <div id="pdfViewerPagesInner" class="pdf-viewer-pages-inner"></div>
         </div>
@@ -131,23 +149,101 @@ function hidePageHudImmediate(): void {
   if (hud) hud.classList.remove('is-visible');
 }
 
-function showPageHud(pageNum: number, total: number, holdMs = 1150): void {
+function showPageHud(pageNum: number, total: number, holdMs = 3400): void {
   const hud = document.getElementById('pdfViewerPageHud');
   if (!hud || total <= 0) return;
   const clamped = Math.max(1, Math.min(total, pageNum));
   currentVisiblePage = clamped;
-  hud.textContent = `${clamped} / ${total}`;
+  hud.innerHTML = `<span>${clamped} / ${total}</span><span class="pdf-hud-caret" aria-hidden="true">▾</span>`;
   hud.classList.add('is-visible');
   if (pageHudHideTimer) {
     window.clearTimeout(pageHudHideTimer);
   }
-  pageHudHideTimer = window.setTimeout(() => {
-    pageHudHideTimer = 0;
-    hud.classList.remove('is-visible');
-  }, holdMs);
+  if (holdMs > 0 && !jumpPopoverOpen) {
+    pageHudHideTimer = window.setTimeout(() => {
+      pageHudHideTimer = 0;
+      if (!jumpPopoverOpen) hud.classList.remove('is-visible');
+    }, holdMs);
+  }
 }
 
-function detectAndShowCurrentPage(holdMs = 1150): void {
+function scrollToPdfPage(targetPage: number, smooth = true): void {
+  if (totalRenderedPages <= 0) return;
+  const clamped = Math.max(1, Math.min(totalRenderedPages, Math.floor(targetPage)));
+  const innerEl = document.getElementById('pdfViewerPagesInner');
+  const pagesEl = document.getElementById('pdfViewerPages');
+  if (!innerEl || !pagesEl) return;
+  const wraps = innerEl.querySelectorAll<HTMLElement>('.pdf-viewer-page-wrap');
+  const targetWrap = wraps[clamped - 1];
+  if (targetWrap) {
+    pagesEl.scrollTo({
+      top: Math.max(0, targetWrap.offsetTop - 10),
+      behavior: smooth ? 'smooth' : 'auto',
+    });
+    showPageHud(clamped, totalRenderedPages, 3200);
+    getBridge()?.triggerHaptic('light');
+  }
+}
+
+function closeJumpPopover(): void {
+  jumpPopoverOpen = false;
+  const pop = document.getElementById('pdfViewerJumpPopover');
+  if (pop) pop.classList.add('hidden');
+}
+
+function toggleJumpPopover(forceOpen?: boolean): void {
+  if (totalRenderedPages <= 0) return;
+  const pop = document.getElementById('pdfViewerJumpPopover');
+  const inp = document.getElementById('pdfViewerJumpInput') as HTMLInputElement | null;
+  const rangeEl = document.getElementById('lblPdfJumpRange');
+  const titleEl = document.getElementById('lblPdfJumpTitle');
+  const submitBtn = document.getElementById('btnPdfJumpSubmit');
+  const chipsEl = document.getElementById('pdfViewerJumpQuickChips');
+  if (!pop || !inp) return;
+
+  const nextOpen = forceOpen !== undefined ? forceOpen : !jumpPopoverOpen;
+  jumpPopoverOpen = nextOpen;
+  if (!nextOpen) {
+    pop.classList.add('hidden');
+    return;
+  }
+
+  const isEn = getBridge()?.getState().lang === 'en';
+  if (titleEl) titleEl.textContent = isEn ? 'Jump to Page' : 'Sayfaya Git';
+  if (rangeEl) rangeEl.textContent = `1 - ${totalRenderedPages}`;
+  if (submitBtn) submitBtn.textContent = isEn ? 'Go' : 'Git';
+
+  inp.min = '1';
+  inp.max = String(totalRenderedPages);
+  inp.value = String(currentVisiblePage);
+
+  if (chipsEl) {
+    const mid = Math.max(1, Math.round(totalRenderedPages / 2));
+    const chipHtml: string[] = [
+      `<button type="button" data-jump-chip="1" class="ios-press pdf-jump-chip">1. ${isEn ? 'Start' : 'Baş'}</button>`,
+    ];
+    if (totalRenderedPages > 2) {
+      chipHtml.push(
+        `<button type="button" data-jump-chip="${mid}" class="ios-press pdf-jump-chip">${mid}. ${isEn ? 'Mid' : 'Orta'}</button>`
+      );
+    }
+    if (totalRenderedPages > 1) {
+      chipHtml.push(
+        `<button type="button" data-jump-chip="${totalRenderedPages}" class="ios-press pdf-jump-chip">${totalRenderedPages}. ${isEn ? 'End' : 'Son'}</button>`
+      );
+    }
+    chipsEl.innerHTML = chipHtml.join('');
+  }
+
+  pop.classList.remove('hidden');
+  showPageHud(currentVisiblePage, totalRenderedPages, 0);
+  window.setTimeout(() => {
+    inp.focus();
+    inp.select();
+  }, 30);
+}
+
+function detectAndShowCurrentPage(holdMs = 3000): void {
   const pagesEl = document.getElementById('pdfViewerPages');
   const innerEl = document.getElementById('pdfViewerPagesInner');
   if (!pagesEl || !innerEl || totalRenderedPages <= 0) return;
@@ -176,6 +272,7 @@ function closePdfViewer(): void {
   totalRenderedPages = 0;
   currentVisiblePage = 1;
   renderGeneration += 1;
+  closeJumpPopover();
   hidePageHudImmediate();
   if (resizeTimer) {
     window.clearTimeout(resizeTimer);
@@ -290,16 +387,19 @@ async function renderAllPages(
     canvas.style.height = `${cssHeight}px`;
     canvas.className = 'pdf-viewer-canvas';
 
-    const pageTag = document.createElement('span');
+    const pageTag = document.createElement('button');
+    pageTag.type = 'button';
     pageTag.className = 'pdf-viewer-page-num tabular-nums';
-    pageTag.textContent = `${p} / ${total}`;
+    pageTag.dataset.openPageJump = String(p);
+    pageTag.title = isEn ? 'Tap to jump to a page' : 'Sayfaya gitmek için dokun';
+    pageTag.innerHTML = `<span>${p} / ${total}</span>`;
 
     wrap.appendChild(canvas);
     wrap.appendChild(pageTag);
     innerEl.appendChild(wrap);
 
     if (p === 1 && !preserveScroll) {
-      showPageHud(1, total, 1400);
+      showPageHud(1, total, 3400);
     }
 
     const ctx = canvas.getContext('2d');
@@ -327,6 +427,7 @@ export async function openPdfPreview(opts: PdfViewerOpenOptions): Promise<void> 
   currentScale = BASE_SCALE;
   totalRenderedPages = 0;
   currentVisiblePage = 1;
+  closeJumpPopover();
   hidePageHudImmediate();
   renderGeneration += 1;
   const gen = renderGeneration;
@@ -843,6 +944,64 @@ export function initPdfViewer(): void {
       window.setTimeout(() => URL.revokeObjectURL(u), 2000);
     } else if (currentOpts?.url) {
       openUrlSafely(currentOpts.url, currentOpts.fileName);
+    }
+  });
+
+  // Page Jump Popover bindings (HUD pill, meta subtitle, per-page badge, quick chips, form submit)
+  document.getElementById('pdfViewerPageHud')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleJumpPopover();
+  });
+
+  document.getElementById('pdfViewerMeta')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleJumpPopover();
+  });
+
+  document.getElementById('pdfViewerJumpForm')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const inp = document.getElementById('pdfViewerJumpInput') as HTMLInputElement | null;
+    if (!inp || totalRenderedPages <= 0) return;
+    const target = parseInt(inp.value.trim(), 10);
+    if (Number.isFinite(target) && target >= 1 && target <= totalRenderedPages) {
+      closeJumpPopover();
+      scrollToPdfPage(target, true);
+    } else {
+      const isEn = getBridge()?.getState().lang === 'en';
+      getBridge()?.showToast(
+        isEn
+          ? `Enter a page between 1 and ${totalRenderedPages}`
+          : `1 ile ${totalRenderedPages} arasında bir sayfa girin`
+      );
+    }
+  });
+
+  document.getElementById('pdfViewerJumpQuickChips')?.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-jump-chip]');
+    if (!btn) return;
+    const p = parseInt(btn.dataset.jumpChip || '', 10);
+    if (Number.isFinite(p) && p >= 1) {
+      closeJumpPopover();
+      scrollToPdfPage(p, true);
+    }
+  });
+
+  // Delegated click inside PDF pages for per-page number badge
+  document.getElementById('pdfViewerPagesInner')?.addEventListener('click', (e) => {
+    const target = e.target as HTMLElement | null;
+    if (!target) return;
+    const pageJumpBtn = target.closest<HTMLElement>('[data-open-page-jump]');
+    if (pageJumpBtn) {
+      e.stopPropagation();
+      const p = parseInt(pageJumpBtn.dataset.openPageJump || '', 10);
+      if (Number.isFinite(p) && p >= 1) {
+        currentVisiblePage = p;
+      }
+      toggleJumpPopover(true);
+      return;
+    }
+    if (jumpPopoverOpen) {
+      closeJumpPopover();
     }
   });
 
