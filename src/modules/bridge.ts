@@ -94,7 +94,7 @@ export interface InonuBridge {
   getMaterialsCountForSlot: (slot: BridgeScheduleSlot) => number;
   hasNoteForSlot: (slot: BridgeScheduleSlot) => boolean;
   getNoteForSlot?: (slot: BridgeScheduleSlot) => string;
-  openFoodPhotoForDish?: (dish: BridgeFoodDish, originEl?: HTMLElement | null) => void;
+  openFoodPhotoForDish?: (dish: BridgeFoodDish, originEl?: HTMLElement | null, sourcePhotoRect?: DOMRect | null) => void;
   openAdminSlotQuickForSlot?: (slot: BridgeScheduleSlot) => void;
   getSlotAdminCancelInfo?: (slot: BridgeScheduleSlot) => { isCancelled: boolean; reason: string };
   runAdminSlotQuickAction?: (

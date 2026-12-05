@@ -17,6 +17,7 @@ import {
   deleteAnnouncementReadStat,
   LAST_SYNC_LS_KEY,
 } from './modules/liveStore.ts';
+import { createFoodPhotoZoomController } from './modules/foodPhotoZoom.ts';
 
 let inonuAppInitialized = false;
 
@@ -524,7 +525,7 @@ export function initInonuApp() {
   }
 
   function syncModalScrollLock() {
-    const hasOpenModal = Boolean(document.querySelector('.ios-safe-modal:not(.hidden), .ios-popover-backdrop:not(.hidden), #adminModal:not(.hidden), #adminSlotQuickModal:not(.hidden), #adminDateTimeModal:not(.hidden), #studentFeedbackModal.is-open, #pdfArchiveModal.is-open, #pdfViewerModal.is-open, #studyRoomsModal.is-open, #studentSlotContextModal:not(.hidden), #maintenanceGateOverlay:not(.hidden)'));
+    const hasOpenModal = Boolean(document.querySelector('.ios-safe-modal:not(.hidden), .ios-popover-backdrop:not(.hidden), #foodPhotoModal:not(.hidden), #adminModal:not(.hidden), #adminSlotQuickModal:not(.hidden), #adminDateTimeModal:not(.hidden), #studentFeedbackModal.is-open, #pdfArchiveModal.is-open, #pdfViewerModal.is-open, #studyRoomsModal.is-open, #studentSlotContextModal:not(.hidden), #maintenanceGateOverlay:not(.hidden)'));
     document.documentElement.classList.toggle('modal-open', hasOpenModal);
     window.__INONU_IOS__?.syncSheetStackDepth();
   }
@@ -1483,6 +1484,10 @@ export function initInonuApp() {
         const p = Math.max(0, Math.min(1, y / 40));
         headerEl.style.setProperty('--header-scroll-p', p.toFixed(3));
         headerEl.classList.toggle('is-scrolled', y > 8);
+      }
+      const auraEl = document.getElementById('ambientAura');
+      if (auraEl) {
+        auraEl.style.setProperty('--amb-scroll-px', `${Math.min(1000, y).toFixed(1)}px`);
       }
       syncSystemBarsThemeColor();
     });
@@ -2867,16 +2872,6 @@ export function initInonuApp() {
       dailyDateBtnLabel.textContent = `${dt.getDate()} ${loc.monthsShort[dt.getMonth()]} ${dt.getFullYear()}`;
     }
 
-    if (dailyDir !== 0) {
-      const hCls = dailyDir > 0 ? 'food-header-next' : 'food-header-prev';
-      [hdrTitle, hdrWeekday].forEach((el) => {
-        if (!el) return;
-        el.classList.remove('food-header-next', 'food-header-prev');
-        void el.offsetWidth;
-        el.classList.add(hCls);
-      });
-    }
-
     const tomTarget = getTomorrowTargetDate();
     const todayTarget = getBestDefaultDate();
     const isToday = state.selectedDate === todayTarget;
@@ -2886,6 +2881,16 @@ export function initInonuApp() {
     if (relBadge) {
       relBadge.textContent = formatRelativeDay(dayObj.date);
       relBadge.classList.toggle('hidden', isToday || isTomorrow);
+    }
+
+    if (dailyDir !== 0) {
+      const hCls = dailyDir > 0 ? 'food-header-next' : 'food-header-prev';
+      [hdrTitle, hdrWeekday, relBadge].forEach((el) => {
+        if (!el || el.classList.contains('hidden')) return;
+        el.classList.remove('food-header-next', 'food-header-prev');
+        void el.offsetWidth;
+        el.classList.add(hCls);
+      });
     }
 
     const btnToday = document.getElementById('btnBannerToday');
@@ -3793,6 +3798,21 @@ export function initInonuApp() {
     const statsBar = document.getElementById('searchStatsBar');
     const seq = ++searchRenderSeq;
     teardownSearchLazyLoader();
+
+    const shouldAnimateReflow = !isTabSwitchRender && !suppressEntryStagger && resultsContainer.children.length > 0;
+    const prevSearchRects = new Map<string, DOMRect>();
+    if (shouldAnimateReflow) {
+      const vh = window.innerHeight || 800;
+      resultsContainer.querySelectorAll<HTMLElement>('[data-search-key]').forEach((el) => {
+        const key = el.getAttribute('data-search-key');
+        if (!key) return;
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0 && r.bottom > -80 && r.top < vh + 160) {
+          prevSearchRects.set(key, r);
+        }
+      });
+    }
+
     resultsContainer.innerHTML = '';
 
     const index = getSearchIndex(lang);
@@ -4001,6 +4021,7 @@ export function initInonuApp() {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'ios-glass spotlight-card';
+        btn.setAttribute('data-search-key', `inst:${inst.name}`);
         btn.innerHTML = `
           <span class="spotlight-card-icon vibrant-tone-indigo">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"></path></svg>
@@ -4034,6 +4055,7 @@ export function initInonuApp() {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'ios-glass spotlight-card';
+        btn.setAttribute('data-search-key', `pdf:${mat.id || `${mat.pdfName || ''}_${mat.date || ''}`}`);
         btn.innerHTML = `
           <span class="spotlight-card-icon vibrant-tone-rose">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path></svg>
@@ -4067,6 +4089,7 @@ export function initInonuApp() {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'ios-glass spotlight-card';
+        btn.setAttribute('data-search-key', `note:${item.key}`);
         btn.innerHTML = `
           <span class="spotlight-card-icon vibrant-tone-emerald">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg>
@@ -4101,6 +4124,7 @@ export function initInonuApp() {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'ios-glass spotlight-card';
+        btn.setAttribute('data-search-key', `food:${fm.iso}`);
         btn.innerHTML = `
           <span class="spotlight-card-icon vibrant-tone-amber">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 14h18M5 14a7 7 0 0114 0M12 4v3"></path></svg>
@@ -4139,11 +4163,13 @@ export function initInonuApp() {
       const firstLimit = Math.min(FIRST_BATCH, lessonMatches.length);
       const searchBaseDelay = isTabSwitchRender ? 36 : 0;
       for (let i = 0; i < firstLimit; i++) {
-        const cardEl = createSlotCardElement(lessonMatches[i], { showDayFooter: true });
+        const mSlot = lessonMatches[i];
+        const cardEl = createSlotCardElement(mSlot, { showDayFooter: true });
+        cardEl.setAttribute('data-search-key', `lesson:${mSlot.date}_${mSlot.slotNo}`);
         cardEl.addEventListener('click', () => {
           if (q.length >= 2) addRecentSearch(q);
         });
-        if (!suppressEntryStagger && i < 8) {
+        if (!suppressEntryStagger && !shouldAnimateReflow && i < 8) {
           cardEl.classList.add('ios-stagger-item');
           cardEl.style.setProperty('--stagger-delay', `${searchBaseDelay + i * 24}ms`);
         }
@@ -4223,7 +4249,40 @@ export function initInonuApp() {
           : !q && activeCat === 'food'
             ? (isEn ? 'Open the Dining tab first to cache menus for Spotlight search.' : 'Yemekhane menülerini aramak için önce Yemekhane sekmesini açın.')
             : loc.searchNoResults;
-      resultsContainer.innerHTML = `<div class="ios-glass rounded-3xl p-6 text-center text-xs text-slate-500">${escapeHtml(emptyMsg)}</div>`;
+      resultsContainer.innerHTML = `<div class="ios-glass search-reflow-in rounded-3xl p-6 text-center text-xs text-slate-500">${escapeHtml(emptyMsg)}</div>`;
+      return;
+    }
+
+    if (shouldAnimateReflow && prevSearchRects.size > 0) {
+      const vh = window.innerHeight || 800;
+      const cards = resultsContainer.querySelectorAll<HTMLElement>('[data-search-key]');
+      let enterIdx = 0;
+      cards.forEach((el) => {
+        const r = el.getBoundingClientRect();
+        if (r.top > vh + 140 || r.bottom < -60) return;
+        const key = el.getAttribute('data-search-key') || '';
+        const prevRect = prevSearchRects.get(key);
+        if (prevRect && typeof el.animate === 'function') {
+          const dx = prevRect.left - r.left;
+          const dy = prevRect.top - r.top;
+          if (Math.abs(dx) > 1.5 || Math.abs(dy) > 1.5) {
+            el.animate(
+              [
+                { transform: `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)` },
+                { transform: 'translate3d(0, 0, 0)' },
+              ],
+              {
+                duration: 300,
+                easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+              }
+            );
+          }
+        } else if (!prevRect && enterIdx < 14) {
+          el.style.setProperty('--search-enter-delay', `${enterIdx * 18}ms`);
+          el.classList.add('search-reflow-in');
+          enterIdx += 1;
+        }
+      });
     }
   }
 
@@ -4924,41 +4983,223 @@ export function initInonuApp() {
     }, { passive: true });
   }
 
-  function openFoodPhotoModal(imgUrl, title, desc, isoDate, originEl = null) {
-    const modal = document.getElementById('foodPhotoModal');
-    const card = document.getElementById('foodPhotoModalCard');
-    const img = document.getElementById('foodPhotoModalImg');
-    const titleEl = document.getElementById('foodPhotoModalTitle');
-    const descEl = document.getElementById('foodPhotoModalDesc');
-    const dateEl = document.getElementById('foodPhotoModalDate');
-    if (!modal || !img) return;
-    img.src = imgUrl;
-    img.alt = title || '';
-    titleEl.textContent = title || '';
-    dateEl.textContent = isoDate ? formatDateLong(isoToDMY(isoDate)) : '';
-    if (desc) {
-      descEl.textContent = desc;
-      descEl.classList.remove('hidden');
-    } else {
-      descEl.textContent = '';
-      descEl.classList.add('hidden');
+  let foodPhotoZoomCtrl = null;
+  let foodPhotoCloseTimer = 0;
+  let foodPhotoReturnOriginEl = null;
+  let foodPhotoMorphAnim = null;
+
+  function cancelFoodPhotoMorph() {
+    if (foodPhotoMorphAnim) {
+      try {
+        foodPhotoMorphAnim.onfinish = null;
+        foodPhotoMorphAnim.cancel();
+      } catch {}
+      foodPhotoMorphAnim = null;
     }
-    if (originEl && window.__INONU_FX__?.openSharedElement(modal, card, { originEl })) {
-      syncModalScrollLock();
-      window.__INONU_BACK_NAV__?.sync('open');
-      return;
-    }
-    openAnimatedModal(modal, card);
   }
 
-  function closeFoodPhotoModal() {
+  function ensureFoodPhotoZoomController() {
+    if (foodPhotoZoomCtrl) return foodPhotoZoomCtrl;
     const modal = document.getElementById('foodPhotoModal');
-    const card = document.getElementById('foodPhotoModalCard');
-    if (window.__INONU_FX__?.closeSharedElement(modal, card, () => syncModalScrollLock())) {
-      window.__INONU_BACK_NAV__?.sync('close');
-      return;
+    const stage = document.getElementById('foodPhotoZoomStage');
+    const img = document.getElementById('foodPhotoModalImg');
+    const resetBtn = document.getElementById('btnResetFoodPhotoZoom');
+    if (!modal || !stage || !img) return null;
+    foodPhotoZoomCtrl = createFoodPhotoZoomController(modal, stage, img, resetBtn, (viaSwipe) => closeFoodPhotoModal(Boolean(viaSwipe)));
+    return foodPhotoZoomCtrl;
+  }
+
+  function openFoodPhotoModal(imgUrl, title, _desc, _isoDate, originEl = null, sourcePhotoRect = null) {
+    const modal = document.getElementById('foodPhotoModal');
+    const img = document.getElementById('foodPhotoModalImg');
+    const titleEl = document.getElementById('foodPhotoModalTitle');
+    if (!modal || !img) return;
+
+    if (foodPhotoCloseTimer) {
+      clearTimeout(foodPhotoCloseTimer);
+      foodPhotoCloseTimer = 0;
     }
-    closeAnimatedModal(modal, card);
+    cancelFoodPhotoMorph();
+
+    const zoomCtrl = ensureFoodPhotoZoomController();
+    foodPhotoReturnOriginEl = originEl || null;
+    img.src = imgUrl;
+    img.alt = title || '';
+    if (titleEl) {
+      titleEl.textContent = title || '';
+      titleEl.classList.toggle('hidden', !title);
+    }
+
+    modal.style.removeProperty('opacity');
+    modal.classList.remove('hidden', 'is-open', 'is-zoomed', 'is-chrome-hidden');
+    modal.setAttribute('aria-hidden', 'false');
+    zoomCtrl?.setOpenState(true);
+    syncModalScrollLock();
+    window.__INONU_BACK_NAV__?.sync('open');
+
+    const playOpenMorph = () => {
+      const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const targetRect = img.getBoundingClientRect();
+      const canMorph = Boolean(
+        !reducedMotion &&
+          sourcePhotoRect &&
+          sourcePhotoRect.width > 16 &&
+          sourcePhotoRect.height > 16 &&
+          targetRect.width > 16 &&
+          targetRect.height > 16 &&
+          typeof img.animate === 'function'
+      );
+
+      if (canMorph) {
+        const s = Math.max(0.18, Math.min(1.15, sourcePhotoRect.width / targetRect.width));
+        const dx = sourcePhotoRect.left + sourcePhotoRect.width / 2 - (targetRect.left + targetRect.width / 2);
+        const dy = sourcePhotoRect.top + sourcePhotoRect.height / 2 - (targetRect.top + targetRect.height / 2);
+        foodPhotoMorphAnim = img.animate(
+          [
+            {
+              transform: `translate3d(${dx.toFixed(2)}px, ${dy.toFixed(2)}px, 0) scale(${s.toFixed(4)}, ${s.toFixed(4)})`,
+              borderRadius: '20px 20px 0px 0px',
+            },
+            {
+              transform: 'translate3d(0, 0, 0) scale(1, 1)',
+              borderRadius: '14px',
+            },
+          ],
+          {
+            duration: 390,
+            easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+          }
+        );
+        foodPhotoMorphAnim.onfinish = () => {
+          foodPhotoMorphAnim = null;
+        };
+      } else if (!reducedMotion && typeof img.animate === 'function') {
+        foodPhotoMorphAnim = img.animate(
+          [
+            { transform: 'scale(0.92)', opacity: 0.7 },
+            { transform: 'scale(1)', opacity: 1 },
+          ],
+          {
+            duration: 300,
+            easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+          }
+        );
+        foodPhotoMorphAnim.onfinish = () => {
+          foodPhotoMorphAnim = null;
+        };
+      }
+
+      requestAnimationFrame(() => {
+        modal.classList.add('is-open');
+      });
+    };
+
+    if (img.complete && img.naturalWidth > 0) {
+      playOpenMorph();
+    } else {
+      let played = false;
+      const runOnce = () => {
+        if (played) return;
+        played = true;
+        playOpenMorph();
+      };
+      img.addEventListener('load', runOnce, { once: true });
+      window.setTimeout(runOnce, 90);
+    }
+  }
+
+  function closeFoodPhotoModal(viaSwipe = false) {
+    const modal = document.getElementById('foodPhotoModal');
+    const img = document.getElementById('foodPhotoModalImg');
+    if (!modal || modal.classList.contains('hidden')) return;
+    if (foodPhotoCloseTimer) {
+      clearTimeout(foodPhotoCloseTimer);
+      foodPhotoCloseTimer = 0;
+    }
+    cancelFoodPhotoMorph();
+
+    const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let closeDuration = 260;
+
+    if (img && !reducedMotion && typeof img.animate === 'function') {
+      const currentRect = img.getBoundingClientRect();
+      if (viaSwipe) {
+        closeDuration = 220;
+        const currentTransform = getComputedStyle(img).transform;
+        const startT = currentTransform && currentTransform !== 'none' ? currentTransform : 'translate3d(0, 0, 0) scale(1)';
+        foodPhotoMorphAnim = img.animate(
+          [
+            { transform: startT, opacity: 1 },
+            { transform: 'translate3d(0, 220px, 0) scale(0.86)', opacity: 0 },
+          ],
+          {
+            duration: closeDuration,
+            easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+            fill: 'forwards',
+          }
+        );
+      } else {
+        const destPhotoEl =
+          foodPhotoReturnOriginEl && foodPhotoReturnOriginEl.isConnected
+            ? foodPhotoReturnOriginEl.querySelector('img') || foodPhotoReturnOriginEl
+            : null;
+        const destRect = destPhotoEl ? destPhotoEl.getBoundingClientRect() : null;
+        const hasValidDest = Boolean(
+          destRect &&
+            destRect.width > 16 &&
+            destRect.height > 16 &&
+            destRect.bottom > -120 &&
+            destRect.top < window.innerHeight + 120 &&
+            currentRect.width > 16 &&
+            currentRect.height > 16
+        );
+        if (hasValidDest && destRect) {
+          closeDuration = 310;
+          foodPhotoZoomCtrl?.reset(false);
+          const restingRect = img.getBoundingClientRect();
+          const startS = Math.max(0.2, Math.min(5, currentRect.width / Math.max(1, restingRect.width)));
+          const startDx = currentRect.left + currentRect.width / 2 - (restingRect.left + restingRect.width / 2);
+          const startDy = currentRect.top + currentRect.height / 2 - (restingRect.top + restingRect.height / 2);
+          const endS = Math.max(0.18, Math.min(1.1, destRect.width / Math.max(1, restingRect.width)));
+          const endDx = destRect.left + destRect.width / 2 - (restingRect.left + restingRect.width / 2);
+          const endDy = destRect.top + destRect.height / 2 - (restingRect.top + restingRect.height / 2);
+          foodPhotoMorphAnim = img.animate(
+            [
+              {
+                transform: `translate3d(${startDx.toFixed(2)}px, ${startDy.toFixed(2)}px, 0) scale(${startS.toFixed(4)}, ${startS.toFixed(4)})`,
+                opacity: 1,
+                borderRadius: '14px',
+              },
+              {
+                transform: `translate3d(${endDx.toFixed(2)}px, ${endDy.toFixed(2)}px, 0) scale(${endS.toFixed(4)}, ${endS.toFixed(4)})`,
+                opacity: 0.15,
+                borderRadius: '16px',
+              },
+            ],
+            {
+              duration: closeDuration,
+              easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+              fill: 'forwards',
+            }
+          );
+        }
+      }
+    }
+
+    modal.classList.remove('is-open');
+    modal.setAttribute('aria-hidden', 'true');
+    window.__INONU_BACK_NAV__?.sync('close');
+
+    foodPhotoCloseTimer = window.setTimeout(() => {
+      foodPhotoCloseTimer = 0;
+      cancelFoodPhotoMorph();
+      modal.classList.add('hidden');
+      modal.classList.remove('is-zoomed', 'is-chrome-hidden');
+      modal.style.removeProperty('opacity');
+      foodPhotoReturnOriginEl = null;
+      foodPhotoZoomCtrl?.setOpenState(false);
+      syncModalScrollLock();
+    }, closeDuration);
   }
 
   function createFoodDishCard(item, isoDate = '', animIndex = 0, options = {}) {
@@ -5039,27 +5280,10 @@ export function initInonuApp() {
         }
 
         hasValidPhoto = false;
-        card.classList.remove('cursor-pointer', 'food-dish-interactive', 'ios-press');
-        card.removeAttribute('role');
-        card.removeAttribute('tabindex');
         img.style.display = 'none';
         placeholder.style.display = 'flex';
       });
       imgWrap.appendChild(img);
-
-      card.className += ' cursor-pointer food-dish-interactive ios-press';
-      card.setAttribute('role', 'button');
-      card.setAttribute('tabindex', '0');
-      const handleOpen = () => {
-        if (hasValidPhoto) openFoodPhotoModal(img.currentSrc || img.src || imgUrl, titleStr, descStr, isoDate, imgWrap);
-      };
-      card.addEventListener('click', handleOpen);
-      card.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          handleOpen();
-        }
-      });
     }
     imgWrap.appendChild(placeholder);
 
@@ -5710,14 +5934,16 @@ export function initInonuApp() {
           el.classList.add(foodHdrAnimClass);
         });
       }
-      if (foodContainerEl && foodAnimClass) {
-        foodContainerEl.classList.remove('food-slide-next', 'food-slide-prev', 'food-mode-morph');
-        void foodContainerEl.offsetWidth;
-        foodContainerEl.classList.add(foodAnimClass);
-        foodContainerEl.addEventListener('animationend', () => {
-          foodContainerEl.classList.remove('food-slide-next', 'food-slide-prev', 'food-mode-morph');
+      const foodRatingHostEl = document.getElementById('foodRatingCardHost');
+      [foodContainerEl, foodRatingHostEl].forEach((targetEl) => {
+        if (!targetEl || !foodAnimClass) return;
+        targetEl.classList.remove('food-slide-next', 'food-slide-prev', 'food-mode-morph');
+        void targetEl.offsetWidth;
+        targetEl.classList.add(foodAnimClass);
+        targetEl.addEventListener('animationend', () => {
+          targetEl.classList.remove('food-slide-next', 'food-slide-prev', 'food-mode-morph');
         }, { once: true });
-      }
+      });
     };
 
     if (isWeekly) {
@@ -13962,7 +14188,7 @@ export function initInonuApp() {
         if (document.documentElement.classList.contains('modal-open')) return true;
         return Boolean(
           document.querySelector(
-            '.ios-safe-modal:not(.hidden), #adminModal:not(.hidden), .bs-overlay.is-open, .fb-overlay.is-open, .pdf-arch-overlay.is-open, .maint-overlay.is-open, .wa-ctx-overlay:not(.hidden), .ios-ctx-overlay:not(.hidden)'
+            '.ios-safe-modal:not(.hidden), #foodPhotoModal:not(.hidden), #adminModal:not(.hidden), .bs-overlay.is-open, .fb-overlay.is-open, .pdf-arch-overlay.is-open, .maint-overlay.is-open, .wa-ctx-overlay:not(.hidden), .ios-ctx-overlay:not(.hidden)'
           )
         );
       };
@@ -14338,9 +14564,16 @@ export function initInonuApp() {
         if (!slot) return '';
         return String(state.notes[`${slot.date}_${slot.slotNo}`] || '').trim();
       },
-      openFoodPhotoForDish: (dish: any, originEl?: HTMLElement | null) => {
+      openFoodPhotoForDish: (dish: any, originEl?: HTMLElement | null, sourcePhotoRect?: DOMRect | null) => {
         if (!dish || !dish.imageUrl) return;
-        openFoodPhotoModal(dish.imageUrl, dish.title || '', dish.calories || '', dish.isoDate || '', originEl || null);
+        openFoodPhotoModal(
+          dish.imageUrl,
+          dish.title || '',
+          dish.calories || '',
+          dish.isoDate || '',
+          originEl || null,
+          sourcePhotoRect || null
+        );
       },
       openAdminSlotQuickForSlot: (slot: any) => {
         const session = getActiveAuthSession();

@@ -5,12 +5,14 @@ export interface SharedElementOptions {
   backdropEl?: HTMLElement | null;
   durationMs?: number;
   isFullscreen?: boolean;
+  uniformScale?: boolean;
 }
 
 interface StoredOrigin {
   originEl: HTMLElement | null;
   fallbackRect: DOMRect;
   isFullscreen: boolean;
+  uniformScale: boolean;
 }
 
 export interface InonuFxApi {
@@ -165,10 +167,12 @@ export function openSharedElement(
   }
 
   const isFullscreen = Boolean(opts?.isFullscreen);
+  const uniformScale = Boolean(opts?.uniformScale);
   sharedOriginMap.set(modal, {
     originEl,
     fallbackRect: firstRect,
     isFullscreen,
+    uniformScale,
   });
 
   const duration = opts?.durationMs || 340;
@@ -192,8 +196,10 @@ export function openSharedElement(
 
   const dx = firstRect.left + firstRect.width / 2 - (lastRect.left + lastRect.width / 2);
   const dy = firstRect.top + firstRect.height / 2 - (lastRect.top + lastRect.height / 2);
-  const sx = Math.max(0.18, Math.min(1.05, firstRect.width / lastRect.width));
-  const sy = Math.max(0.18, Math.min(1.05, firstRect.height / lastRect.height));
+  const rawSx = Math.max(0.18, Math.min(1.05, firstRect.width / lastRect.width));
+  const rawSy = Math.max(0.18, Math.min(1.05, firstRect.height / lastRect.height));
+  const sx = uniformScale ? Math.max(0.28, Math.min(rawSx, rawSy)) : rawSx;
+  const sy = uniformScale ? sx : rawSy;
 
   // Initial FLIP inverted state
   modal.style.transition = 'none';
@@ -263,16 +269,18 @@ export function closeSharedElement(
 
   const dx = targetRect.left + targetRect.width / 2 - (currentRect.left + currentRect.width / 2);
   const dy = targetRect.top + targetRect.height / 2 - (currentRect.top + currentRect.height / 2);
-  const sx = Math.max(0.16, Math.min(1, targetRect.width / currentRect.width));
-  const sy = Math.max(0.16, Math.min(1, targetRect.height / currentRect.height));
-  const duration = 250;
-  const spring = 'cubic-bezier(0.32, 0.72, 0, 1)';
+  const rawSx = Math.max(0.16, Math.min(1, targetRect.width / currentRect.width));
+  const rawSy = Math.max(0.16, Math.min(1, targetRect.height / currentRect.height));
+  const sx = stored.uniformScale ? Math.max(0.28, Math.min(rawSx, rawSy)) : rawSx;
+  const sy = stored.uniformScale ? sx : rawSy;
+  const duration = stored.uniformScale ? 280 : 250;
+  const spring = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
   card.classList.remove('modal-card-in', 'modal-card-out');
   card.style.animation = 'none';
   card.style.transformOrigin = 'center center';
   card.style.willChange = 'transform, opacity, border-radius';
-  card.style.transition = `transform ${duration}ms ${spring}, opacity ${Math.round(duration * 0.85)}ms ease, border-radius ${duration}ms ${spring}`;
+  card.style.transition = `transform ${duration}ms ${spring}, opacity ${Math.round(duration * 0.8)}ms ease, border-radius ${duration}ms ${spring}`;
 
   modal.style.transition = `opacity ${duration}ms ease`;
 
@@ -280,7 +288,7 @@ export function closeSharedElement(
     modal.classList.remove('is-open', 'modal-backdrop-in');
     modal.style.opacity = '0';
     card.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
-    card.style.opacity = '0.22';
+    card.style.opacity = '0';
     if (stored.isFullscreen) {
       card.style.borderRadius = '24px';
     }

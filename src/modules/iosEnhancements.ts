@@ -378,8 +378,12 @@ function initStudentSlotContextMenu(): {
   close: () => void;
 } {
   let activePane: 'main' | 'admin' = 'main';
+  let activeCtxType: 'slot' | 'food' | null = null;
   let adminBusy = false;
   let peekAnim: Animation | null = null;
+  let peekFadeAnim: Animation | null = null;
+  let foodBodyFadeAnim: Animation | null = null;
+  let originFadeAnim: Animation | null = null;
   let peekBgAnim: Animation | null = null;
   let innerFadeAnim: Animation | null = null;
   let menuAnim: Animation | null = null;
@@ -413,6 +417,27 @@ function initStudentSlotContextMenu(): {
         peekAnim.cancel();
       } catch {}
       peekAnim = null;
+    }
+    if (peekFadeAnim) {
+      try {
+        peekFadeAnim.onfinish = null;
+        peekFadeAnim.cancel();
+      } catch {}
+      peekFadeAnim = null;
+    }
+    if (foodBodyFadeAnim) {
+      try {
+        foodBodyFadeAnim.onfinish = null;
+        foodBodyFadeAnim.cancel();
+      } catch {}
+      foodBodyFadeAnim = null;
+    }
+    if (originFadeAnim) {
+      try {
+        originFadeAnim.onfinish = null;
+        originFadeAnim.cancel();
+      } catch {}
+      originFadeAnim = null;
     }
     if (peekBgAnim) {
       try {
@@ -453,7 +478,7 @@ function initStudentSlotContextMenu(): {
 
   const releaseOriginCard = () => {
     if (activeOriginEl) {
-      activeOriginEl.classList.remove('ios-ctx-source-lifted');
+      activeOriginEl.classList.remove('ios-ctx-source-lifted', 'ios-ctx-source-returning');
       activeOriginEl = null;
     }
     activeOriginRect = null;
@@ -462,9 +487,16 @@ function initStudentSlotContextMenu(): {
   const computeFlipDelta = (targetRect: DOMRect, baseRect: DOMRect) => {
     const dx = targetRect.left + targetRect.width / 2 - (baseRect.left + baseRect.width / 2);
     const dy = targetRect.top + targetRect.height / 2 - (baseRect.top + baseRect.height / 2);
-    const sx = Math.max(0.55, Math.min(1.25, targetRect.width / Math.max(1, baseRect.width)));
-    const sy = Math.max(0.55, Math.min(1.25, targetRect.height / Math.max(1, baseRect.height)));
+    const sx = Math.max(0.16, Math.min(1.25, targetRect.width / Math.max(1, baseRect.width)));
+    const sy = Math.max(0.16, Math.min(1.25, targetRect.height / Math.max(1, baseRect.height)));
     return { dx, dy, sx, sy };
+  };
+
+  const computeUniformTopFlipDelta = (targetRect: DOMRect, baseRect: DOMRect) => {
+    const s = Math.max(0.18, Math.min(1.25, targetRect.width / Math.max(1, baseRect.width)));
+    const dx = targetRect.left + targetRect.width / 2 - (baseRect.left + baseRect.width / 2);
+    const dy = targetRect.top - baseRect.top - (baseRect.height * (1 - s)) / 2;
+    return { dx, dy, sx: s, sy: s };
   };
 
   const finalizeClose = () => {
@@ -473,10 +505,15 @@ function initStudentSlotContextMenu(): {
       ctxCloseTimer = 0;
     }
     if (ctxOpen) return;
+    activeCtxType = null;
     releaseOriginCard();
+    overlay.classList.remove('is-ctx-closing');
     overlay.classList.add('hidden');
+    stackEl.classList.remove('is-food-ctx');
     cancelCtxAnimations();
     stackEl.style.removeProperty('width');
+    peekCardEl.style.removeProperty('width');
+    peekCardEl.style.removeProperty('max-width');
     backdropEl.style.removeProperty('opacity');
     datePillEl.style.removeProperty('transform');
     datePillEl.style.removeProperty('opacity');
@@ -526,11 +563,15 @@ function initStudentSlotContextMenu(): {
     const startDateTransform =
       currentDateTransform && currentDateTransform !== 'none' ? currentDateTransform : 'translate3d(0, 0, 0) scale(1)';
 
+    const closingFood = activeCtxType === 'food' || stackEl.classList.contains('is-food-ctx');
     cancelCtxAnimations();
+    overlay.classList.add('is-ctx-closing');
 
     // Resting layout rect of peekCardEl (with transform reset)
     const restingRect = peekCardEl.getBoundingClientRect();
-    const startFlip = computeFlipDelta(currentPeekRect, restingRect);
+    const startFlip = closingFood
+      ? computeUniformTopFlipDelta(currentPeekRect, restingRect)
+      : computeFlipDelta(currentPeekRect, restingRect);
     const startTransform = `translate3d(${startFlip.dx.toFixed(2)}px, ${startFlip.dy.toFixed(2)}px, 0) scale(${startFlip.sx.toFixed(4)}, ${startFlip.sy.toFixed(4)})`;
 
     // Live destination rect of the origin card (still hidden underneath via .ios-ctx-source-lifted)
@@ -551,13 +592,13 @@ function initStudentSlotContextMenu(): {
         destRect.top < window.innerHeight + 240
     );
 
-    const closeDuration = 400;
+    const closeDuration = closingFood ? 380 : 400;
 
     backdropAnim = backdropEl.animate(
       [{ opacity: currentBackdropOpacity }, { opacity: 0 }],
       {
-        duration: 380,
-        easing: 'cubic-bezier(0.33, 1, 0.68, 1)',
+        duration: closingFood ? 350 : closeDuration - 25,
+        easing: 'cubic-bezier(0.32, 0.72, 0, 1)',
         fill: 'forwards',
       }
     );
@@ -569,8 +610,8 @@ function initStudentSlotContextMenu(): {
           { opacity: 0, transform: 'translate3d(0, 10px, 0) scale(0.92)' },
         ],
         {
-          duration: 220,
-          easing: 'cubic-bezier(0.28, 0.84, 0.42, 1)',
+          duration: closingFood ? 190 : 220,
+          easing: 'cubic-bezier(0.32, 0.72, 0, 1)',
           fill: 'forwards',
         }
       );
@@ -579,21 +620,23 @@ function initStudentSlotContextMenu(): {
     menuAnim = menuEl.animate(
       [
         { opacity: currentMenuOpacity, transform: startMenuTransform },
-        { opacity: 0, transform: 'translate3d(0, -14px, 0) scale(0.92)' },
+        { opacity: 0, transform: 'translate3d(0, -16px, 0) scale(0.92)' },
       ],
       {
-        duration: 240,
-        easing: 'cubic-bezier(0.28, 0.84, 0.42, 1)',
+        duration: closingFood ? 210 : 240,
+        easing: 'cubic-bezier(0.32, 0.72, 0, 1)',
         fill: 'forwards',
       }
     );
 
     if (hasValidDest && destRect) {
-      const endFlip = computeFlipDelta(destRect, restingRect);
+      const endFlip = closingFood
+        ? computeUniformTopFlipDelta(destRect, restingRect)
+        : computeFlipDelta(destRect, restingRect);
       const endTransform = `translate3d(${endFlip.dx.toFixed(2)}px, ${endFlip.dy.toFixed(2)}px, 0) scale(${endFlip.sx.toFixed(4)}, ${endFlip.sy.toFixed(4)})`;
 
       // Smoothly match dimmed/secondary origin card look during the return glide so the final handoff is invisible
-      if (activeOriginEl && activeOriginEl.isConnected) {
+      if (!closingFood && activeOriginEl && activeOriginEl.isConnected) {
         const isDimmedOrigin = activeOriginEl.classList.contains('slot-card-dimmed');
         const isSecondaryOrigin = !isDimmedOrigin && activeOriginEl.classList.contains('slot-card-secondary');
         if (isDimmedOrigin || isSecondaryOrigin) {
@@ -624,18 +667,65 @@ function initStudentSlotContextMenu(): {
         }
       }
 
-      // Smoothly glide and shrink peekCardEl directly back into the exact slot rect in one continuous motion
+      // Smoothly glide and shrink peekCardEl directly back into the exact slot/card rect with zero photo distortion
       peekAnim = peekCardEl.animate(
         [
-          { transform: startTransform, opacity: 1 },
-          { transform: endTransform, opacity: 1 },
+          { transform: startTransform },
+          { transform: endTransform },
         ],
         {
           duration: closeDuration,
-          easing: 'cubic-bezier(0.28, 0.84, 0.42, 1)',
+          easing: closingFood ? 'cubic-bezier(0.22, 1, 0.36, 1)' : 'cubic-bezier(0.28, 0.84, 0.42, 1)',
           fill: 'forwards',
         }
       );
+
+      // For enlarged food cards, fade footer text cleanly early while the undistorted 16:10 photo lands 1:1 on the grid tile
+      if (closingFood && activeOriginEl && activeOriginEl.isConnected) {
+        const foodBodyEl = peekCardEl.querySelector<HTMLElement>('.ios-ctx-food-body');
+        if (foodBodyEl) {
+          foodBodyFadeAnim = foodBodyEl.animate(
+            [
+              { opacity: 1, offset: 0 },
+              { opacity: 0, offset: 0.48 },
+              { opacity: 0, offset: 1 },
+            ],
+            {
+              duration: closeDuration,
+              easing: 'ease-out',
+              fill: 'forwards',
+            }
+          );
+        }
+        activeOriginEl.classList.remove('ios-ctx-source-lifted');
+        activeOriginEl.classList.add('ios-ctx-source-returning');
+        originFadeAnim = activeOriginEl.animate(
+          [
+            { opacity: 0, offset: 0 },
+            { opacity: 0, offset: 0.46 },
+            { opacity: 1, offset: 0.84 },
+            { opacity: 1, offset: 1 },
+          ],
+          {
+            duration: closeDuration,
+            easing: 'ease-out',
+            fill: 'both',
+          }
+        );
+        peekFadeAnim = peekCardEl.animate(
+          [
+            { opacity: 1, offset: 0 },
+            { opacity: 1, offset: 0.62 },
+            { opacity: 0, offset: 0.98 },
+            { opacity: 0, offset: 1 },
+          ],
+          {
+            duration: closeDuration,
+            easing: 'ease-out',
+            fill: 'forwards',
+          }
+        );
+      }
     } else {
       peekAnim = peekCardEl.animate(
         [
@@ -806,15 +896,19 @@ function initStudentSlotContextMenu(): {
     menuEl.innerHTML = `<div class="ios-ctx-pane ios-ctx-pane-in-right">${headerBarHtml}${reasonInputHtml}${renderRowsHtml(adminRows, isEn)}</div>`;
   };
 
-  const revealOverlay = (originEl?: HTMLElement | null, matchOriginWidth = false) => {
+  const revealOverlay = (originEl?: HTMLElement | null, widthMode: 'stack' | 'food' | 'default' = 'default') => {
     if (ctxCloseTimer) {
       window.clearTimeout(ctxCloseTimer);
       ctxCloseTimer = 0;
     }
     cancelCtxAnimations();
     releaseOriginCard();
+    overlay.classList.remove('is-ctx-closing');
+    stackEl.classList.toggle('is-food-ctx', widthMode === 'food');
 
     stackEl.style.removeProperty('width');
+    peekCardEl.style.removeProperty('width');
+    peekCardEl.style.removeProperty('max-width');
     backdropEl.style.removeProperty('opacity');
     datePillEl.style.removeProperty('transform');
     datePillEl.style.removeProperty('opacity');
@@ -835,9 +929,11 @@ function initStudentSlotContextMenu(): {
       }
     }
 
-    if (originEl && measuredOrigin && matchOriginWidth) {
+    if (originEl && measuredOrigin && widthMode === 'stack') {
       const exactWidth = originEl.offsetWidth > 0 ? originEl.offsetWidth : measuredOrigin.width;
       stackEl.style.width = `${exactWidth.toFixed(1)}px`;
+    } else if (widthMode === 'food') {
+      stackEl.style.width = 'min(22rem, 100%)';
     } else {
       stackEl.style.width = 'min(28rem, 100%)';
     }
@@ -873,17 +969,23 @@ function initStudentSlotContextMenu(): {
       }
     );
 
+    const openScale = widthMode === 'food' ? 1.012 : 1.025;
+    const toTransform = `translate3d(0, 0, 0) scale(${openScale.toFixed(4)}, ${openScale.toFixed(4)})`;
+
     if (measuredOrigin) {
-      const flip = computeFlipDelta(measuredOrigin, targetRect);
+      const flip =
+        widthMode === 'food'
+          ? computeUniformTopFlipDelta(measuredOrigin, targetRect)
+          : computeFlipDelta(measuredOrigin, targetRect);
       const fromTransform = `translate3d(${flip.dx.toFixed(2)}px, ${flip.dy.toFixed(2)}px, 0) scale(${flip.sx.toFixed(4)}, ${flip.sy.toFixed(4)})`;
       peekAnim = peekCardEl.animate(
         [
           { transform: fromTransform, opacity: 1 },
-          { transform: 'translate3d(0, 0, 0) scale(1.025, 1.025)', opacity: 1 },
+          { transform: toTransform, opacity: 1 },
         ],
         {
-          duration: 500,
-          easing: 'cubic-bezier(0.25, 0.88, 0.25, 1)',
+          duration: widthMode === 'food' ? 460 : 500,
+          easing: widthMode === 'food' ? 'cubic-bezier(0.22, 1, 0.36, 1)' : 'cubic-bezier(0.25, 0.88, 0.25, 1)',
           fill: 'both',
         }
       );
@@ -891,7 +993,7 @@ function initStudentSlotContextMenu(): {
       peekAnim = peekCardEl.animate(
         [
           { transform: 'translate3d(0, 14px, 0) scale(0.92, 0.92)', opacity: 0 },
-          { transform: 'translate3d(0, 0, 0) scale(1.02, 1.02)', opacity: 1 },
+          { transform: toTransform, opacity: 1 },
         ],
         {
           duration: 480,
@@ -936,6 +1038,7 @@ function initStudentSlotContextMenu(): {
 
     activeCtxSlot = slot;
     activeCtxFood = null;
+    activeCtxType = 'slot';
     activePane = 'main';
     ctxOpen = true;
 
@@ -1050,7 +1153,7 @@ function initStudentSlotContextMenu(): {
     }
 
     renderSlotMainPane(slot);
-    revealOverlay(originEl, true);
+    revealOverlay(originEl, 'stack');
   };
 
   const openFood = (dish: BridgeFoodDish, originEl?: HTMLElement | null) => {
@@ -1059,36 +1162,41 @@ function initStudentSlotContextMenu(): {
 
     activeCtxFood = dish;
     activeCtxSlot = null;
+    activeCtxType = 'food';
     activePane = 'main';
     ctxOpen = true;
 
-    datePillEl.innerHTML = '';
-    datePillEl.classList.add('hidden');
-
     const isEn = bridge.getState().lang === 'en';
     const hasPhoto = Boolean(dish.hasPhoto && dish.imageUrl);
+    const originImg = originEl?.querySelector<HTMLImageElement>('img');
+    const resolvedImageUrl = hasPhoto ? (originImg?.currentSrc || originImg?.src || dish.imageUrl || '') : '';
     const metaLabel = [dish.dateLabel || dish.isoDate, dish.foodTypeLabel || (isEn ? 'Cafeteria Menu' : 'Yemekhane Menüsü')]
       .filter(Boolean)
       .join(' • ');
 
-    peekCardEl.className = 'ios-ctx-peek ios-ctx-peek-food-card ios-glass p-3.5 rounded-2xl';
+    if (metaLabel) {
+      datePillEl.innerHTML = `<svg class="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg><span>${escapeHtml(metaLabel)}</span>`;
+      datePillEl.classList.remove('hidden');
+    } else {
+      datePillEl.innerHTML = '';
+      datePillEl.classList.add('hidden');
+    }
+
+    peekCardEl.className = 'ios-ctx-peek ios-ctx-peek-food-card ios-glass rounded-[20px] overflow-hidden flex flex-col';
     peekCardEl.innerHTML = `
       <div class="ios-ctx-peek-food">
         ${
-          hasPhoto
-            ? `<div class="ios-ctx-food-photo-wrap"><img src="${escapeHtml(dish.imageUrl || '')}" alt="${escapeHtml(dish.title)}" class="ios-ctx-food-photo" /></div>`
-            : ''
+          resolvedImageUrl
+            ? `<div class="ios-ctx-food-photo-wrap" data-ios-ctx-photo="1" role="button" tabindex="0" aria-label="${isEn ? 'Open full screen photo' : 'Fotoğrafı tam ekran aç'}"><img src="${escapeHtml(resolvedImageUrl)}" alt="${escapeHtml(dish.title)}" class="ios-ctx-food-photo" decoding="sync" /><span class="ios-ctx-food-photo-badge" aria-hidden="true"><svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4"/></svg></span></div>`
+            : `<div class="ios-ctx-food-photo-wrap flex items-center justify-center text-slate-400 dark:text-slate-500"><svg class="w-10 h-10 opacity-55" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 14h18M5 14a7 7 0 0114 0M12 4v3m-6 7v2a3 3 0 003 3h6a3 3 0 003-3v-2"></path></svg></div>`
         }
-        <div class="${hasPhoto ? 'pt-3' : ''}">
-          <span class="block text-[10.5px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">${escapeHtml(metaLabel)}</span>
-          <div class="flex items-start justify-between gap-2 mt-0.5">
-            <h3 id="iosCtxTitle" class="text-sm sm:text-[15px] font-bold text-slate-900 dark:text-white leading-snug">${escapeHtml(dish.title)}</h3>
-            ${
-              dish.calories
-                ? `<span class="px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10.5px] font-bold tabular-nums shrink-0">${escapeHtml(dish.calories)}</span>`
-                : ''
-            }
-          </div>
+        <div class="ios-ctx-food-body p-3.5 flex items-start justify-between gap-2.5">
+          <h3 id="iosCtxTitle" class="text-[15px] sm:text-base font-bold text-slate-900 dark:text-white leading-snug">${escapeHtml(dish.title)}</h3>
+          ${
+            dish.calories
+              ? `<span class="px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[11px] font-bold tabular-nums shrink-0 mt-0.5">${escapeHtml(dish.calories)}</span>`
+              : ''
+          }
         </div>
       </div>
     `;
@@ -1119,12 +1227,75 @@ function initStudentSlotContextMenu(): {
     });
 
     menuEl.innerHTML = `<div class="ios-ctx-pane">${renderRowsHtml(rows, isEn)}</div>`;
-    revealOverlay(originEl);
+    revealOverlay(originEl, 'food');
+  };
+
+  const handoffToFullscreenPhoto = (dish: BridgeFoodDish, originEl: HTMLElement | null) => {
+    const bridge = getBridge();
+    if (!bridge?.openFoodPhotoForDish) return;
+
+    const photoWrap = peekCardEl.querySelector<HTMLElement>('.ios-ctx-food-photo-wrap');
+    const sourcePhotoRect = photoWrap ? photoWrap.getBoundingClientRect() : null;
+
+    // Detach menu photo on Frame 0 so the fullscreen lightbox photo expands directly out of its exact position
+    ctxOpen = false;
+    activePane = 'main';
+    adminBusy = false;
+    activeCtxSlot = null;
+    activeCtxFood = null;
+    overlay.classList.remove('is-open');
+    overlay.classList.add('is-ctx-closing');
+    overlay.setAttribute('aria-hidden', 'true');
+    window.__INONU_BACK_NAV__?.sync('close');
+
+    if (photoWrap) {
+      photoWrap.style.visibility = 'hidden';
+    }
+
+    const foodBodyEl = peekCardEl.querySelector<HTMLElement>('.ios-ctx-food-body');
+    if (typeof peekCardEl.animate === 'function' && !prefersReducedMotion()) {
+      if (foodBodyEl) {
+        foodBodyFadeAnim = foodBodyEl.animate([{ opacity: 1 }, { opacity: 0 }], {
+          duration: 160,
+          easing: 'ease-out',
+          fill: 'forwards',
+        });
+      }
+      menuAnim = menuEl.animate(
+        [
+          { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
+          { opacity: 0, transform: 'translate3d(0, 12px, 0) scale(0.95)' },
+        ],
+        { duration: 170, easing: 'ease-out', fill: 'forwards' }
+      );
+      if (!datePillEl.classList.contains('hidden')) {
+        datePillAnim = datePillEl.animate(
+          [
+            { opacity: 1, transform: 'translate3d(0, 0, 0)' },
+            { opacity: 0, transform: 'translate3d(0, -10px, 0)' },
+          ],
+          { duration: 160, easing: 'ease-out', fill: 'forwards' }
+        );
+      }
+      ctxCloseTimer = window.setTimeout(() => finalizeClose(), 210);
+    } else {
+      finalizeClose();
+    }
+
+    bridge.triggerHaptic('selection');
+    bridge.openFoodPhotoForDish(dish, originEl, sourcePhotoRect);
   };
 
   overlay.addEventListener('click', (e) => {
     const t = e.target as HTMLElement | null;
     if (t === overlay || t === backdropEl || t?.classList.contains('ios-ctx-stack')) close();
+  });
+
+  peekCardEl.addEventListener('click', (e) => {
+    const photoTrigger = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-ios-ctx-photo="1"]');
+    if (!photoTrigger || !activeCtxFood || !activeCtxFood.hasPhoto) return;
+    e.stopPropagation();
+    handoffToFullscreenPhoto(activeCtxFood, activeOriginEl);
   });
 
   menuEl.addEventListener('click', async (e) => {
@@ -1210,6 +1381,11 @@ function initStudentSlotContextMenu(): {
     }
 
     if (dish) {
+      if (action === 'food-photo') {
+        handoffToFullscreenPhoto(dish, originEl);
+        return;
+      }
+
       const shareText = [
         dish.dateLabel || dish.isoDate,
         `${dish.title}${dish.calories ? ` (${dish.calories})` : ''}`,
@@ -1218,12 +1394,10 @@ function initStudentSlotContextMenu(): {
         .filter(Boolean)
         .join('\n');
 
-      close(action === 'food-photo');
+      close(false);
       bridge.triggerHaptic('selection');
 
-      if (action === 'food-photo') {
-        bridge.openFoodPhotoForDish?.(dish, originEl);
-      } else if (action === 'food-share') {
+      if (action === 'food-share') {
         await shareOrCopyText(
           dish.title,
           shareText,

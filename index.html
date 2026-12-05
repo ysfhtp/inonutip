@@ -87,8 +87,8 @@
 
   <div class="ios-ambient-bg">
     <div id="ambientAura" class="ios-ambient-aura" data-bloom="a">
-      <div class="ambient-top"></div>
-      <div class="ambient-bottom"></div>
+      <div class="ambient-parallax-top"><div class="ambient-top"></div></div>
+      <div class="ambient-parallax-bottom"><div class="ambient-bottom"></div></div>
     </div>
   </div>
 
@@ -709,19 +709,19 @@
     </div>
   </div>
 
-  <!-- Food Photo Lightbox Modal -->
-  <div id="foodPhotoModal" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-md ios-safe-modal flex items-center justify-center p-3 min-[360px]:p-4">
-    <div id="foodPhotoModalCard" class="ios-glass rounded-3xl max-w-lg w-full overflow-hidden shadow-2xl">
-      <div class="relative bg-slate-900/80">
-        <img id="foodPhotoModalImg" src="" alt="" class="w-full max-h-[65vh] object-contain mx-auto">
-        <button id="btnCloseFoodPhotoModal" type="button" class="ios-press touch-target-44 absolute top-3 right-3 w-8 h-8 rounded-full bg-black/55 hover:bg-black/75 text-white flex items-center justify-center backdrop-blur-sm transition" aria-label="Fotoğrafı Kapat">✕</button>
-      </div>
-      <div class="p-3.5 min-[360px]:p-4 flex items-center justify-between gap-3">
-        <div class="min-w-0">
-          <h3 id="foodPhotoModalTitle" class="text-sm sm:text-base font-bold text-slate-900 dark:text-white leading-snug"></h3>
-          <p id="foodPhotoModalDate" class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5"></p>
+  <!-- Fullscreen Theme-Harmonized Zoomable Food Photo Viewer -->
+  <div id="foodPhotoModal" class="food-lightbox-overlay fixed inset-0 z-[70] hidden" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="foodPhotoModalTitle">
+    <div id="foodPhotoModalCard" class="food-lightbox-shell">
+      <div class="food-lightbox-topbar">
+        <div class="flex items-center gap-2 min-w-0">
+          <span id="foodPhotoModalTitle" class="ios-pill-control inline-flex items-center px-3 py-1.5 rounded-full text-xs font-bold text-slate-800 dark:text-slate-100 truncate max-w-[65vw] sm:max-w-sm shadow-sm"></span>
+          <button id="btnResetFoodPhotoZoom" type="button" class="hidden ios-press ios-pill-control px-2.5 py-1.5 rounded-full text-[11px] font-bold tabular-nums text-blue-600 dark:text-blue-400 hover:bg-slate-500/15 shadow-sm transition shrink-0" aria-label="Yakınlaştırmayı Sıfırla">1.0×</button>
         </div>
-        <span id="foodPhotoModalDesc" class="hidden shrink-0 px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-xs font-semibold tabular-nums"></span>
+        <button id="btnCloseFoodPhotoModal" type="button" class="ios-press touch-target-44 w-9 h-9 rounded-full ios-pill-control hover:bg-slate-500/15 text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white flex items-center justify-center shrink-0 shadow-sm transition" aria-label="Fotoğrafı Kapat">✕</button>
+      </div>
+
+      <div id="foodPhotoZoomStage" class="food-lightbox-stage">
+        <img id="foodPhotoModalImg" src="" alt="" class="food-lightbox-img" draggable="false" decoding="sync">
       </div>
     </div>
   </div>

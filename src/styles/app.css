@@ -132,6 +132,21 @@ body[data-active-tab="food"] .ios-ambient-bg {
   backface-visibility: hidden;
 }
 
+.ambient-parallax-top,
+.ambient-parallax-bottom {
+  position: absolute;
+  inset: -44px 0;
+  pointer-events: none;
+  will-change: transform;
+  transform: translate3d(0, 0, 0);
+}
+.ambient-parallax-top {
+  transform: translate3d(0, calc(var(--amb-scroll-px, 0px) * -0.042), 0);
+}
+.ambient-parallax-bottom {
+  transform: translate3d(0, calc(var(--amb-scroll-px, 0px) * 0.032), 0);
+}
+
 .ambient-top {
   position: absolute;
   inset: 0;
@@ -203,8 +218,11 @@ body[data-active-tab="food"] .ios-ambient-bg {
 
 @media (prefers-reduced-motion: reduce) {
   .ambient-top,
-  .ambient-bottom {
+  .ambient-bottom,
+  .ambient-parallax-top,
+  .ambient-parallax-bottom {
     animation: none !important;
+    transform: none !important;
   }
 }
 
@@ -1154,21 +1172,21 @@ body {
 @keyframes daySlideNext {
   from {
     opacity: 0;
-    transform: translate3d(16px, 0, 0);
+    transform: translate3d(28px, 0, 0) scale(0.986);
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 @keyframes daySlidePrev {
   from {
     opacity: 0;
-    transform: translate3d(-16px, 0, 0);
+    transform: translate3d(-28px, 0, 0) scale(0.986);
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 @keyframes foodModeMorph {
@@ -1183,20 +1201,20 @@ body {
 }
 .food-slide-next,
 .daily-slots-next {
-  animation: daySlideNext 0.3s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)) both;
+  animation: daySlideNext 0.34s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)) both;
 }
 .food-slide-prev,
 .daily-slots-prev {
-  animation: daySlidePrev 0.3s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)) both;
+  animation: daySlidePrev 0.34s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)) both;
 }
 .food-mode-morph {
   animation: foodModeMorph 0.32s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)) both;
 }
 .food-header-next {
-  animation: foodCalLabelNext 0.24s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)) both;
+  animation: foodCalLabelNext 0.26s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)) both;
 }
 .food-header-prev {
-  animation: foodCalLabelPrev 0.24s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)) both;
+  animation: foodCalLabelPrev 0.26s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)) both;
 }
 
 .palette-card {
@@ -1319,10 +1337,110 @@ body {
   -webkit-backdrop-filter: var(--glass-backdrop-filter) !important;
   backdrop-filter: var(--glass-backdrop-filter) !important;
 }
-#foodPhotoModal {
-  background-color: rgba(2, 6, 23, 0.68) !important;
-  -webkit-backdrop-filter: saturate(135%) blur(14px) !important;
-  backdrop-filter: saturate(135%) blur(14px) !important;
+.food-lightbox-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  background: color-mix(in oklab, var(--palette-page-bg, #f4f7fd) 86%, transparent);
+  -webkit-backdrop-filter: saturate(165%) blur(24px);
+  backdrop-filter: saturate(165%) blur(24px);
+  touch-action: none;
+  overscroll-behavior: contain;
+  user-select: none;
+  -webkit-user-select: none;
+  opacity: 0;
+  transition: opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.dark .food-lightbox-overlay {
+  background: color-mix(in oklab, var(--palette-page-bg-dark, #05060b) 88%, transparent);
+}
+.food-lightbox-overlay.is-open {
+  opacity: 1;
+}
+.food-lightbox-overlay.hidden {
+  display: none !important;
+}
+.food-lightbox-shell {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.food-lightbox-topbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: max(0.875rem, env(safe-area-inset-top, 0px)) max(0.875rem, env(safe-area-inset-right, 0px)) 0.5rem max(0.875rem, env(safe-area-inset-left, 0px));
+  pointer-events: none;
+  opacity: 0;
+  transform: translate3d(0, -10px, 0);
+  transition: opacity 0.24s ease 0.08s, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1) 0.08s;
+}
+.food-lightbox-overlay.is-open .food-lightbox-topbar {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+.food-lightbox-topbar > * {
+  pointer-events: auto;
+}
+.food-lightbox-stage {
+  position: relative;
+  z-index: 1;
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(3.75rem, calc(env(safe-area-inset-top, 0px) + 3rem)) 0.5rem max(1.5rem, env(safe-area-inset-bottom, 0px));
+  overflow: hidden;
+  touch-action: none;
+  cursor: zoom-in;
+}
+.food-lightbox-overlay.is-zoomed .food-lightbox-stage {
+  cursor: grab;
+}
+.food-lightbox-stage.is-dragging {
+  cursor: grabbing !important;
+}
+.food-lightbox-img {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  transform-origin: center center;
+  will-change: transform;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  border-radius: 14px;
+  box-shadow: 0 22px 54px -18px rgba(15, 23, 42, 0.26);
+}
+.dark .food-lightbox-img {
+  box-shadow: 0 24px 60px -16px rgba(0, 0, 0, 0.68);
+}
+.food-lightbox-overlay.is-zoomed .food-lightbox-img {
+  border-radius: 4px;
+}
+.food-lightbox-overlay.is-chrome-hidden .food-lightbox-topbar {
+  opacity: 0;
+  transform: translate3d(0, -14px, 0);
+  transition-delay: 0s;
+  pointer-events: none;
+}
+.food-lightbox-overlay.is-chrome-hidden .food-lightbox-topbar > * {
+  pointer-events: none;
 }
 .ios-safe-modal {
   padding-top: max(0.75rem, env(safe-area-inset-top, 0px)) !important;
@@ -1473,10 +1591,6 @@ body {
   max-height: 55vh;
   max-height: 55dvh;
 }
-#foodPhotoModalImg {
-  max-height: 62vh;
-  max-height: 62dvh;
-}
 /* Native iOS Search Bar */
 .ios-search-row {
   display: flex;
@@ -1488,20 +1602,55 @@ body {
   flex: 1;
   min-width: 0;
 }
+.ios-search-field > svg {
+  transition: color 0.22s ease, transform 0.24s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1));
+}
+.ios-search-field:focus-within > svg {
+  color: var(--palette-accent-active-light, #2563eb);
+  transform: scale(1.06);
+}
+.dark .ios-search-field:focus-within > svg {
+  color: var(--palette-accent-active-dark, #60a5fa);
+}
 .ios-search-input {
   -webkit-appearance: none;
   appearance: none;
-  transition: box-shadow 0.22s cubic-bezier(0.32, 0.72, 0, 1), background-color 0.2s ease;
+  transition:
+    box-shadow 0.26s cubic-bezier(0.32, 0.72, 0, 1),
+    border-color 0.24s ease,
+    background-color 0.2s ease;
 }
 .ios-search-input::-webkit-search-cancel-button {
   -webkit-appearance: none;
   appearance: none;
 }
 .ios-search-input:focus {
-  box-shadow: 0 0 0 2.5px color-mix(in oklab, var(--palette-accent, #2563eb) 32%, transparent);
+  border-color: color-mix(in oklab, var(--palette-accent, #2563eb) 46%, rgba(255, 255, 255, 0.65));
+  box-shadow:
+    0 0 0 2.5px color-mix(in oklab, var(--palette-accent, #2563eb) 22%, transparent),
+    0 6px 20px -6px color-mix(in oklab, var(--palette-accent, #2563eb) 34%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.72);
 }
 .dark .ios-search-input:focus {
-  box-shadow: 0 0 0 2.5px color-mix(in oklab, var(--palette-accent-active-dark, #60a5fa) 40%, transparent);
+  border-color: color-mix(in oklab, var(--palette-accent-active-dark, #60a5fa) 52%, rgba(255, 255, 255, 0.14));
+  box-shadow:
+    0 0 0 2.5px color-mix(in oklab, var(--palette-accent-active-dark, #60a5fa) 28%, transparent),
+    0 8px 24px -6px color-mix(in oklab, var(--palette-accent-active-dark, #60a5fa) 32%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+@keyframes searchCardReflowIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+.search-reflow-in {
+  animation: searchCardReflowIn 0.26s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)) both;
+  animation-delay: var(--search-enter-delay, 0ms);
 }
 .ios-search-clear {
   position: absolute;
@@ -2331,6 +2480,15 @@ html.dark .instructor-inline-btn:focus-visible {
   pointer-events: none !important;
   transition: none !important;
 }
+.ios-ctx-source-returning {
+  pointer-events: none !important;
+  transition: none !important;
+}
+.ios-ctx-source-lifted .food-card-img,
+.ios-ctx-source-returning .food-card-img {
+  transform: none !important;
+  transition: none !important;
+}
 .ios-ctx-overlay {
   position: fixed;
   inset: 0;
@@ -2416,29 +2574,93 @@ html.dark .instructor-inline-btn:focus-visible {
   -webkit-user-select: none;
   transform-origin: center center;
   will-change: transform;
+  contain: layout style paint;
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
   transition: none !important;
+}
+.ios-ctx-peek::before {
+  display: none !important;
+}
+.ios-ctx-peek .food-card-img {
+  opacity: 1 !important;
+  transform: none !important;
+  transition: none !important;
+}
+.ios-ctx-overlay.is-ctx-closing .ios-ctx-menu,
+.ios-ctx-overlay.is-ctx-closing .ios-ctx-date-pill {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
 }
 .ios-ctx-peek.ios-ctx-peek-slot {
   border-radius: 18px;
 }
+.ios-ctx-stack.is-food-ctx {
+  width: min(22rem, 100%);
+  max-width: min(22rem, 100%);
+  gap: 0.75rem;
+}
+.ios-ctx-stack.is-food-ctx .ios-ctx-peek.ios-ctx-peek-food-card {
+  width: 100%;
+  max-width: 100%;
+  align-self: stretch;
+  border-radius: 1.25rem;
+  padding: 0;
+  overflow: hidden;
+}
+.ios-ctx-stack.is-food-ctx .ios-ctx-menu {
+  width: 100%;
+  max-width: 100%;
+  align-self: stretch;
+}
 .ios-ctx-peek.ios-ctx-peek-food-card {
-  border-radius: 1rem;
-  padding: 0.875rem;
+  width: 100%;
+  max-width: min(22rem, 100%);
+  align-self: center;
+  border-radius: 1.25rem;
+  padding: 0;
+  overflow: hidden;
 }
 .ios-ctx-food-photo-wrap {
+  position: relative;
   width: 100%;
-  aspect-ratio: 16 / 9;
-  border-radius: 1rem;
+  aspect-ratio: 16 / 10;
+  border-radius: 0;
   overflow: hidden;
-  background: rgba(148, 163, 184, 0.14);
+  background: var(--glass-sub-bg);
+}
+.ios-ctx-food-photo-wrap[data-ios-ctx-photo="1"] {
+  pointer-events: auto;
+  cursor: zoom-in;
+}
+.ios-ctx-food-photo-wrap[data-ios-ctx-photo="1"]:active .ios-ctx-food-photo {
+  transform: scale(0.985);
+}
+.ios-ctx-food-photo-badge {
+  position: absolute;
+  right: 0.625rem;
+  bottom: 0.625rem;
+  width: 1.875rem;
+  height: 1.875rem;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(15, 23, 42, 0.48);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  pointer-events: none;
 }
 .ios-ctx-food-photo {
   width: 100%;
   height: 100%;
   object-fit: cover;
   display: block;
+  transition: transform 0.18s ease;
 }
 .ios-ctx-menu {
   width: 100%;
