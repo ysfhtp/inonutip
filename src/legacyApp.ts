@@ -7680,6 +7680,50 @@ export function initInonuApp() {
     a.remove();
   }
 
+  function isAndroidDevice() {
+    return /android/i.test(navigator.userAgent || '');
+  }
+
+  function isTopLevelWindow() {
+    try {
+      return window.self === window.top;
+    } catch {
+      return false;
+    }
+  }
+
+  function buildAndroidPdfOpenWithIntentUrl(rawUrl) {
+    try {
+      const u = new URL(rawUrl, window.location.href);
+      if (u.protocol !== 'https:' && u.protocol !== 'http:') return '';
+      const scheme = u.protocol.replace(':', '');
+      const hostAndPath = `${u.host}${u.pathname}${u.search}`;
+      const fallback = encodeURIComponent(u.toString());
+      return `intent://${hostAndPath}#Intent;scheme=${scheme};action=android.intent.action.VIEW;type=application/pdf;S.browser_fallback_url=${fallback};end`;
+    } catch {
+      return '';
+    }
+  }
+
+  function configurePdfDownloadOpenLink(openLink, namedOpenHref) {
+    if (!openLink) return;
+    const isHttpUrl = Boolean(namedOpenHref && /^https?:\/\//i.test(namedOpenHref));
+    const intentUrl = isAndroidDevice() && isHttpUrl && isTopLevelWindow()
+      ? buildAndroidPdfOpenWithIntentUrl(namedOpenHref)
+      : '';
+    openLink.removeAttribute('download');
+    openLink.target = '_blank';
+    openLink.rel = 'noopener noreferrer';
+    if (intentUrl) {
+      openLink.href = intentUrl;
+      openLink.dataset.useNativeIntent = '1';
+    } else {
+      openLink.href = namedOpenHref || '#';
+      openLink.dataset.useNativeIntent = '0';
+    }
+    openLink.textContent = state.lang === 'en' ? 'Open' : 'Aç';
+  }
+
   function triggerBlobDownloadWithReadyBanner(blob, fileName, displayTitle, triggerAnchorClick = true, directOpenUrl = '') {
     if (activePdfDownloadBlobUrl) {
       const staleUrl = activePdfDownloadBlobUrl;
@@ -7704,11 +7748,7 @@ export function initInonuApp() {
     const progWrap = document.getElementById('pdfDownloadProgressWrap');
     const readyWrap = document.getElementById('pdfDownloadReadyActions');
 
-    if (openLink) {
-      openLink.href = activePdfDownloadExternalUrl || '#';
-      openLink.removeAttribute('download');
-      openLink.textContent = state.lang === 'en' ? 'Open' : 'Aç';
-    }
+    configurePdfDownloadOpenLink(openLink, activePdfDownloadExternalUrl);
     if (shareBtn) {
       shareBtn.textContent = state.lang === 'en' ? 'Share' : 'Paylaş';
     }
@@ -7769,11 +7809,7 @@ export function initInonuApp() {
     const progWrap = document.getElementById('pdfDownloadProgressWrap');
     const readyWrap = document.getElementById('pdfDownloadReadyActions');
 
-    if (openLink) {
-      openLink.href = namedOpenHref || '#';
-      openLink.removeAttribute('download');
-      openLink.textContent = state.lang === 'en' ? 'Open' : 'Aç';
-    }
+    configurePdfDownloadOpenLink(openLink, namedOpenHref);
     if (shareBtn) {
       shareBtn.textContent = state.lang === 'en' ? 'Share' : 'Paylaş';
     }
@@ -7825,6 +7861,13 @@ export function initInonuApp() {
   }
 
   function handlePdfBannerOpenClick(e) {
+    const openLinkEl = (e && e.currentTarget) || document.getElementById('pdfDownloadOpenLink');
+    // On Android (top-level browser/PWA), let the real user-gestured <a href="intent://...ACTION_VIEW;type=application/pdf"> launch Android's native "Birlikte aç" app chooser
+    if (openLinkEl && openLinkEl.dataset && openLinkEl.dataset.useNativeIntent === '1') {
+      schedulePdfDownloadBannerAutoHide(6500);
+      return;
+    }
+
     if (e) e.preventDefault();
     const blob = activePdfDownloadBlob;
     const extUrl = activePdfDownloadExternalUrl;
@@ -7832,7 +7875,7 @@ export function initInonuApp() {
     const title = activePdfDownloadTitle || fileName;
     const viewer = (window as any).__INONU_PDF_VIEWER__;
 
-    // On mobile/touch devices, invoke native OS chooser ("Birlikte Aç / Paylaş" sheet) directly with the named PDF file
+    // On iOS / touch browsers without Android intent:// (or blob-only cached PDFs), invoke OS chooser directly with the named PDF file
     if (blob && typeof navigator.share === 'function') {
       const pdfFile = createShareablePdfFile(blob, fileName);
       if (pdfFile) {

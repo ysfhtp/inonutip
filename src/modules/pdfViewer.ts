@@ -46,7 +46,7 @@ function ensureViewerModal(): HTMLElement {
   overlay.setAttribute('aria-hidden', 'true');
   overlay.innerHTML = `
     <div id="pdfViewerCard" class="pdf-viewer-card ios-glass" role="dialog" aria-modal="true" aria-labelledby="pdfViewerTitle">
-      <div class="sheet-grabber-wrap sm:hidden" aria-hidden="true"><span class="bs-grabber"></span></div>
+      <div class="sheet-grabber-wrap" aria-hidden="true"><span class="bs-grabber"></span></div>
       <div class="pdf-viewer-topbar">
         <div class="min-w-0 flex-1">
           <h3 id="pdfViewerTitle" class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">PDF Önizleme</h3>
@@ -96,6 +96,20 @@ async function disposePdfDoc(doc: pdfjsLib.PDFDocumentProxy | null): Promise<voi
   }
 }
 
+function resetViewerDragStyles(): void {
+  const overlay = document.getElementById('pdfViewerModal');
+  const card = document.getElementById('pdfViewerCard');
+  if (overlay) {
+    overlay.style.removeProperty('opacity');
+    overlay.style.removeProperty('transition');
+  }
+  if (card) {
+    card.style.removeProperty('transform');
+    card.style.removeProperty('transition');
+    card.classList.remove('is-sheet-dragging', 'is-sheet-snapping', 'is-sheet-dismissing');
+  }
+}
+
 function closePdfViewer(): void {
   if (!modalOpen) return;
   modalOpen = false;
@@ -111,6 +125,7 @@ function closePdfViewer(): void {
     window.setTimeout(() => {
       if (!modalOpen) {
         overlay.classList.add('hidden');
+        resetViewerDragStyles();
         const pagesEl = document.getElementById('pdfViewerPages');
         if (pagesEl) {
           pagesEl.innerHTML = '';
@@ -235,6 +250,7 @@ export async function openPdfPreview(opts: PdfViewerOpenOptions): Promise<void> 
   }
 
   updateLabels();
+  resetViewerDragStyles();
   modalOpen = true;
   overlay.classList.remove('hidden', 'is-open');
   overlay.setAttribute('aria-hidden', 'false');
@@ -304,10 +320,170 @@ export async function openPdfPreview(opts: PdfViewerOpenOptions): Promise<void> 
   }
 }
 
+function attachPdfViewerSwipeToDismiss(overlay: HTMLElement): void {
+  const card = document.getElementById('pdfViewerCard');
+  if (!card || card.dataset.pdfSwipeBound === '1') return;
+  card.dataset.pdfSwipeBound = '1';
+
+  let tracking = false;
+  let dragging = false;
+  let dismissing = false;
+  let startX = 0;
+  let startY = 0;
+  let startTime = 0;
+  let currentDy = 0;
+  let dragRaf = 0;
+
+  const isScrollAtTop = (targetEl: HTMLElement | null): boolean => {
+    const pagesEl = document.getElementById('pdfViewerPages');
+    if (pagesEl && pagesEl.scrollTop > 2) return false;
+    let node: HTMLElement | null = targetEl;
+    while (node && node !== card) {
+      if (node.scrollTop > 2) return false;
+      node = node.parentElement;
+    }
+    return true;
+  };
+
+  const flushDrag = () => {
+    dragRaf = 0;
+    if (!dragging) return;
+    card.style.transform = `translate3d(0, ${currentDy.toFixed(1)}px, 0)`;
+    const progress = Math.max(0, Math.min(1, currentDy / 420));
+    overlay.style.opacity = `${Math.max(0.18, 1 - progress * 0.82).toFixed(3)}`;
+  };
+
+  const beginTrack = (clientX: number, clientY: number, target: HTMLElement | null, allowBody: boolean): boolean => {
+    if (dismissing || !modalOpen) return false;
+    const onGrabOrHeader = Boolean(target?.closest('.sheet-grabber-wrap, .pdf-viewer-topbar'));
+    if (onGrabOrHeader) {
+      if (target?.closest('button, a, input, textarea, select')) return false;
+    } else {
+      if (!allowBody) return false;
+      if (target?.closest('button, a, input, textarea, select')) return false;
+      if (!isScrollAtTop(target)) return false;
+    }
+    tracking = true;
+    dragging = false;
+    startX = clientX;
+    startY = clientY;
+    startTime = Date.now();
+    currentDy = 0;
+    return true;
+  };
+
+  const moveTrack = (clientX: number, clientY: number, cancelable: boolean, preventDefault: () => void) => {
+    if (!tracking || dismissing) return;
+    const dx = Math.abs(clientX - startX);
+    const dy = clientY - startY;
+    if (!dragging) {
+      if (Math.abs(dy) < 6 && dx < 6) return;
+      if (dx > Math.abs(dy) * 0.9 || dy < -4) {
+        tracking = false;
+        return;
+      }
+      dragging = true;
+      overlay.style.transition = 'none';
+      card.classList.remove('is-sheet-snapping', 'is-sheet-dismissing');
+      card.classList.add('is-sheet-dragging');
+    }
+    if (dy <= 0) {
+      currentDy = dy * 0.14;
+    } else {
+      currentDy = dy;
+      if (cancelable) preventDefault();
+    }
+    if (!dragRaf) {
+      dragRaf = requestAnimationFrame(flushDrag);
+    }
+  };
+
+  const endTrack = () => {
+    tracking = false;
+    if (!dragging) return;
+    dragging = false;
+    if (dragRaf) {
+      cancelAnimationFrame(dragRaf);
+      dragRaf = 0;
+      card.style.transform = `translate3d(0, ${currentDy.toFixed(1)}px, 0)`;
+    }
+    card.classList.remove('is-sheet-dragging');
+    const elapsed = Math.max(1, Date.now() - startTime);
+    const velocity = currentDy / elapsed;
+    if (currentDy > 82 || (currentDy > 34 && velocity > 0.4)) {
+      dismissing = true;
+      getBridge()?.triggerHaptic('light');
+      card.classList.add('is-sheet-dismissing');
+      overlay.style.transition = 'opacity 0.22s ease';
+      requestAnimationFrame(() => {
+        card.style.transform = 'translate3d(0, 105%, 0)';
+        overlay.style.opacity = '0';
+      });
+      window.setTimeout(() => {
+        dismissing = false;
+        closePdfViewer();
+      }, 210);
+    } else {
+      card.classList.add('is-sheet-snapping');
+      overlay.style.transition = 'opacity 0.26s ease';
+      card.style.transform = 'translate3d(0, 0, 0)';
+      overlay.style.opacity = '1';
+      window.setTimeout(() => {
+        if (!dragging && !dismissing) {
+          resetViewerDragStyles();
+        }
+      }, 280);
+    }
+  };
+
+  card.addEventListener(
+    'touchstart',
+    (e) => {
+      if (!e.touches || e.touches.length !== 1) return;
+      beginTrack(e.touches[0].clientX, e.touches[0].clientY, e.target as HTMLElement | null, true);
+    },
+    { passive: true }
+  );
+
+  card.addEventListener(
+    'touchmove',
+    (e) => {
+      if (!e.touches || e.touches.length !== 1) {
+        if (tracking || dragging) endTrack();
+        return;
+      }
+      moveTrack(e.touches[0].clientX, e.touches[0].clientY, e.cancelable, () => e.preventDefault());
+    },
+    { passive: false }
+  );
+
+  card.addEventListener('touchend', endTrack, { passive: true });
+  card.addEventListener('touchcancel', endTrack, { passive: true });
+
+  // Also support pointer/mouse drag down from grabber or topbar
+  let mouseTracking = false;
+  card.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    if (beginTrack(e.clientX, e.clientY, e.target as HTMLElement | null, false)) {
+      mouseTracking = true;
+    }
+  });
+  window.addEventListener('mousemove', (e) => {
+    if (!mouseTracking) return;
+    moveTrack(e.clientX, e.clientY, true, () => e.preventDefault());
+  });
+  window.addEventListener('mouseup', () => {
+    if (!mouseTracking) return;
+    mouseTracking = false;
+    endTrack();
+  });
+}
+
 export function initPdfViewer(): void {
   if (initialized) return;
   initialized = true;
   const overlay = ensureViewerModal();
+  attachPdfViewerSwipeToDismiss(overlay);
 
   document.getElementById('btnClosePdfViewer')?.addEventListener('click', closePdfViewer);
   overlay.addEventListener('click', (e) => {
