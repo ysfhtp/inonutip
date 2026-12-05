@@ -1027,7 +1027,7 @@ body {
 @keyframes toastIn {
   from {
     opacity: 0;
-    transform: translate3d(-50%, 16px, 0) scale(0.92);
+    transform: translate3d(-50%, 14px, 0) scale(0.95);
   }
   to {
     opacity: 1;
@@ -1041,15 +1041,15 @@ body {
   }
   to {
     opacity: 0;
-    transform: translate3d(-50%, 10px, 0) scale(0.95);
+    transform: translate3d(-50%, 10px, 0) scale(0.96);
   }
 }
 .ios-toast {
   transform: translate3d(-50%, 0, 0);
   will-change: transform, opacity;
 }
-.ios-toast-in { animation: toastIn 0.38s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)) forwards; }
-.ios-toast-out { animation: toastOut 0.2s ease-in forwards; }
+.ios-toast-in { animation: toastIn 0.3s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)) forwards; }
+.ios-toast-out { animation: toastOut 0.18s ease-in forwards; }
 
 @keyframes iosSpin {
   from { transform: rotate(0deg); }
@@ -1324,12 +1324,36 @@ body {
 /* #appNav positioning is handled above in #appNav rules */
 #toastBanner,
 #pdfDownloadBanner {
+  position: fixed !important;
+  left: 50% !important;
+  right: auto !important;
   bottom: calc(5.75rem + env(safe-area-inset-bottom, 0px));
   background: var(--glass-chrome-bg);
   -webkit-backdrop-filter: var(--glass-chrome-filter);
   backdrop-filter: var(--glass-chrome-filter);
   border-color: var(--glass-chrome-border);
   box-shadow: var(--glass-chrome-shadow);
+  box-sizing: border-box;
+}
+#toastBanner {
+  z-index: 120;
+  width: max-content;
+  max-width: min(calc(100vw - 2rem), 380px);
+  padding: 0.55rem 1rem;
+  border-radius: 1rem;
+  text-align: center;
+  line-height: 1.35;
+  overflow-wrap: break-word;
+  transition: bottom 0.22s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1));
+}
+#toastBanner.toast-above-pdf-banner {
+  bottom: calc(10.5rem + env(safe-area-inset-bottom, 0px));
+}
+#pdfDownloadBanner {
+  z-index: 110;
+  width: min(calc(100vw - 1.5rem), 420px);
+  max-width: calc(100vw - 1.5rem);
+  transform: translate3d(-50%, 0, 0);
 }
 .ios-safe-modal,
 #adminModal {
@@ -2175,14 +2199,39 @@ body {
 .slot-meta-row {
   min-width: 0;
 }
+.slot-actions-col {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.slot-pdf-action-btn {
+  overflow: visible !important;
+}
+.slot-pdf-cached-dot {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: #10b981;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.24);
+  border: 1.5px solid rgba(255, 255, 255, 0.94);
+  pointer-events: none;
+}
+.dark .slot-pdf-cached-dot {
+  border-color: rgba(15, 23, 42, 0.92);
+}
 @media (max-width: 360px) {
   .slot-card-row {
-    gap: 0.5rem;
+    gap: 0.45rem;
   }
-  .slot-pdf-wrap {
-    width: 100%;
-    margin-left: 0 !important;
-    margin-top: 0.3rem;
+  .slot-actions-col {
+    gap: 0.2rem;
   }
 }
 
@@ -3638,21 +3687,18 @@ html[data-card-density="compact"] .slot-tilt-card .slot-meta-row p {
   font-size: 11px;
   line-height: 1.25;
 }
-html[data-card-density="compact"] .slot-tilt-card .slot-pdf-wrap {
-  margin-top: 0.25rem;
-  gap: 0.3rem;
+html[data-card-density="compact"] .slot-tilt-card .slot-actions-col .slot-pdf-action-btn {
+  height: 1.875rem;
+  padding: 0 0.45rem;
+  border-radius: 0.75rem;
+  font-size: 10px;
 }
-html[data-card-density="compact"] .slot-tilt-card .slot-pdf-wrap > button {
-  padding: 0.18rem 0.55rem;
-  font-size: 10.5px;
-  min-height: 24px;
-}
-html[data-card-density="compact"] .slot-tilt-card .slot-card-row > button:last-child {
+html[data-card-density="compact"] .slot-tilt-card .slot-actions-col .slot-note-btn {
   width: 1.875rem;
   height: 1.875rem;
   border-radius: 0.75rem;
 }
-html[data-card-density="compact"] .slot-tilt-card .slot-card-row > button:last-child svg {
+html[data-card-density="compact"] .slot-tilt-card .slot-actions-col .slot-note-btn svg {
   width: 1rem;
   height: 1rem;
 }
@@ -3976,6 +4022,160 @@ html, body {
 .weekly-compact-slot.is-cancelled {
   opacity: 0.55;
   text-decoration: line-through;
+}
+
+/* ==================== ADMIN LONG-PRESS PDF DELETE SUB-PANE ==================== */
+.ios-ctx-pdf-del-list {
+  display: flex;
+  flex-direction: column;
+  max-height: min(44dvh, 280px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.ios-ctx-pdf-del-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 0.5px solid rgba(148, 163, 184, 0.22);
+}
+.dark .ios-ctx-pdf-del-item {
+  border-bottom-color: rgba(148, 163, 184, 0.14);
+}
+.ios-ctx-pdf-del-item:last-child {
+  border-bottom: 0;
+}
+.ios-ctx-pdf-del-btn {
+  flex-shrink: 0;
+  min-height: 32px;
+  padding: 4px 12px;
+  border-radius: 9999px;
+  border: 1px solid rgba(244, 63, 94, 0.34);
+  background: rgba(244, 63, 94, 0.14);
+  color: #e11d48;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease, transform 0.14s ease, border-color 0.16s ease;
+}
+.dark .ios-ctx-pdf-del-btn {
+  background: rgba(244, 63, 94, 0.22);
+  color: #fda4af;
+  border-color: rgba(251, 113, 133, 0.36);
+}
+.ios-ctx-pdf-del-btn.is-armed {
+  background: #e11d48;
+  color: #ffffff;
+  border-color: #e11d48;
+}
+.dark .ios-ctx-pdf-del-btn.is-armed {
+  background: #f43f5e;
+  color: #ffffff;
+  border-color: #f43f5e;
+}
+.ios-ctx-pdf-del-btn:disabled {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+/* ==================== CROSS-DEVICE RESPONSIVE OPTIMIZATION ==================== */
+.ios-ctx-overlay {
+  padding: max(12px, env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px));
+}
+.ios-ctx-stack {
+  max-width: min(42rem, calc(100vw - 24px));
+}
+.ios-ctx-menu {
+  max-width: min(320px, calc(100vw - 24px));
+  max-height: min(62dvh, 480px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Prevent accidental horizontal overflow across all screen widths */
+.slot-card-row,
+.slot-card-row > div,
+.ios-safe-modal > div,
+#adminModalCard,
+#adminSlotQuickStage,
+#adminSlotQuickCard {
+  min-width: 0;
+}
+
+#adminSlotQuickCard {
+  max-width: min(320px, calc(100vw - 24px));
+  max-height: min(68dvh, 520px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Extra-narrow phones (<= 375px) & narrow split-screen panes */
+@media (max-width: 375px) {
+  .slot-card-row {
+    gap: 0.5rem !important;
+  }
+  .slot-actions-col {
+    gap: 4px !important;
+  }
+  .slot-pdf-action-btn {
+    padding: 0 6px !important;
+    font-size: 9.5px !important;
+  }
+  .ios-ctx-row {
+    padding: 11.5px 13px;
+  }
+  .ios-ctx-row-label {
+    font-size: 13.5px;
+  }
+  #appHeader .max-w-3xl,
+  main.max-w-3xl {
+    padding-left: 0.625rem;
+    padding-right: 0.625rem;
+  }
+}
+
+/* Mobile landscape & short-height viewports */
+@media (max-height: 540px) {
+  .ios-safe-modal.ios-sheet-modal > .ios-sheet-card,
+  #adminModalCard,
+  .pdf-arch-card,
+  .pdf-viewer-card {
+    max-height: calc(100dvh - 12px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
+  }
+  .ios-ctx-menu {
+    max-height: 54dvh;
+  }
+  .ios-ctx-pdf-del-list {
+    max-height: 32dvh;
+  }
+  .ios-ctx-row {
+    padding: 10px 14px;
+  }
+}
+
+/* Tablet & Desktop comfortable layout enhancements */
+@media (min-width: 768px) {
+  .ios-safe-modal:not(.hidden) {
+    padding-left: max(1.5rem, env(safe-area-inset-left, 0px));
+    padding-right: max(1.5rem, env(safe-area-inset-right, 0px));
+  }
+  #adminModalCard {
+    max-width: min(56rem, calc(100vw - 3rem));
+  }
+  .weekly-compact-grid {
+    gap: 12px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .weekly-compact-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
 }
 
 

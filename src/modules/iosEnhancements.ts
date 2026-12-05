@@ -377,9 +377,11 @@ function initStudentSlotContextMenu(): {
   openFood: (dish: BridgeFoodDish, originEl?: HTMLElement | null) => void;
   close: () => void;
 } {
-  let activePane: 'main' | 'admin' = 'main';
+  let activePane: 'main' | 'admin' | 'admin-pdfs' = 'main';
   let activeCtxType: 'slot' | 'food' | null = null;
   let adminBusy = false;
+  let confirmDeleteMatId: string | null = null;
+  let pdfPaneReturnTarget: 'main' | 'admin' = 'admin';
   let peekAnim: Animation | null = null;
   let peekFadeAnim: Animation | null = null;
   let foodBodyFadeAnim: Animation | null = null;
@@ -532,6 +534,7 @@ function initStudentSlotContextMenu(): {
     ctxOpen = false;
     activePane = 'main';
     adminBusy = false;
+    confirmDeleteMatId = null;
     activeCtxSlot = null;
     activeCtxFood = null;
 
@@ -815,6 +818,18 @@ function initStudentSlotContextMenu(): {
       iconTone: 'text-emerald-600 dark:text-emerald-400',
     });
 
+    if (isAdmin && pdfCount > 0 && bridge.deleteLessonMaterialById) {
+      rows.push({
+        action: 'admin-delete-pdfs-direct',
+        label: isEn ? 'Delete Lesson PDF' : 'PDF Sil',
+        badge: `${pdfCount} PDF`,
+        labelTone: 'text-rose-600 dark:text-rose-400',
+        icon: '<svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>',
+        iconTone: 'text-rose-600 dark:text-rose-400',
+        dividerBefore: true,
+      });
+    }
+
     if (isAdmin && bridge.runAdminSlotQuickAction) {
       rows.push({
         action: 'admin-subpane',
@@ -822,7 +837,7 @@ function initStudentSlotContextMenu(): {
         labelTone: 'text-amber-600 dark:text-amber-400',
         icon: '<svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>',
         iconTone: 'text-amber-600 dark:text-amber-400',
-        dividerBefore: true,
+        dividerBefore: !(isAdmin && pdfCount > 0 && bridge.deleteLessonMaterialById),
       });
     }
 
@@ -830,13 +845,15 @@ function initStudentSlotContextMenu(): {
     menuEl.innerHTML = `<div class="ios-ctx-pane${animClass}">${renderRowsHtml(rows, isEn)}</div>`;
   };
 
-  const renderSlotAdminPane = (slot: BridgeScheduleSlot) => {
+  const renderSlotAdminPane = (slot: BridgeScheduleSlot, animDir: 'right' | 'left' = 'right') => {
     const bridge = getBridge();
     if (!bridge) return;
     activePane = 'admin';
+    confirmDeleteMatId = null;
     const isEn = bridge.getState().lang === 'en';
     const cancelInfo = bridge.getSlotAdminCancelInfo ? bridge.getSlotAdminCancelInfo(slot) : { isCancelled: false, reason: '' };
     const isCancelled = cancelInfo.isCancelled;
+    const pdfCount = bridge.getMaterialsCountForSlot(slot);
 
     const headerBarHtml = `
       <div class="ios-ctx-subhead">
@@ -885,15 +902,91 @@ function initStudentSlotContextMenu(): {
         icon: '<svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>',
         iconTone: 'text-slate-600 dark:text-slate-300',
       },
-      {
-        action: 'admin-announce',
-        label: isEn ? 'Post Announcement for Lesson' : 'Bu Ders İçin Duyuru Geç',
-        icon: '<svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z"/></svg>',
-        iconTone: 'text-slate-600 dark:text-slate-300',
-      },
     ];
 
-    menuEl.innerHTML = `<div class="ios-ctx-pane ios-ctx-pane-in-right">${headerBarHtml}${reasonInputHtml}${renderRowsHtml(adminRows, isEn)}</div>`;
+    if (pdfCount > 0 && bridge.deleteLessonMaterialById) {
+      adminRows.push({
+        action: 'admin-delete-pdfs',
+        label: isEn ? 'Delete Lesson PDF' : 'Bu Dersten PDF Sil',
+        badge: `${pdfCount} PDF`,
+        labelTone: 'text-rose-600 dark:text-rose-400',
+        icon: '<svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>',
+        iconTone: 'text-rose-600 dark:text-rose-400',
+      });
+    }
+
+    adminRows.push({
+      action: 'admin-announce',
+      label: isEn ? 'Post Announcement for Lesson' : 'Bu Ders İçin Duyuru Geç',
+      icon: '<svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z"/></svg>',
+      iconTone: 'text-slate-600 dark:text-slate-300',
+    });
+
+    const animClass = animDir === 'left' ? ' ios-ctx-pane-in-left' : ' ios-ctx-pane-in-right';
+    menuEl.innerHTML = `<div class="ios-ctx-pane${animClass}">${headerBarHtml}${reasonInputHtml}${renderRowsHtml(adminRows, isEn)}</div>`;
+  };
+
+  const formatCtxBytes = (bytes?: number): string => {
+    const n = Number(bytes) || 0;
+    if (n <= 0) return '';
+    if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`;
+    return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  };
+
+  const renderSlotAdminPdfsPane = (slot: BridgeScheduleSlot, animate = true) => {
+    const bridge = getBridge();
+    if (!bridge) return;
+    activePane = 'admin-pdfs';
+    const isEn = bridge.getState().lang === 'en';
+    const mats = bridge.getMaterialsForSlot ? bridge.getMaterialsForSlot(slot) : [];
+
+    const headerBarHtml = `
+      <div class="ios-ctx-subhead">
+        <button type="button" data-ios-ctx-action="admin-pdfs-back" class="ios-ctx-back-btn">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+          <span>${isEn ? 'Back' : 'Geri'}</span>
+        </button>
+        <span class="ios-ctx-subhead-title text-rose-600 dark:text-rose-400">${isEn ? 'Delete PDF' : 'PDF Sil'}</span>
+      </div>
+    `;
+
+    const bodyHtml =
+      mats.length === 0
+        ? `<div class="px-4 py-5 text-center text-xs font-medium text-slate-500 dark:text-slate-400">${isEn ? 'No PDFs attached to this lesson.' : 'Bu derste kayıtlı PDF yok.'}</div>`
+        : `<div class="ios-ctx-pdf-del-list">${mats
+            .map((m) => {
+              const isConfirming = confirmDeleteMatId === m.id;
+              const sizeStr = formatCtxBytes(m.fileSize);
+              const sub = [m.pdfName && m.pdfName !== m.title ? m.pdfName : '', sizeStr].filter(Boolean).join(' · ');
+              return `
+                <div class="ios-ctx-pdf-del-item">
+                  <div class="min-w-0 flex-1">
+                    <div class="text-[13px] font-semibold text-slate-900 dark:text-white truncate">${escapeHtml(m.title || m.pdfName || 'PDF')}</div>
+                    ${sub ? `<div class="text-[10.5px] text-slate-500 dark:text-slate-400 truncate tabular-nums">${escapeHtml(sub)}</div>` : ''}
+                  </div>
+                  <button
+                    type="button"
+                    data-ios-ctx-action="admin-delete-pdf-item"
+                    data-mat-id="${escapeHtml(m.id)}"
+                    data-mat-url="${escapeHtml(m.url || '')}"
+                    class="ios-press ios-ctx-pdf-del-btn${isConfirming ? ' is-armed' : ''}"
+                  >${isConfirming ? (isEn ? 'Confirm?' : 'Emin misin?') : isEn ? 'Delete' : 'Sil'}</button>
+                </div>
+              `;
+            })
+            .join('')}</div>`;
+
+    const footerHtml = `
+      <div class="ios-ctx-footer">
+        <button type="button" data-ios-ctx-action="close" class="ios-ctx-row wa-ctx-row ios-ctx-row-cancel">
+          <span class="text-[13.5px] font-medium text-slate-500 dark:text-slate-400">${isEn ? 'Done' : 'Kapat'}</span>
+          <span class="text-slate-400 shrink-0 text-xs font-bold">✕</span>
+        </button>
+      </div>
+    `;
+
+    const animClass = animate ? ' ios-ctx-pane-in-right' : '';
+    menuEl.innerHTML = `<div class="ios-ctx-pane${animClass}">${headerBarHtml}${bodyHtml}${footerHtml}</div>`;
   };
 
   const revealOverlay = (originEl?: HTMLElement | null, widthMode: 'stack' | 'food' | 'default' = 'default') => {
@@ -1314,10 +1407,10 @@ function initStudentSlotContextMenu(): {
       return;
     }
 
-    // Seamless in-place sub-pane switching for Admin Quick Actions
+    // Seamless in-place sub-pane switching for Admin Quick Actions & PDF Delete
     if (action === 'admin-subpane' && slot) {
       bridge.triggerHaptic('selection');
-      renderSlotAdminPane(slot);
+      renderSlotAdminPane(slot, 'right');
       return;
     }
     if (action === 'admin-back' && slot) {
@@ -1325,8 +1418,57 @@ function initStudentSlotContextMenu(): {
       renderSlotMainPane(slot, 'left');
       return;
     }
+    if ((action === 'admin-delete-pdfs' || action === 'admin-delete-pdfs-direct') && slot) {
+      bridge.triggerHaptic('selection');
+      pdfPaneReturnTarget = action === 'admin-delete-pdfs-direct' ? 'main' : 'admin';
+      confirmDeleteMatId = null;
+      renderSlotAdminPdfsPane(slot, true);
+      return;
+    }
+    if (action === 'admin-pdfs-back' && slot) {
+      bridge.triggerHaptic('selection');
+      confirmDeleteMatId = null;
+      if (pdfPaneReturnTarget === 'main') {
+        renderSlotMainPane(slot, 'left');
+      } else {
+        renderSlotAdminPane(slot, 'left');
+      }
+      return;
+    }
 
     if (slot) {
+      // Inline Admin PDF Delete item
+      if (action === 'admin-delete-pdf-item') {
+        if (adminBusy || !bridge.deleteLessonMaterialById) return;
+        const matId = btn.getAttribute('data-mat-id') || '';
+        const matUrl = btn.getAttribute('data-mat-url') || '';
+        if (!matId) return;
+        if (confirmDeleteMatId !== matId) {
+          confirmDeleteMatId = matId;
+          bridge.triggerHaptic('light');
+          renderSlotAdminPdfsPane(slot, false);
+          return;
+        }
+        adminBusy = true;
+        btn.disabled = true;
+        confirmDeleteMatId = null;
+        bridge.triggerHaptic('selection');
+        const ok = await bridge.deleteLessonMaterialById(matId, matUrl);
+        adminBusy = false;
+        if (!ctxOpen || !activeCtxSlot) return;
+        const remaining = bridge.getMaterialsCountForSlot(slot);
+        if (ok && remaining === 0) {
+          if (pdfPaneReturnTarget === 'main') {
+            renderSlotMainPane(slot, 'left');
+          } else {
+            renderSlotAdminPane(slot, 'left');
+          }
+        } else {
+          renderSlotAdminPdfsPane(slot, false);
+        }
+        return;
+      }
+
       // Integrated Admin Actions
       if (action === 'admin-toggle-cancel') {
         if (adminBusy || !bridge.runAdminSlotQuickAction) return;
@@ -1428,6 +1570,16 @@ function initStudentSlotContextMenu(): {
   });
 
   const smartClose = () => {
+    if (ctxOpen && activePane === 'admin-pdfs' && activeCtxSlot) {
+      getBridge()?.triggerHaptic('selection');
+      confirmDeleteMatId = null;
+      if (pdfPaneReturnTarget === 'main') {
+        renderSlotMainPane(activeCtxSlot, 'left');
+      } else {
+        renderSlotAdminPane(activeCtxSlot, 'left');
+      }
+      return;
+    }
     if (ctxOpen && activePane === 'admin' && activeCtxSlot) {
       getBridge()?.triggerHaptic('selection');
       renderSlotMainPane(activeCtxSlot, 'left');

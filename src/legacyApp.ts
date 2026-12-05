@@ -612,10 +612,14 @@ export function initInonuApp() {
 
   function showToast(msg) {
     const toast = document.getElementById('toastBanner');
-    if (!toast) return;
+    const text = String(msg || '').trim();
+    if (!toast || !text) return;
     clearTimeout(toast._t);
     clearTimeout(toast._hideT);
-    toast.textContent = msg;
+    const pdfBanner = document.getElementById('pdfDownloadBanner');
+    const pdfBannerVisible = Boolean(pdfBanner && !pdfBanner.classList.contains('hidden'));
+    toast.classList.toggle('toast-above-pdf-banner', pdfBannerVisible);
+    toast.textContent = text;
     toast.classList.remove('hidden', 'ios-toast-out', 'ios-toast-in');
     void toast.offsetWidth;
     toast.classList.add('ios-toast-in');
@@ -624,9 +628,9 @@ export function initInonuApp() {
       toast.classList.add('ios-toast-out');
       toast._hideT = setTimeout(() => {
         toast.classList.add('hidden');
-        toast.classList.remove('ios-toast-out');
-      }, 200);
-    }, 2200);
+        toast.classList.remove('ios-toast-out', 'toast-above-pdf-banner');
+      }, 190);
+    }, 2400);
   }
 
   const VALID_PALETTES = ['medical-blue', 'surgical-navy', 'biochem-mint', 'anatomy-crimson'];
@@ -2159,7 +2163,7 @@ export function initInonuApp() {
                 <span class="text-xs font-bold truncate">${escapeHtml(pdfLabel)}</span>
               </div>
               <div class="flex items-center gap-1.5 shrink-0">
-                ${cached ? `<span class="px-1.5 py-0.5 rounded-full bg-emerald-500/18 text-emerald-700 dark:text-emerald-300 text-[9.5px] font-bold">${escapeHtml(I18N[state.lang].pdfCachedBadge)}</span>` : ''}
+                ${cached ? `<span title="${escapeHtml(I18N[state.lang].pdfCachedBadge)}" class="inline-flex items-center justify-center w-4 h-4 rounded-full bg-emerald-500/18 text-emerald-600 dark:text-emerald-300 shrink-0"><svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"></path></svg></span>` : ''}
                 ${sizeTxt ? `<span class="text-[10px] opacity-80 tabular-nums font-semibold">${escapeHtml(sizeTxt)}</span>` : ''}
               </div>
             `;
@@ -2456,45 +2460,7 @@ export function initInonuApp() {
       rightCol.appendChild(groupWrap);
     }
 
-    if (matList.length > 0) {
-      const pdfWrap = document.createElement('div');
-      pdfWrap.className = 'slot-pdf-wrap mt-1.5 flex items-center gap-1.5 min-w-0 flex-wrap';
-      const material = matList[0];
-      const pdfLabel = material.title || material.pdfName || (state.lang === 'en' ? 'Download PDF' : 'PDF İndir');
-      const sizeBadge = typeof material.fileSize === 'number' && material.fileSize > 0
-        ? ` (${formatPdfBytesLabel(material.fileSize)})`
-        : '';
-      const isCachedPdf = isPdfCachedOnDevice(material.id);
-      const pdfBtn = document.createElement('button');
-      pdfBtn.type = 'button';
-      pdfBtn.className = 'ios-press touch-target-44 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/25 text-rose-600 dark:text-rose-300 text-xs font-semibold transition min-w-0 max-w-full shadow-2xs';
-      pdfBtn.innerHTML = `<svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg><span class="truncate">${escapeHtml(pdfLabel)}</span>${sizeBadge ? `<span class="text-[10px] opacity-75 shrink-0 tabular-nums">${escapeHtml(sizeBadge)}</span>` : ''}`;
-      pdfBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        openOrDownloadLessonMaterial(material);
-      });
-      pdfWrap.appendChild(pdfBtn);
-      if (isCachedPdf) {
-        const cachedBadge = document.createElement('span');
-        cachedBadge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/25 text-emerald-700 dark:text-emerald-300 text-[10px] font-semibold shrink-0 whitespace-nowrap';
-        cachedBadge.innerHTML = `<svg class="w-3 h-3 shrink-0" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"></path></svg><span>${escapeHtml(I18N[state.lang].pdfCachedBadge)}</span>`;
-        pdfWrap.appendChild(cachedBadge);
-      }
-      if (matList.length > 1) {
-        const extraCount = matList.length - 1;
-        const moreBtn = document.createElement('button');
-        moreBtn.type = 'button';
-        moreBtn.className = 'ios-press touch-target-44 shrink-0 inline-flex items-center justify-center px-2.5 py-1 rounded-full bg-rose-500/18 hover:bg-rose-500/28 border border-rose-500/25 text-rose-700 dark:text-rose-200 text-xs font-bold tabular-nums transition';
-        moreBtn.textContent = `+${extraCount}`;
-        moreBtn.setAttribute('aria-label', state.lang === 'en' ? `Show ${matList.length} PDFs` : `${matList.length} PDF'i göster`);
-        moreBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          openLessonPdfsModal(slot, matList, moreBtn);
-        });
-        pdfWrap.appendChild(moreBtn);
-      }
-      rightCol.appendChild(pdfWrap);
-    }
+    // Lesson PDF button is rendered compactly beside the Note button in actionsCol below.
 
     const hasCode = Boolean(slot.code);
     const hasInstructor = Boolean(slot.instructor && String(slot.instructor).trim());
@@ -2573,21 +2539,58 @@ export function initInonuApp() {
       rightCol.appendChild(footerBtn);
     }
 
+    const actionsCol = document.createElement('div');
+    actionsCol.className = 'slot-actions-col self-center shrink-0';
+
+    if (matList.length > 0) {
+      const firstMat = matList[0];
+      const hasMultiplePdfs = matList.length > 1;
+      const anyCachedPdf = matList.some((m) => isPdfCachedOnDevice(m.id));
+      const pdfTitleText = hasMultiplePdfs
+        ? (state.lang === 'en' ? `${matList.length} PDFs` : `${matList.length} PDF`)
+        : (firstMat.title || firstMat.pdfName || 'PDF');
+      const sizeHint = !hasMultiplePdfs && typeof firstMat.fileSize === 'number' && firstMat.fileSize > 0
+        ? ` (${formatPdfBytesLabel(firstMat.fileSize)})`
+        : '';
+      const cachedHint = anyCachedPdf ? ` • ${I18N[state.lang].pdfCachedBadge}` : '';
+
+      const pdfBtn = document.createElement('button');
+      pdfBtn.type = 'button';
+      pdfBtn.className = 'slot-pdf-action-btn ios-press touch-target-44 relative h-8 px-2 rounded-xl bg-rose-500/12 hover:bg-rose-500/20 border border-rose-500/20 text-rose-600 dark:text-rose-300 flex items-center justify-center gap-1 transition shrink-0';
+      pdfBtn.setAttribute('title', `${pdfTitleText}${sizeHint}${cachedHint}`);
+      pdfBtn.setAttribute('aria-label', `${pdfTitleText}${cachedHint}`);
+      pdfBtn.innerHTML = `
+        <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+        <span class="text-[10.5px] font-bold tracking-tight leading-none">PDF${hasMultiplePdfs ? `<span class="ml-0.5 opacity-80 tabular-nums">${matList.length}</span>` : ''}</span>
+        ${anyCachedPdf ? '<span class="slot-pdf-cached-dot" aria-hidden="true"><svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"></path></svg></span>' : ''}
+      `;
+      pdfBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (hasMultiplePdfs) {
+          openLessonPdfsModal(slot, matList, pdfBtn);
+        } else {
+          openOrDownloadLessonMaterial(firstMat);
+        }
+      });
+      actionsCol.appendChild(pdfBtn);
+    }
+
     const noteBtn = document.createElement('button');
     noteBtn.type = 'button';
     noteBtn.setAttribute('aria-label', t('noteModalTitle'));
-    noteBtn.className = `touch-target-44 self-center shrink-0 w-8 h-8 rounded-xl flex items-center justify-center transition ${noteText ? 'text-amber-500 dark:text-amber-400 bg-amber-500/12' : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-500/10'}`;
+    noteBtn.className = `slot-note-btn touch-target-44 shrink-0 w-8 h-8 rounded-xl flex items-center justify-center transition ${noteText ? 'text-amber-500 dark:text-amber-400 bg-amber-500/12' : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-500/10'}`;
     noteBtn.innerHTML = '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg>';
     noteBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       openNoteModal(slot, noteBtn);
     });
+    actionsCol.appendChild(noteBtn);
 
     row.appendChild(leftCol);
     row.appendChild(dividerBar);
     row.appendChild(rightCol);
 
-    row.appendChild(noteBtn);
+    row.appendChild(actionsCol);
 
     bindAdminLongPress(card, () => {
       if (window.__INONU_IOS__?.openStudentSlotMenu) {
@@ -6452,9 +6455,9 @@ export function initInonuApp() {
             }
           </span>
           <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-1.5 flex-wrap">
+            <div class="flex items-center gap-1.5">
               <p class="slot-title-wrap text-xs sm:text-sm font-bold text-slate-900 dark:text-white leading-snug">${escapeHtml(pdfLabel)}</p>
-              ${isCachedPdf ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[9.5px] font-bold shrink-0">${escapeHtml(I18N[state.lang].pdfCachedBadge)}</span>` : ''}
+              ${isCachedPdf ? `<span title="${escapeHtml(I18N[state.lang].pdfCachedBadge)}" class="inline-flex items-center justify-center w-4 h-4 rounded-full bg-emerald-500/18 text-emerald-600 dark:text-emerald-300 shrink-0"><svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"></path></svg></span>` : ''}
             </div>
             <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums">${escapeHtml(metaTxt || '')}</p>
           </div>
@@ -7504,7 +7507,12 @@ export function initInonuApp() {
       activePdfDownloadHideTimer = null;
     }
     const banner = document.getElementById('pdfDownloadBanner');
-    if (banner) banner.classList.add('hidden');
+    if (banner) {
+      banner.classList.add('hidden');
+      banner.classList.remove('ios-toast-in', 'ios-toast-out');
+    }
+    const toast = document.getElementById('toastBanner');
+    if (toast) toast.classList.remove('toast-above-pdf-banner');
     if (revokeUrl && activePdfDownloadBlobUrl) {
       const oldUrl = activePdfDownloadBlobUrl;
       activePdfDownloadBlobUrl = '';
@@ -7536,7 +7544,17 @@ export function initInonuApp() {
     if (progWrap) progWrap.classList.remove('hidden');
     if (readyWrap) readyWrap.classList.add('hidden');
     if (progBar) progBar.style.width = `${Math.min(100, Math.max(2, Number(pct) || 0))}%`;
-    banner.classList.remove('hidden');
+    const wasHidden = banner.classList.contains('hidden');
+    banner.classList.remove('hidden', 'ios-toast-out');
+    if (wasHidden) {
+      banner.classList.remove('ios-toast-in');
+      void banner.offsetWidth;
+      banner.classList.add('ios-toast-in');
+    }
+    const toast = document.getElementById('toastBanner');
+    if (toast && !toast.classList.contains('hidden')) {
+      toast.classList.add('toast-above-pdf-banner');
+    }
   }
 
   function openPdfBlobInNewTabFallback(url) {
@@ -7588,7 +7606,19 @@ export function initInonuApp() {
     }
     if (progWrap) progWrap.classList.add('hidden');
     if (readyWrap) readyWrap.classList.remove('hidden');
-    if (banner) banner.classList.remove('hidden');
+    if (banner) {
+      const wasHidden = banner.classList.contains('hidden');
+      banner.classList.remove('hidden', 'ios-toast-out');
+      if (wasHidden) {
+        banner.classList.remove('ios-toast-in');
+        void banner.offsetWidth;
+        banner.classList.add('ios-toast-in');
+      }
+      const toast = document.getElementById('toastBanner');
+      if (toast && !toast.classList.contains('hidden')) {
+        toast.classList.add('toast-above-pdf-banner');
+      }
+    }
 
     if (triggerAnchorClick) {
       const a = document.createElement('a');
@@ -7638,7 +7668,19 @@ export function initInonuApp() {
     }
     if (progWrap) progWrap.classList.add('hidden');
     if (readyWrap) readyWrap.classList.remove('hidden');
-    if (banner) banner.classList.remove('hidden');
+    if (banner) {
+      const wasHidden = banner.classList.contains('hidden');
+      banner.classList.remove('hidden', 'ios-toast-out');
+      if (wasHidden) {
+        banner.classList.remove('ios-toast-in');
+        void banner.offsetWidth;
+        banner.classList.add('ios-toast-in');
+      }
+      const toast = document.getElementById('toastBanner');
+      if (toast && !toast.classList.contains('hidden')) {
+        toast.classList.add('toast-above-pdf-banner');
+      }
+    }
 
     schedulePdfDownloadBannerAutoHide(4500);
   }
@@ -8093,6 +8135,7 @@ export function initInonuApp() {
     matExistingUrl: '',
     matExistingChunkCount: 0,
     matListFilterProg: '',
+    matSlotLocked: false,
     editingMatId: '',
     addGroup: 'I',
     addLab: '',
@@ -9392,6 +9435,52 @@ export function initInonuApp() {
     if (annLbl) annLbl.textContent = isEn ? 'Post Announcement for Lesson' : 'Bu Ders İçin Duyuru Geç';
     if (closeLbl) closeLbl.textContent = isEn ? 'Cancel' : 'Vazgeç';
 
+    const delPdfWrap = document.getElementById('adminSlotQuickDeletePdfWrap');
+    if (delPdfWrap) {
+      const slotMats = getSlotMaterials(slot);
+      if (Array.isArray(slotMats) && slotMats.length > 0) {
+        delPdfWrap.classList.remove('hidden');
+        delPdfWrap.innerHTML = `<div class="text-[10px] font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400 px-1">${isEn ? 'Delete Lesson PDFs' : 'Ders PDF\'lerini Sil'}</div>`;
+        slotMats.forEach((mat) => {
+          const row = document.createElement('div');
+          row.className = 'flex items-center justify-between gap-2 rounded-xl bg-rose-500/8 dark:bg-rose-500/12 px-2.5 py-2';
+          const sizeTxt = typeof mat.fileSize === 'number' && mat.fileSize > 0 ? ` · ${formatPdfBytesLabel(mat.fileSize)}` : '';
+          row.innerHTML = `
+            <div class="min-w-0 flex-1">
+              <div class="text-xs font-semibold text-slate-900 dark:text-white truncate">${escapeHtml(mat.title || mat.pdfName || 'PDF')}</div>
+              <div class="text-[10px] text-slate-500 dark:text-slate-400 truncate">${escapeHtml((mat.pdfName || 'PDF') + sizeTxt)}</div>
+            </div>
+            <button type="button" class="ios-press shrink-0 min-h-[30px] px-2.5 rounded-full bg-rose-600 text-white text-[11px] font-bold transition">${isEn ? 'Delete' : 'Sil'}</button>
+          `;
+          const delBtn = row.querySelector('button');
+          if (delBtn) {
+            let armed = false;
+            delBtn.addEventListener('click', async () => {
+              if (!armed) {
+                armed = true;
+                delBtn.textContent = isEn ? 'Confirm?' : 'Emin misin?';
+                delBtn.classList.add('bg-rose-700');
+                return;
+              }
+              delBtn.disabled = true;
+              const ok = await window.__INONU_BRIDGE__?.deleteLessonMaterialById?.(mat.id, mat.pdfUrl || '');
+              if (ok) {
+                openAdminSlotQuickModal(slot);
+              } else {
+                delBtn.disabled = false;
+                armed = false;
+                delBtn.textContent = isEn ? 'Delete' : 'Sil';
+              }
+            });
+          }
+          delPdfWrap.appendChild(row);
+        });
+      } else {
+        delPdfWrap.classList.add('hidden');
+        delPdfWrap.innerHTML = '';
+      }
+    }
+
     showAdminQuickContextModal();
   }
   function openAdminAnnQuickModal(ann) {
@@ -10533,6 +10622,7 @@ export function initInonuApp() {
         <span class="text-[10px] font-bold shrink-0 ${isSel ? 'text-white/85' : 'text-slate-400 dark:text-slate-500'}">K${d.kurulNo}•${adminState.matProg === 'en' ? 'W' : 'H'}${d.haftaNo}</span>
       `;
       btn.addEventListener('click', () => {
+        adminState.matSlotLocked = false;
         setAdminMatSelectedDate(d.date);
         populateAdminMatSlotSelect(d.date, '1');
         toggleAdminMatPicker(null, false);
@@ -10596,6 +10686,7 @@ export function initInonuApp() {
         ${isSel ? '<span class="text-xs font-bold shrink-0">✓</span>' : ''}
       `;
       btn.addEventListener('click', () => {
+        adminState.matSlotLocked = true;
         populateAdminMatSlotSelect(dateStr, item.value);
         toggleAdminMatPicker(null, false);
       });
@@ -10739,6 +10830,7 @@ export function initInonuApp() {
       });
       row.querySelector('.btn-edit-mat').addEventListener('click', () => {
         adminState.editingMatId = mat.id;
+        adminState.matSlotLocked = true;
         adminState.matProg = mat.targetProg === 'en' ? 'en' : 'tr';
         adminState.matMode = isFile ? 'file' : 'url';
         adminState.matFileObj = null;
@@ -12763,12 +12855,25 @@ export function initInonuApp() {
         if (!slot) return;
         adminState.editingMatId = '';
         adminState.matProg = state.lang === 'en' ? 'en' : 'tr';
+        adminState.matMode = 'file';
+        adminState.matSlotLocked = true;
+        adminState.matFileObj = null;
+        adminState.matFileData = '';
+        adminState.matFileName = '';
+        adminState.matFileSize = 0;
+        adminState.matExistingUrl = '';
+        adminState.matExistingChunkCount = 0;
+        const fileInp = document.getElementById('adminMatFileInput') as HTMLInputElement | null;
+        const urlInp = document.getElementById('adminMatUrlInput') as HTMLInputElement | null;
+        if (fileInp) fileInp.value = '';
+        if (urlInp) urlInp.value = '';
         openAdminModal();
         switchAdminTab('materials', false);
         setAdminMatSelectedDate(slot.date);
         populateAdminMatSlotSelect(slot.date, slot.slotNo);
-        const titleEl = document.getElementById('adminMatTitleInput');
-        if (titleEl && !titleEl.value) titleEl.value = slot.title || '';
+        syncAdminMaterialModeUI(false);
+        const titleEl = document.getElementById('adminMatTitleInput') as HTMLInputElement | null;
+        if (titleEl) titleEl.value = slot.title || '';
       });
     }
     const btnAdminSlotQuickAnnounce = document.getElementById('btnAdminSlotQuickAnnounce');
@@ -13231,47 +13336,46 @@ export function initInonuApp() {
         if (titleEl && !titleEl.value.trim()) {
           titleEl.value = file.name.replace(/\.pdf$/i, '').slice(0, 120);
         }
-        // Auto-match lesson slot on the selected date if filename/title matches a course keyword
-        try {
-          const curDate = document.getElementById('adminMatDateSelect')?.value || state.selectedDate || '';
-          const dayObj = getAdminMatScheduleDays().find((d) => d.date === curDate);
-          if (dayObj && Array.isArray(dayObj.slots)) {
-            const lowerName = (file.name || '').toLocaleLowerCase('tr-TR');
-            const keywordToCode = [
-              ['biyofizik', 'BF'],
-              ['biophysics', 'BF'],
-              ['fizyoloji', 'FİZ'],
-              ['physiology', 'FİZ'],
-              ['histoloji', 'HE'],
-              ['embriyoloji', 'HE'],
-              ['histology', 'HE'],
-              ['biyokimya', 'TB'],
-              ['biochemistry', 'TB'],
-              ['anatomi', 'ANA'],
-              ['anatomy', 'ANA'],
-              ['mikrobiyoloji', 'TMB'],
-              ['microbiology', 'TMB'],
-              ['biyoistatistik', 'Bİ'],
-              ['biostatistics', 'Bİ'],
-              ['davranış', 'DB'],
-              ['tıp tarihi', 'TT'],
-              ['tıbbi biyoloji', 'TБ'],
-            ];
-            let matchedSlot = null;
-            for (const [kw, code] of keywordToCode) {
-              if (lowerName.includes(kw)) {
-                matchedSlot = dayObj.slots.find((s) => String(s.code || '').toUpperCase().includes(code) || String(s.title || '').toLocaleLowerCase('tr-TR').includes(kw));
-                if (matchedSlot) break;
+        // Auto-match lesson slot ONLY when admin has not explicitly chosen/locked a slot
+        if (!adminState.matSlotLocked && !adminState.editingMatId) {
+          try {
+            const curDate = document.getElementById('adminMatDateSelect')?.value || state.selectedDate || '';
+            const dayObj = getAdminMatScheduleDays().find((d) => d.date === curDate);
+            if (dayObj && Array.isArray(dayObj.slots)) {
+              const lowerName = (file.name || '').toLocaleLowerCase('tr-TR');
+              const keywordToCode = [
+                ['biyofizik', 'BF'],
+                ['biophysics', 'BF'],
+                ['fizyoloji', 'FİZ'],
+                ['physiology', 'FİZ'],
+                ['histoloji', 'HE'],
+                ['embriyoloji', 'HE'],
+                ['histology', 'HE'],
+                ['biyokimya', 'TB'],
+                ['biochemistry', 'TB'],
+                ['anatomi', 'ANA'],
+                ['anatomy', 'ANA'],
+                ['mikrobiyoloji', 'TMB'],
+                ['microbiology', 'TMB'],
+                ['biyoistatistik', 'Bİ'],
+                ['biostatistics', 'Bİ'],
+                ['davranış', 'DB'],
+                ['tıp tarihi', 'TT'],
+                ['tıbbi biyoloji', 'TB'],
+              ];
+              let matchedSlot = null;
+              for (const [kw, code] of keywordToCode) {
+                if (lowerName.includes(kw)) {
+                  matchedSlot = dayObj.slots.find((s) => String(s.code || '').toUpperCase().includes(code) || String(s.title || '').toLocaleLowerCase('tr-TR').includes(kw));
+                  if (matchedSlot) break;
+                }
+              }
+              if (matchedSlot) {
+                populateAdminMatSlotSelect(curDate, matchedSlot.slotNo);
               }
             }
-            if (!matchedSlot) {
-              matchedSlot = dayObj.slots.find((s) => !s.isFree && !s.isSpecial && s.code !== 'MBU');
-            }
-            if (matchedSlot) {
-              populateAdminMatSlotSelect(curDate, matchedSlot.slotNo);
-            }
-          }
-        } catch (e) {}
+          } catch (e) {}
+        }
         setAdminMatUploadProgress(false);
         syncAdminMaterialModeUI();
       });
@@ -13295,6 +13399,7 @@ export function initInonuApp() {
     if (btnAdminMatCancelEdit) {
       btnAdminMatCancelEdit.addEventListener('click', () => {
         adminState.editingMatId = '';
+        adminState.matSlotLocked = false;
         adminState.matFileObj = null;
         adminState.matFileData = '';
         adminState.matFileName = '';
@@ -13416,6 +13521,7 @@ export function initInonuApp() {
             renderAdminMaterialsList();
           }
           adminState.editingMatId = '';
+          adminState.matSlotLocked = false;
           adminState.matFileObj = null;
           adminState.matFileData = '';
           adminState.matFileName = '';
@@ -14584,6 +14690,59 @@ export function initInonuApp() {
         const mats = getSlotMaterials(slot);
         return Array.isArray(mats) ? mats.length : 0;
       },
+      getMaterialsForSlot: (slot: any) => {
+        if (!slot) return [];
+        const mats = getSlotMaterials(slot);
+        if (!Array.isArray(mats)) return [];
+        return mats.map((m: any) => ({
+          ...m,
+          targetProg: m.targetProg === 'en' ? 'en' : 'tr',
+          url: m.pdfUrl || '',
+          cached: isPdfCachedOnDevice(m.id),
+          lessonTitle: slot.title || '',
+          lessonCode: slot.code || '',
+          instructor: slot.instructor || '',
+        }));
+      },
+      deleteLessonMaterialById: async (matId: string, pdfUrl?: string) => {
+        const session = getActiveAuthSession();
+        const api = window.__INONU_AUTH__;
+        const secret = ensureAdminSecretReady();
+        if (!session || !session.isAdmin || !api || !secret || !matId) return false;
+        const isEn = state.lang === 'en';
+        const flatExisting: any[] =
+          Array.isArray(adminState.materials) && adminState.materials.length > 0
+            ? [...adminState.materials]
+            : lessonMaterialsMap
+              ? Object.values(lessonMaterialsMap).flat()
+              : [];
+        const seen = new Set<string>();
+        const prevMats = flatExisting.filter((m) => {
+          if (!m || !m.id || seen.has(m.id)) return false;
+          seen.add(m.id);
+          return true;
+        });
+        const targetMat = prevMats.find((m) => m.id === matId);
+        const resolvedUrl = pdfUrl || targetMat?.pdfUrl || '';
+        const nextMats = prevMats.filter((m) => m.id !== matId);
+        adminState.materials = nextMats;
+        applyLoadedLessonMaterialsList(nextMats);
+        renderAdminMaterialsList(false);
+        showToast(isEn ? 'Lesson PDF deleted' : "Ders PDF'i silindi");
+        try {
+          await api.deleteLessonMaterial(matId, secret === 'active' ? undefined : secret, resolvedUrl);
+          void refreshAdminCloudData('materials');
+          void refreshLessonMaterials(true);
+          return true;
+        } catch (err) {
+          adminState.materials = prevMats;
+          applyLoadedLessonMaterialsList(prevMats);
+          renderAdminMaterialsList(false);
+          console.warn('Quick slot PDF delete error:', err);
+          showToast(isEn ? 'Delete failed' : 'Silme başarısız oldu');
+          return false;
+        }
+      },
       hasNoteForSlot: (slot: any) => {
         if (!slot) return false;
         return Boolean(state.notes[`${slot.date}_${slot.slotNo}`]);
@@ -14677,12 +14836,25 @@ export function initInonuApp() {
         if (action === 'add-pdf') {
           adminState.editingMatId = '';
           adminState.matProg = prog;
+          adminState.matMode = 'file';
+          adminState.matSlotLocked = true;
+          adminState.matFileObj = null;
+          adminState.matFileData = '';
+          adminState.matFileName = '';
+          adminState.matFileSize = 0;
+          adminState.matExistingUrl = '';
+          adminState.matExistingChunkCount = 0;
+          const fileInp = document.getElementById('adminMatFileInput') as HTMLInputElement | null;
+          const urlInp = document.getElementById('adminMatUrlInput') as HTMLInputElement | null;
+          if (fileInp) fileInp.value = '';
+          if (urlInp) urlInp.value = '';
           openAdminModal();
           switchAdminTab('materials', false);
           setAdminMatSelectedDate(slot.date);
           populateAdminMatSlotSelect(slot.date, slot.slotNo);
+          syncAdminMaterialModeUI(false);
           const titleEl = document.getElementById('adminMatTitleInput') as HTMLInputElement | null;
-          if (titleEl && !titleEl.value) titleEl.value = slot.title || '';
+          if (titleEl) titleEl.value = slot.title || '';
           return true;
         }
 

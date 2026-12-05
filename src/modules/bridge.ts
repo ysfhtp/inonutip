@@ -92,6 +92,8 @@ export interface InonuBridge {
   openInstructorModalByName: (name: string, originEl?: HTMLElement | null) => void;
   openLessonPdfsForSlot: (slot: BridgeScheduleSlot, originEl?: HTMLElement | null) => boolean;
   getMaterialsCountForSlot: (slot: BridgeScheduleSlot) => number;
+  getMaterialsForSlot?: (slot: BridgeScheduleSlot) => BridgeMaterialItem[];
+  deleteLessonMaterialById?: (matId: string, pdfUrl?: string) => Promise<boolean>;
   hasNoteForSlot: (slot: BridgeScheduleSlot) => boolean;
   getNoteForSlot?: (slot: BridgeScheduleSlot) => string;
   openFoodPhotoForDish?: (dish: BridgeFoodDish, originEl?: HTMLElement | null, sourcePhotoRect?: DOMRect | null) => void;

@@ -12,12 +12,27 @@ interface PdfViewerOpenOptions {
   onDownload?: () => void;
 }
 
+const BASE_SCALE = 1.15;
+
 let initialized = false;
 let modalOpen = false;
 let currentDoc: pdfjsLib.PDFDocumentProxy | null = null;
-let currentScale = 1.15;
+let currentScale = BASE_SCALE;
 let currentOpts: PdfViewerOpenOptions | null = null;
 let renderGeneration = 0;
+let resizeTimer = 0;
+let lastMeasuredWidth = 0;
+
+function openUrlSafely(url: string, fileName?: string): void {
+  const a = document.createElement('a');
+  a.href = url;
+  a.target = '_blank';
+  a.rel = 'noopener noreferrer';
+  if (fileName) a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
 
 function ensureViewerModal(): HTMLElement {
   const existing = document.getElementById('pdfViewerModal');
@@ -35,12 +50,12 @@ function ensureViewerModal(): HTMLElement {
           <h3 id="pdfViewerTitle" class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">PDF Önizleme</h3>
           <p id="pdfViewerMeta" class="text-[10.5px] text-slate-500 dark:text-slate-400 truncate tabular-nums">Yükleniyor...</p>
         </div>
-        <div class="flex items-center gap-1.5 shrink-0">
-          <button id="btnPdfZoomOut" type="button" class="ios-press min-w-[34px] min-h-[34px] rounded-full ios-pill-control text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center justify-center" aria-label="Küçült">−</button>
+        <div class="pdf-viewer-controls">
+          <button id="btnPdfZoomOut" type="button" class="ios-press min-w-[32px] min-h-[32px] sm:min-w-[34px] sm:min-h-[34px] rounded-full ios-pill-control text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center justify-center" aria-label="Küçült">−</button>
           <span id="pdfViewerZoomVal" class="text-[11px] font-bold text-slate-600 dark:text-slate-300 tabular-nums min-w-[38px] text-center">100%</span>
-          <button id="btnPdfZoomIn" type="button" class="ios-press min-w-[34px] min-h-[34px] rounded-full ios-pill-control text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center justify-center" aria-label="Büyüt">+</button>
-          <button id="btnPdfViewerDownload" type="button" class="ios-press min-h-[34px] px-3 rounded-full vibrant-cta-btn text-[11px] font-bold flex items-center gap-1.5">
-            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+          <button id="btnPdfZoomIn" type="button" class="ios-press min-w-[32px] min-h-[32px] sm:min-w-[34px] sm:min-h-[34px] rounded-full ios-pill-control text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center justify-center" aria-label="Büyüt">+</button>
+          <button id="btnPdfViewerDownload" type="button" class="ios-press min-h-[32px] sm:min-h-[34px] px-2.5 sm:px-3 rounded-full vibrant-cta-btn text-[11px] font-bold flex items-center gap-1.5">
+            <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
             <span id="lblPdfViewerDownload">İndir</span>
           </button>
           <button id="btnClosePdfViewer" type="button" class="ios-press touch-target-44 w-8 h-8 rounded-full ios-pill-control text-slate-500 dark:text-slate-300 flex items-center justify-center shrink-0" aria-label="Kapat">✕</button>
@@ -80,6 +95,10 @@ function closePdfViewer(): void {
   if (!modalOpen) return;
   modalOpen = false;
   renderGeneration += 1;
+  if (resizeTimer) {
+    window.clearTimeout(resizeTimer);
+    resizeTimer = 0;
+  }
   const overlay = document.getElementById('pdfViewerModal');
   if (overlay) {
     overlay.classList.remove('is-open');
@@ -88,7 +107,10 @@ function closePdfViewer(): void {
       if (!modalOpen) {
         overlay.classList.add('hidden');
         const pagesEl = document.getElementById('pdfViewerPages');
-        if (pagesEl) pagesEl.innerHTML = '';
+        if (pagesEl) {
+          pagesEl.innerHTML = '';
+          pagesEl.classList.remove('is-zoomed');
+        }
         if (currentDoc) {
           void disposePdfDoc(currentDoc);
           currentDoc = null;
@@ -107,17 +129,30 @@ async function renderAllPages(doc: pdfjsLib.PDFDocumentProxy, gen: number): Prom
   const zoomEl = document.getElementById('pdfViewerZoomVal');
   if (!pagesEl) return;
 
+  if (pagesEl.clientWidth < 60) {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    if (!modalOpen || gen !== renderGeneration) return;
+  }
+
   const isEn = getBridge()?.getState().lang === 'en';
   const total = doc.numPages;
+  const zoomFactor = currentScale / BASE_SCALE;
+  const isZoomed = zoomFactor > 1.02;
+
   if (metaEl) {
     metaEl.textContent = isEn ? `${total} page${total > 1 ? 's' : ''}` : `${total} sayfa`;
   }
   if (zoomEl) {
-    zoomEl.textContent = `${Math.round((currentScale / 1.15) * 100)}%`;
+    zoomEl.textContent = `${Math.round(zoomFactor * 100)}%`;
   }
 
+  pagesEl.classList.toggle('is-zoomed', isZoomed);
   pagesEl.innerHTML = '';
-  const maxWidth = Math.max(260, pagesEl.clientWidth - 24);
+
+  const styles = window.getComputedStyle(pagesEl);
+  const padX = (parseFloat(styles.paddingLeft) || 0) + (parseFloat(styles.paddingRight) || 0);
+  const availableWidth = Math.max(200, Math.floor((pagesEl.clientWidth || window.innerWidth) - padX));
+  lastMeasuredWidth = availableWidth;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
   for (let p = 1; p <= total; p += 1) {
@@ -126,16 +161,21 @@ async function renderAllPages(doc: pdfjsLib.PDFDocumentProxy, gen: number): Prom
     if (!modalOpen || gen !== renderGeneration) return;
 
     const baseViewport = page.getViewport({ scale: 1 });
-    const fitScale = (maxWidth / baseViewport.width) * (currentScale / 1.15);
+    const fitScale = (availableWidth / Math.max(1, baseViewport.width)) * zoomFactor;
+    const cssWidth = Math.max(160, Math.floor(baseViewport.width * fitScale));
+    const cssHeight = Math.max(120, Math.floor(baseViewport.height * fitScale));
     const renderViewport = page.getViewport({ scale: fitScale * dpr });
 
     const wrap = document.createElement('div');
     wrap.className = 'pdf-viewer-page-wrap';
+    wrap.style.width = `${cssWidth}px`;
+    wrap.style.height = `${cssHeight}px`;
+
     const canvas = document.createElement('canvas');
-    canvas.width = Math.floor(renderViewport.width);
-    canvas.height = Math.floor(renderViewport.height);
-    canvas.style.width = `${Math.floor(renderViewport.width / dpr)}px`;
-    canvas.style.height = `${Math.floor(renderViewport.height / dpr)}px`;
+    canvas.width = Math.max(1, Math.floor(renderViewport.width));
+    canvas.height = Math.max(1, Math.floor(renderViewport.height));
+    canvas.style.width = `${cssWidth}px`;
+    canvas.style.height = `${cssHeight}px`;
     canvas.className = 'pdf-viewer-canvas';
 
     const pageTag = document.createElement('span');
@@ -162,7 +202,7 @@ export async function openPdfPreview(opts: PdfViewerOpenOptions): Promise<void> 
   const isEn = getBridge()?.getState().lang === 'en';
 
   currentOpts = opts;
-  currentScale = 1.15;
+  currentScale = BASE_SCALE;
   renderGeneration += 1;
   const gen = renderGeneration;
 
@@ -174,8 +214,11 @@ export async function openPdfPreview(opts: PdfViewerOpenOptions): Promise<void> 
   if (titleEl) titleEl.textContent = opts.title || opts.fileName || 'PDF';
   if (metaEl) metaEl.textContent = isEn ? 'Loading document...' : 'PDF yükleniyor...';
   if (pagesEl) {
+    pagesEl.classList.remove('is-zoomed');
+    pagesEl.scrollTop = 0;
+    pagesEl.scrollLeft = 0;
     pagesEl.innerHTML = `
-      <div class="w-full max-w-lg mx-auto space-y-3 py-6">
+      <div class="w-full max-w-lg mx-auto space-y-3 py-6 shrink-0">
         <div class="skeleton-shimmer h-56 rounded-2xl"></div>
         <div class="skeleton-shimmer h-56 rounded-2xl"></div>
       </div>
@@ -218,7 +261,7 @@ export async function openPdfPreview(opts: PdfViewerOpenOptions): Promise<void> 
     if (metaEl) metaEl.textContent = isEn ? 'Preview unavailable' : 'Önizleme açılamadı';
     if (pagesEl) {
       pagesEl.innerHTML = `
-        <div class="ios-pill-control rounded-2xl p-6 max-w-sm mx-auto text-center space-y-3 my-8">
+        <div class="ios-pill-control rounded-2xl p-6 max-w-sm mx-auto text-center space-y-3 my-8 shrink-0">
           <p class="text-xs font-bold text-slate-800 dark:text-slate-100">${
             isEn ? 'Could not render PDF inline.' : 'Bu PDF uygulama içinde önizlenemedi.'
           }</p>
@@ -234,7 +277,7 @@ export async function openPdfPreview(opts: PdfViewerOpenOptions): Promise<void> 
       `;
       pagesEl.querySelector('#btnPdfFallbackDownload')?.addEventListener('click', () => {
         if (currentOpts?.onDownload) currentOpts.onDownload();
-        else if (currentOpts?.url) window.open(currentOpts.url, '_blank', 'noopener');
+        else if (currentOpts?.url) openUrlSafely(currentOpts.url, currentOpts.fileName);
       });
     }
   }
@@ -277,8 +320,22 @@ export function initPdfViewer(): void {
       a.remove();
       window.setTimeout(() => URL.revokeObjectURL(u), 2000);
     } else if (currentOpts?.url) {
-      window.open(currentOpts.url, '_blank', 'noopener');
+      openUrlSafely(currentOpts.url, currentOpts.fileName);
     }
+  });
+
+  window.addEventListener('resize', () => {
+    if (!modalOpen || !currentDoc) return;
+    const pagesEl = document.getElementById('pdfViewerPages');
+    if (!pagesEl) return;
+    const nextW = pagesEl.clientWidth;
+    if (Math.abs(nextW - lastMeasuredWidth) < 28) return;
+    if (resizeTimer) window.clearTimeout(resizeTimer);
+    resizeTimer = window.setTimeout(() => {
+      if (!modalOpen || !currentDoc) return;
+      renderGeneration += 1;
+      void renderAllPages(currentDoc, renderGeneration);
+    }, 180);
   });
 
   window.addEventListener('inonu-ui-sync', updateLabels);

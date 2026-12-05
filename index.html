@@ -1857,6 +1857,7 @@
               <svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
             </span>
           </button>
+          <div id="adminSlotQuickDeletePdfWrap" class="hidden border-t border-slate-200/50 dark:border-slate-800/70 px-3 py-2 space-y-1.5"></div>
           <button id="btnAdminSlotQuickAnnounce" type="button" class="wa-ctx-row w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left">
             <span id="lblAdminSlotQuickAnn" class="text-[14px] font-semibold text-slate-900 dark:text-white">Bu Ders İçin Duyuru Geç</span>
             <span class="text-slate-600 dark:text-slate-300 shrink-0">
@@ -1983,13 +1984,13 @@
     </div>
   </div>
 
-  <div id="pdfDownloadBanner" class="hidden fixed inset-x-3 sm:inset-x-0 sm:mx-auto sm:w-[420px] z-50 ios-glass rounded-2xl px-3.5 py-2.5 shadow-xl border border-blue-500/25">
-    <div class="flex items-center justify-between gap-2">
-      <div class="flex items-center gap-2 min-w-0">
+  <div id="pdfDownloadBanner" class="hidden ios-glass rounded-2xl px-3.5 py-2.5 shadow-xl border border-blue-500/25">
+    <div class="flex items-center justify-between gap-2.5">
+      <div class="flex items-center gap-2.5 min-w-0 flex-1">
         <span class="w-7 h-7 rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-300 flex items-center justify-center shrink-0">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
         </span>
-        <div class="min-w-0">
+        <div class="min-w-0 flex-1">
           <p id="pdfDownloadBannerTitle" class="text-xs font-bold text-slate-900 dark:text-white truncate">PDF</p>
           <p id="pdfDownloadBannerStatus" class="text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums truncate">Hazırlanıyor...</p>
         </div>
@@ -2009,7 +2010,7 @@
     </div>
   </div>
 
-  <div id="toastBanner" class="ios-toast pointer-events-none fixed left-1/2 z-50 hidden px-4 py-2 rounded-full ios-glass text-slate-900 dark:text-white text-xs font-semibold shadow-lg"></div>
+  <div id="toastBanner" role="status" aria-live="polite" class="ios-toast pointer-events-none hidden ios-glass text-slate-900 dark:text-white text-xs font-semibold shadow-lg"></div>
 
   <!-- Instructor Profile Card Modal -->
   <div id="instructorModal" class="fixed inset-0 z-50 hidden bg-black/45 backdrop-blur-md ios-safe-modal flex items-center justify-center p-2.5 min-[360px]:p-4">
