@@ -1,28 +1,56 @@
 // @ts-nocheck
-// Cloudflare Worker for R2 PDF uploads, streaming (GET), & deletes (https://inonu-pdf-uploader.icinvpn81.workers.dev/)
-// Bindings required in Cloudflare Dashboard -> Workers & Pages -> Settings -> Variables and Secrets:
-// 1. R2 Bucket binding: MY_BUCKET
-// 2. Secret environment variable: ADMIN_SECRET (uygulamadaki admin şifreniz veya 64 karakterlik hex write secret)
-// 3. Optional env variable: R2_PUBLIC_BASE_URL (e.g. "https://pub-xxxx.r2.dev" - if omitted, streams via Worker GET)
+// Cloudflare Worker for İnönü Tıp — Full R2 Database + PDF Storage
+// Endpoint: https://inonu-pdf-uploader.icinvpn81.workers.dev/
+//
+// Cloudflare Dashboard -> Workers & Pages -> Settings -> Variables and Secrets:
+// 1. R2 Bucket binding: MY_BUCKET (mevcut bucket'ınız — EK AYAR GEREKMEZ)
+// 2. Secret env variable: ADMIN_SECRET (uygulamadaki admin şifreniz veya 64 haneli hex write secret)
+// 3. Optional env variable: R2_PUBLIC_BASE_URL (boş bırakılırsa PDF'ler Worker üzerinden stream edilir)
 
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024; // 50 MB max per PDF
 const MATERIALS_META_KEY = '_meta/materials.json';
+const DB_BUNDLE_KEY = '_db/bundle.json';
+const DB_DIRECTORY_KEY = '_db/directory_students.json';
+const DB_STUDY_ROOMS_INDEX_KEY = '_db/study_rooms_index.json';
+
+const VALID_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
+const VALID_HEX32_RE = /^[a-f0-9]{32}$/;
+const VALID_HEX64_RE = /^[a-f0-9]{64}$/;
+const VALID_DATE_ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+const ADMIN_WRITE_COLLECTIONS = new Set([
+  'announcements',
+  'cancelledLessons',
+  'examCountdowns',
+  'livePolls',
+  'lessonOverrides',
+  'extraLessons',
+  'quickLinks',
+  'studentFeedback',
+]);
+
+const ADMIN_DELETE_COLLECTIONS = new Set([
+  ...ADMIN_WRITE_COLLECTIONS,
+  'readStats',
+]);
 
 function corsHeaders() {
   return {
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET, HEAD, POST, DELETE, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, X-Admin-Secret, Range',
     'Access-Control-Expose-Headers': 'Content-Length, Content-Disposition, ETag',
   };
 }
 
-function jsonResponse(payload, status = 200) {
+function jsonResponse(payload, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(payload), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
       ...corsHeaders(),
+      ...extraHeaders,
     },
   });
 }
@@ -56,6 +84,10 @@ async function verifySecret(request, env) {
   return timingSafeEqualStr(provided.toLowerCase(), derivedExpected);
 }
 
+function isProtectedInternalKey(key) {
+  return !key || key.includes('..') || key.startsWith('_meta/') || key.startsWith('_db/');
+}
+
 function sanitizeFileName(raw) {
   const clean = String(raw || 'ders-notu.pdf')
     .replace(/[^a-zA-Z0-9._-]+/g, '-')
@@ -83,6 +115,83 @@ function extractR2Key(urlParam, nameParam) {
   return '';
 }
 
+async function readJsonKey(bucket, key, fallback) {
+  try {
+    const obj = await bucket.get(key);
+    if (!obj) return fallback;
+    const parsed = await obj.json();
+    return parsed && typeof parsed === 'object' ? parsed : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+async function writeJsonKey(bucket, key, payload) {
+  await bucket.put(key, JSON.stringify(payload), {
+    httpMetadata: {
+      contentType: 'application/json; charset=utf-8',
+      cacheControl: 'no-store',
+    },
+  });
+}
+
+function createEmptyBundle() {
+  return {
+    config: {
+      access: null,
+      emergencyBanner: null,
+      maintenance: null,
+    },
+    announcements: {},
+    cancelledLessons: {},
+    examCountdowns: {},
+    livePolls: {},
+    lessonOverrides: {},
+    extraLessons: {},
+    quickLinks: {},
+    studentFeedback: {},
+    foodRatings: {},
+    readStats: {},
+    campusSpots: {},
+    updatedAtMs: 0,
+  };
+}
+
+async function readBundle(bucket) {
+  const raw = await readJsonKey(bucket, DB_BUNDLE_KEY, null);
+  const base = createEmptyBundle();
+  if (!raw || typeof raw !== 'object') return base;
+  const cfg = raw.config && typeof raw.config === 'object' ? raw.config : {};
+  return {
+    config: {
+      access: cfg.access && typeof cfg.access === 'object' ? cfg.access : null,
+      emergencyBanner: cfg.emergencyBanner && typeof cfg.emergencyBanner === 'object' ? cfg.emergencyBanner : null,
+      maintenance: cfg.maintenance && typeof cfg.maintenance === 'object' ? cfg.maintenance : null,
+    },
+    announcements: raw.announcements && typeof raw.announcements === 'object' ? raw.announcements : {},
+    cancelledLessons: raw.cancelledLessons && typeof raw.cancelledLessons === 'object' ? raw.cancelledLessons : {},
+    examCountdowns: raw.examCountdowns && typeof raw.examCountdowns === 'object' ? raw.examCountdowns : {},
+    livePolls: raw.livePolls && typeof raw.livePolls === 'object' ? raw.livePolls : {},
+    lessonOverrides: raw.lessonOverrides && typeof raw.lessonOverrides === 'object' ? raw.lessonOverrides : {},
+    extraLessons: raw.extraLessons && typeof raw.extraLessons === 'object' ? raw.extraLessons : {},
+    quickLinks: raw.quickLinks && typeof raw.quickLinks === 'object' ? raw.quickLinks : {},
+    studentFeedback: raw.studentFeedback && typeof raw.studentFeedback === 'object' ? raw.studentFeedback : {},
+    foodRatings: raw.foodRatings && typeof raw.foodRatings === 'object' ? raw.foodRatings : {},
+    readStats: raw.readStats && typeof raw.readStats === 'object' ? raw.readStats : {},
+    campusSpots: raw.campusSpots && typeof raw.campusSpots === 'object' ? raw.campusSpots : {},
+    updatedAtMs: Number(raw.updatedAtMs) || 0,
+  };
+}
+
+async function writeBundle(bucket, bundle) {
+  const next = {
+    ...bundle,
+    updatedAtMs: Date.now(),
+  };
+  await writeJsonKey(bucket, DB_BUNDLE_KEY, next);
+  return next;
+}
+
 async function readMaterialsIndex(bucket) {
   try {
     const obj = await bucket.get(MATERIALS_META_KEY);
@@ -92,7 +201,7 @@ async function readMaterialsIndex(bucket) {
     const parsed = await obj.json();
     const items = Array.isArray(parsed?.items) ? parsed.items : [];
     const deletedIds = Array.isArray(parsed?.deletedIds)
-      ? parsed.deletedIds.filter((id) => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id))
+      ? parsed.deletedIds.filter((id) => typeof id === 'string' && VALID_ID_RE.test(id))
       : [];
     return {
       items,
@@ -110,12 +219,7 @@ async function writeMaterialsIndex(bucket, data) {
     deletedIds: Array.isArray(data.deletedIds) ? Array.from(new Set(data.deletedIds)).slice(-500) : [],
     updatedAtMs: Date.now(),
   };
-  await bucket.put(MATERIALS_META_KEY, JSON.stringify(payload), {
-    httpMetadata: {
-      contentType: 'application/json; charset=utf-8',
-      cacheControl: 'no-store',
-    },
-  });
+  await writeJsonKey(bucket, MATERIALS_META_KEY, payload);
   return payload;
 }
 
@@ -123,7 +227,7 @@ function normalizeMaterialRecord(raw) {
   const id = String(raw?.id || '').trim();
   const date = String(raw?.date || '').trim().slice(0, 20);
   const title = String(raw?.title || '').trim().slice(0, 140);
-  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id) || date.length < 8 || !title) {
+  if (!VALID_ID_RE.test(id) || date.length < 8 || !title) {
     return null;
   }
   const progRaw = String(raw?.targetProg || '').trim().toLowerCase();
@@ -145,6 +249,575 @@ function normalizeMaterialRecord(raw) {
   };
 }
 
+function studyRoomKey(roomId) {
+  return `_db/study_room_${roomId}.json`;
+}
+
+async function readStudyRoomsIndex(bucket) {
+  const raw = await readJsonKey(bucket, DB_STUDY_ROOMS_INDEX_KEY, { rooms: {}, updatedAtMs: 0 });
+  const rooms = raw && typeof raw.rooms === 'object' && raw.rooms ? raw.rooms : {};
+  return { rooms, updatedAtMs: Number(raw?.updatedAtMs) || 0 };
+}
+
+async function writeStudyRoomsIndex(bucket, rooms) {
+  const cutoff = Date.now() - 48 * 60 * 60 * 1000;
+  const pruned = {};
+  for (const [id, r] of Object.entries(rooms)) {
+    if (!r || typeof r !== 'object') continue;
+    const updated = Number(r.updatedAtMs) || 0;
+    const count = Number(r.activeCount) || 0;
+    if (updated >= cutoff || count > 0) {
+      pruned[id] = r;
+    }
+  }
+  const payload = { rooms: pruned, updatedAtMs: Date.now() };
+  await writeJsonKey(bucket, DB_STUDY_ROOMS_INDEX_KEY, payload);
+  return payload;
+}
+
+async function parseJsonBody(request) {
+  try {
+    const body = await request.json();
+    if (!body || typeof body !== 'object') return null;
+    return body;
+  } catch {
+    return null;
+  }
+}
+
+async function handleStoreApi(request, env, reqUrl, subPath) {
+  const bucket = env.MY_BUCKET;
+  const method = request.method;
+  const parts = subPath.split('/').filter(Boolean).map((p) => decodeURIComponent(p));
+
+  // GET /api/store/snapshot -> single request for entire shared app state + materials
+  if ((method === 'GET' || method === 'HEAD') && parts.length === 1 && parts[0] === 'snapshot') {
+    const [bundle, materials] = await Promise.all([
+      readBundle(bucket),
+      readMaterialsIndex(bucket),
+    ]);
+    if (method === 'HEAD') {
+      return new Response(null, { status: 200, headers: { 'Cache-Control': 'no-store', ...corsHeaders() } });
+    }
+    return jsonResponse({
+      ok: true,
+      bundle,
+      materials,
+      serverTimeMs: Date.now(),
+    });
+  }
+
+  // PUT /api/store/config/<access|emergencyBanner|maintenance> (Admin)
+  if (method === 'PUT' && parts.length === 2 && parts[0] === 'config') {
+    if (!(await verifySecret(request, env))) {
+      return jsonResponse({ ok: false, error: 'UNAUTHORIZED' }, 401);
+    }
+    const cfgKey = parts[1];
+    if (cfgKey !== 'access' && cfgKey !== 'emergencyBanner' && cfgKey !== 'maintenance') {
+      return jsonResponse({ ok: false, error: 'INVALID_CONFIG_KEY' }, 400);
+    }
+    const body = await parseJsonBody(request);
+    if (!body) return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
+    const bundle = await readBundle(bucket);
+    bundle.config[cfgKey] = { ...body, updatedAtMs: Number(body.updatedAtMs) || Date.now() };
+    await writeBundle(bucket, bundle);
+    return jsonResponse({ ok: true, key: cfgKey, data: bundle.config[cfgKey] });
+  }
+
+  // PUT /api/store/collection/<col>/<id> (Admin)
+  if (method === 'PUT' && parts.length === 3 && parts[0] === 'collection') {
+    if (!(await verifySecret(request, env))) {
+      return jsonResponse({ ok: false, error: 'UNAUTHORIZED' }, 401);
+    }
+    const col = parts[1];
+    const docId = parts[2];
+    if (!ADMIN_WRITE_COLLECTIONS.has(col) || !VALID_ID_RE.test(docId)) {
+      return jsonResponse({ ok: false, error: 'INVALID_COLLECTION_OR_ID' }, 400);
+    }
+    const body = await parseJsonBody(request);
+    if (!body) return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
+    const bundle = await readBundle(bucket);
+    bundle[col][docId] = { ...body, id: docId, updatedAtMs: Number(body.updatedAtMs) || Date.now() };
+    await writeBundle(bucket, bundle);
+    return jsonResponse({ ok: true, collection: col, id: docId, data: bundle[col][docId] });
+  }
+
+  // DELETE /api/store/collection/<col>/<id> (Admin)
+  if (method === 'DELETE' && parts.length === 3 && parts[0] === 'collection') {
+    if (!(await verifySecret(request, env))) {
+      return jsonResponse({ ok: false, error: 'UNAUTHORIZED' }, 401);
+    }
+    const col = parts[1];
+    const docId = parts[2];
+    if (!ADMIN_DELETE_COLLECTIONS.has(col) || !VALID_ID_RE.test(docId)) {
+      return jsonResponse({ ok: false, error: 'INVALID_COLLECTION_OR_ID' }, 400);
+    }
+    const bundle = await readBundle(bucket);
+    delete bundle[col][docId];
+    await writeBundle(bucket, bundle);
+    return jsonResponse({ ok: true, collection: col, deleted: docId });
+  }
+
+  // GET /api/store/directory
+  if ((method === 'GET' || method === 'HEAD') && parts.length === 1 && parts[0] === 'directory') {
+    const dir = await readJsonKey(bucket, DB_DIRECTORY_KEY, null);
+    if (method === 'HEAD') {
+      return new Response(null, { status: 200, headers: { 'Cache-Control': 'no-store', ...corsHeaders() } });
+    }
+    if (!dir) {
+      return jsonResponse({ ok: true, exists: false, customStudents: null, studentDirectory: null, updatedAtMs: 0 });
+    }
+    return jsonResponse({
+      ok: true,
+      exists: true,
+      customStudents: dir.customStudents || {},
+      studentDirectory: dir.studentDirectory || {},
+      updatedAtMs: Number(dir.updatedAtMs) || 0,
+    });
+  }
+
+  // PUT /api/store/directory (Admin)
+  if (method === 'PUT' && parts.length === 1 && parts[0] === 'directory') {
+    if (!(await verifySecret(request, env))) {
+      return jsonResponse({ ok: false, error: 'UNAUTHORIZED' }, 401);
+    }
+    const body = await parseJsonBody(request);
+    if (!body) return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
+    const payload = {
+      customStudents: body.customStudents && typeof body.customStudents === 'object' ? body.customStudents : {},
+      studentDirectory: body.studentDirectory && typeof body.studentDirectory === 'object' ? body.studentDirectory : {},
+      updatedAtMs: Date.now(),
+    };
+    await writeJsonKey(bucket, DB_DIRECTORY_KEY, payload);
+    return jsonResponse({ ok: true, updatedAtMs: payload.updatedAtMs });
+  }
+
+  // GET /api/store/prefs/<cloudKey>
+  if ((method === 'GET' || method === 'HEAD') && parts.length === 2 && parts[0] === 'prefs') {
+    const cloudKey = parts[1].toLowerCase();
+    if (!VALID_HEX64_RE.test(cloudKey)) {
+      return jsonResponse({ ok: false, error: 'INVALID_CLOUD_KEY' }, 400);
+    }
+    const data = await readJsonKey(bucket, `_db/prefs/${cloudKey}.json`, null);
+    if (method === 'HEAD') {
+      return new Response(null, { status: 200, headers: { 'Cache-Control': 'no-store', ...corsHeaders() } });
+    }
+    return jsonResponse({ ok: true, exists: Boolean(data), data });
+  }
+
+  // PUT /api/store/prefs/<cloudKey> (Student)
+  if (method === 'PUT' && parts.length === 2 && parts[0] === 'prefs') {
+    const cloudKey = parts[1].toLowerCase();
+    if (!VALID_HEX64_RE.test(cloudKey)) {
+      return jsonResponse({ ok: false, error: 'INVALID_CLOUD_KEY' }, 400);
+    }
+    const body = await parseJsonBody(request);
+    if (!body) return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
+    const validMbu = ['', 'I', 'II', 'III', 'IV', 'V'];
+    const validLab = ['', '1', '2'];
+    const g = validMbu.includes(String(body.g || '')) ? String(body.g || '') : '';
+    const l = validLab.includes(String(body.l || '')) ? String(body.l || '') : '';
+    const m = body.m === 'h' ? 'h' : 'd';
+    const p = body.p === 'en' ? 'en' : body.p === 'tr' ? 'tr' : '';
+    const t = Math.max(1, Math.floor(Number(body.t) || Date.now()));
+    const compact = { g, l, m, p, t };
+    await writeJsonKey(bucket, `_db/prefs/${cloudKey}.json`, compact);
+    return jsonResponse({ ok: true, data: compact });
+  }
+
+  // POST /api/store/studentFeedback (Public student submission)
+  if (method === 'POST' && parts.length === 1 && parts[0] === 'studentFeedback') {
+    const body = await parseJsonBody(request);
+    if (!body) return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
+    const id = String(body.id || '').trim();
+    const message = String(body.message || '').trim().slice(0, 600);
+    if (!VALID_ID_RE.test(id) || !message) {
+      return jsonResponse({ ok: false, error: 'INVALID_FEEDBACK' }, 400);
+    }
+    const now = Date.now();
+    const rec = {
+      id,
+      category: String(body.category || 'Genel').trim().slice(0, 40) || 'Genel',
+      message,
+      status: 'pending',
+      adminNote: '',
+      senderKey: String(body.senderKey || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80),
+      createdAtMs: Math.max(1, Math.floor(Number(body.createdAtMs) || now)),
+      updatedAtMs: now,
+    };
+    const bundle = await readBundle(bucket);
+    bundle.studentFeedback[id] = rec;
+    const entries = Object.values(bundle.studentFeedback);
+    if (entries.length > 400) {
+      entries.sort((a, b) => (Number(b.createdAtMs) || 0) - (Number(a.createdAtMs) || 0));
+      const trimmed = {};
+      for (const item of entries.slice(0, 350)) {
+        trimmed[item.id] = item;
+      }
+      bundle.studentFeedback = trimmed;
+    }
+    await writeBundle(bucket, bundle);
+    return jsonResponse({ ok: true, data: rec });
+  }
+
+  // POST /api/store/poll-vote/<pollId> (Public student vote)
+  if (method === 'POST' && parts.length === 2 && parts[0] === 'poll-vote') {
+    const pollId = parts[1];
+    if (!VALID_ID_RE.test(pollId)) {
+      return jsonResponse({ ok: false, error: 'INVALID_POLL_ID' }, 400);
+    }
+    const body = await parseJsonBody(request);
+    if (!body) return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
+    const optionIndex = Number(body.optionIndex);
+    const prevChoice = body.prevChoice === null || body.prevChoice === undefined ? null : Number(body.prevChoice);
+    const bundle = await readBundle(bucket);
+    const poll = bundle.livePolls[pollId];
+    if (!poll || !poll.active || !Array.isArray(poll.options)) {
+      return jsonResponse({ ok: false, error: 'POLL_NOT_ACTIVE' }, 404);
+    }
+    if (!Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex >= poll.options.length) {
+      return jsonResponse({ ok: false, error: 'INVALID_OPTION' }, 400);
+    }
+    const counts = poll.options.map((_, i) => Math.max(0, Math.floor(Number(poll.counts?.[i]) || 0)));
+    if (prevChoice !== null && Number.isInteger(prevChoice) && prevChoice >= 0 && prevChoice < counts.length) {
+      counts[prevChoice] = Math.max(0, counts[prevChoice] - 1);
+    }
+    counts[optionIndex] += 1;
+    const updated = { ...poll, counts, updatedAtMs: Date.now() };
+    bundle.livePolls[pollId] = updated;
+    await writeBundle(bucket, bundle);
+    return jsonResponse({ ok: true, data: updated });
+  }
+
+  // POST /api/store/food-rate/<dateIso> (Public student cafeteria rating)
+  if (method === 'POST' && parts.length === 2 && parts[0] === 'food-rate') {
+    const dateIso = parts[1];
+    if (!VALID_DATE_ISO_RE.test(dateIso)) {
+      return jsonResponse({ ok: false, error: 'INVALID_DATE' }, 400);
+    }
+    const body = await parseJsonBody(request);
+    if (!body) return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
+    const stars = Math.max(1, Math.min(5, Math.round(Number(body.stars) || 0)));
+    const tags = Array.isArray(body.tags)
+      ? Array.from(new Set(body.tags.filter((t) => Number.isInteger(t) && t >= 0 && t < 6)))
+      : [];
+    const prevStars = Number(body.prevStars) >= 1 && Number(body.prevStars) <= 5 ? Math.round(Number(body.prevStars)) : null;
+    const prevTags = Array.isArray(body.prevTags)
+      ? Array.from(new Set(body.prevTags.filter((t) => Number.isInteger(t) && t >= 0 && t < 6)))
+      : [];
+
+    const bundle = await readBundle(bucket);
+    const cur = bundle.foodRatings[dateIso] || {
+      id: dateIso,
+      ratingCount: 0,
+      ratingSum: 0,
+      tagCounts: [0, 0, 0, 0, 0, 0],
+      updatedAtMs: 0,
+    };
+    const tagCounts = Array.from({ length: 6 }, (_, i) => Math.max(0, Math.floor(Number(cur.tagCounts?.[i]) || 0)));
+    let ratingCount = Math.max(0, Math.floor(Number(cur.ratingCount) || 0));
+    let ratingSum = Math.max(0, Number(cur.ratingSum) || 0);
+    if (prevStars !== null) {
+      ratingSum = Math.max(0, ratingSum - prevStars);
+      prevTags.forEach((ti) => {
+        tagCounts[ti] = Math.max(0, tagCounts[ti] - 1);
+      });
+    } else {
+      ratingCount += 1;
+    }
+    ratingSum += stars;
+    tags.forEach((ti) => {
+      tagCounts[ti] += 1;
+    });
+    const updated = {
+      id: dateIso,
+      ratingCount,
+      ratingSum,
+      tagCounts,
+      updatedAtMs: Date.now(),
+    };
+    bundle.foodRatings[dateIso] = updated;
+    await writeBundle(bucket, bundle);
+    return jsonResponse({ ok: true, data: updated });
+  }
+
+  // POST /api/store/read-stat/<statId> (Public read stat increment)
+  if (method === 'POST' && parts.length === 2 && parts[0] === 'read-stat') {
+    const statId = parts[1];
+    if (!VALID_ID_RE.test(statId)) {
+      return jsonResponse({ ok: false, error: 'INVALID_STAT_ID' }, 400);
+    }
+    const body = await parseJsonBody(request);
+    if (!body) return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
+    const kind = body.kind === 'banner' ? 'banner' : 'announcement';
+    const rev = Math.max(1, Math.floor(Number(body.revision) || 1));
+    const bundle = await readBundle(bucket);
+    const cur = bundle.readStats[statId];
+    const curRev = Math.max(0, Math.floor(Number(cur?.revision) || 0));
+    const curCount = Math.max(0, Math.floor(Number(cur?.count) || 0));
+    const updated = !cur || rev > curRev
+      ? { id: statId, kind, count: 1, revision: rev, updatedAtMs: Date.now() }
+      : { id: statId, kind, count: curCount + 1, revision: curRev || rev, updatedAtMs: Date.now() };
+    bundle.readStats[statId] = updated;
+    await writeBundle(bucket, bundle);
+    return jsonResponse({ ok: true, data: updated });
+  }
+
+  // PUT /api/store/campusSpots/<spotId> (Public campus spot report)
+  if (method === 'PUT' && parts.length === 2 && parts[0] === 'campusSpots') {
+    const spotId = parts[1];
+    if (!VALID_ID_RE.test(spotId)) {
+      return jsonResponse({ ok: false, error: 'INVALID_SPOT_ID' }, 400);
+    }
+    const body = await parseJsonBody(request);
+    if (!body) return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
+    const reporterKey = String(body.reporterKey || '').trim().toLowerCase();
+    if (!VALID_HEX32_RE.test(reporterKey)) {
+      return jsonResponse({ ok: false, error: 'INVALID_REPORTER_KEY' }, 400);
+    }
+    const level = body.level === 'full' ? 'full' : body.level === 'moderate' ? 'moderate' : 'empty';
+    const quietTag = body.quietTag === 'quiet' ? 'quiet' : body.quietTag === 'seats' ? 'seats' : body.quietTag === 'busy' ? 'busy' : '';
+    const bundle = await readBundle(bucket);
+    const prev = bundle.campusSpots[spotId];
+    const rec = {
+      id: spotId,
+      level,
+      quietTag,
+      reporterName: String(body.reporterName || 'Öğrenci').trim().slice(0, 80) || 'Öğrenci',
+      reporterKey,
+      reportCount: Math.min(1000000, Math.max(Number(body.reportCount) || 0, (Number(prev?.reportCount) || 0) + 1)),
+      updatedAtMs: Date.now(),
+    };
+    bundle.campusSpots[spotId] = rec;
+    await writeBundle(bucket, bundle);
+    return jsonResponse({ ok: true, data: rec });
+  }
+
+  // DELETE /api/store/campusSpots/<spotId> (Reporter or Admin)
+  if (method === 'DELETE' && parts.length === 2 && parts[0] === 'campusSpots') {
+    const spotId = parts[1];
+    if (!VALID_ID_RE.test(spotId)) {
+      return jsonResponse({ ok: false, error: 'INVALID_SPOT_ID' }, 400);
+    }
+    const bundle = await readBundle(bucket);
+    const existing = bundle.campusSpots[spotId];
+    if (!existing) return jsonResponse({ ok: true, deleted: spotId });
+    const reqKey = String(reqUrl.searchParams.get('reporterKey') || '').trim().toLowerCase();
+    const isAdmin = await verifySecret(request, env);
+    if (!isAdmin && (!reqKey || reqKey !== String(existing.reporterKey || '').toLowerCase())) {
+      return jsonResponse({ ok: false, error: 'UNAUTHORIZED' }, 401);
+    }
+    delete bundle.campusSpots[spotId];
+    await writeBundle(bucket, bundle);
+    return jsonResponse({ ok: true, deleted: spotId });
+  }
+
+  // ==================== STUDY ROOMS ====================
+  // GET /api/store/study-rooms (?code=XXXXXX)
+  if ((method === 'GET' || method === 'HEAD') && parts.length === 1 && parts[0] === 'study-rooms') {
+    const idx = await readStudyRoomsIndex(bucket);
+    if (method === 'HEAD') {
+      return new Response(null, { status: 200, headers: { 'Cache-Control': 'no-store', ...corsHeaders() } });
+    }
+    const codeParam = String(reqUrl.searchParams.get('code') || '').trim().toUpperCase();
+    const allRooms = Object.values(idx.rooms || {});
+    if (codeParam) {
+      const found = allRooms.find((r) => r && String(r.code || '').toUpperCase() === codeParam) || null;
+      return jsonResponse({ ok: true, room: found });
+    }
+    const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+    const pub = allRooms
+      .filter((r) => r && r.isPublic && ((Number(r.updatedAtMs) || 0) >= cutoff || (Number(r.activeCount) || 0) > 0))
+      .sort((a, b) => (Number(b.activeCount) || 0) - (Number(a.activeCount) || 0) || (Number(b.updatedAtMs) || 0) - (Number(a.updatedAtMs) || 0))
+      .slice(0, 30);
+    return jsonResponse({ ok: true, rooms: pub });
+  }
+
+  // GET /api/store/study-rooms/<roomId>
+  if ((method === 'GET' || method === 'HEAD') && parts.length === 2 && parts[0] === 'study-rooms') {
+    const roomId = parts[1];
+    if (!VALID_ID_RE.test(roomId)) return jsonResponse({ ok: false, error: 'INVALID_ROOM_ID' }, 400);
+    const state = await readJsonKey(bucket, studyRoomKey(roomId), null);
+    if (method === 'HEAD') {
+      return new Response(null, { status: state ? 200 : 404, headers: { 'Cache-Control': 'no-store', ...corsHeaders() } });
+    }
+    if (!state || !state.room) {
+      return jsonResponse({ ok: true, exists: false, room: null, members: [], reactions: [] });
+    }
+    return jsonResponse({
+      ok: true,
+      exists: true,
+      room: state.room,
+      members: Object.values(state.members || {}),
+      reactions: Object.values(state.reactions || {}),
+    });
+  }
+
+  // PUT /api/store/study-rooms/<roomId> (Create or update room)
+  if (method === 'PUT' && parts.length === 2 && parts[0] === 'study-rooms') {
+    const roomId = parts[1];
+    if (!VALID_ID_RE.test(roomId)) return jsonResponse({ ok: false, error: 'INVALID_ROOM_ID' }, 400);
+    const body = await parseJsonBody(request);
+    if (!body) return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
+    const code = String(body.code || '').trim().toUpperCase();
+    const creatorKey = String(body.creatorKey || '').trim().toLowerCase();
+    const name = String(body.name || '').trim().slice(0, 60);
+    if (!name || !/^[A-Z0-9]{6}$/.test(code) || !VALID_HEX32_RE.test(creatorKey)) {
+      return jsonResponse({ ok: false, error: 'INVALID_ROOM' }, 400);
+    }
+    const existing = await readJsonKey(bucket, studyRoomKey(roomId), null);
+    const members = existing?.members && typeof existing.members === 'object' ? existing.members : {};
+    const reactions = existing?.reactions && typeof existing.reactions === 'object' ? existing.reactions : {};
+    const now = Date.now();
+    const room = {
+      ...body,
+      id: roomId,
+      code,
+      name,
+      creatorKey,
+      activeCount: Math.max(0, Math.min(200, Math.floor(Number(body.activeCount) ?? Object.keys(members).length))),
+      updatedAtMs: now,
+    };
+    await writeJsonKey(bucket, studyRoomKey(roomId), { room, members, reactions, updatedAtMs: now });
+    const idx = await readStudyRoomsIndex(bucket);
+    idx.rooms[roomId] = room;
+    await writeStudyRoomsIndex(bucket, idx.rooms);
+    return jsonResponse({ ok: true, room });
+  }
+
+  // DELETE /api/store/study-rooms/<roomId>
+  if (method === 'DELETE' && parts.length === 2 && parts[0] === 'study-rooms') {
+    const roomId = parts[1];
+    if (!VALID_ID_RE.test(roomId)) return jsonResponse({ ok: false, error: 'INVALID_ROOM_ID' }, 400);
+    const existing = await readJsonKey(bucket, studyRoomKey(roomId), null);
+    const reqCreatorKey = String(reqUrl.searchParams.get('creatorKey') || '').trim().toLowerCase();
+    const isAdmin = await verifySecret(request, env);
+    if (existing?.room && !isAdmin && (!reqCreatorKey || reqCreatorKey !== String(existing.room.creatorKey || '').toLowerCase())) {
+      return jsonResponse({ ok: false, error: 'UNAUTHORIZED' }, 401);
+    }
+    try {
+      await bucket.delete(studyRoomKey(roomId));
+    } catch {
+      // ignore missing
+    }
+    const idx = await readStudyRoomsIndex(bucket);
+    if (idx.rooms[roomId]) {
+      delete idx.rooms[roomId];
+      await writeStudyRoomsIndex(bucket, idx.rooms);
+    }
+    return jsonResponse({ ok: true, deleted: roomId });
+  }
+
+  // PUT /api/store/study-rooms/<roomId>/members/<memberKey>
+  if (method === 'PUT' && parts.length === 4 && parts[0] === 'study-rooms' && parts[2] === 'members') {
+    const roomId = parts[1];
+    const memberKey = parts[3].toLowerCase();
+    if (!VALID_ID_RE.test(roomId) || !VALID_HEX32_RE.test(memberKey)) {
+      return jsonResponse({ ok: false, error: 'INVALID_MEMBER_PATH' }, 400);
+    }
+    const body = await parseJsonBody(request);
+    if (!body) return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
+    const state = await readJsonKey(bucket, studyRoomKey(roomId), null);
+    if (!state || !state.room) {
+      return jsonResponse({ ok: false, error: 'ROOM_NOT_FOUND' }, 404);
+    }
+    const now = Date.now();
+    const members = state.members && typeof state.members === 'object' ? state.members : {};
+    members[memberKey] = { ...body, memberKey, updatedAtMs: now };
+    const activeCount = Object.keys(members).length;
+    const room = { ...state.room, activeCount, updatedAtMs: now };
+    await writeJsonKey(bucket, studyRoomKey(roomId), {
+      room,
+      members,
+      reactions: state.reactions || {},
+      updatedAtMs: now,
+    });
+    const idx = await readStudyRoomsIndex(bucket);
+    if (idx.rooms[roomId]) {
+      idx.rooms[roomId] = room;
+      await writeStudyRoomsIndex(bucket, idx.rooms);
+    }
+    return jsonResponse({
+      ok: true,
+      room,
+      members: Object.values(members),
+      reactions: Object.values(state.reactions || {}),
+    });
+  }
+
+  // DELETE /api/store/study-rooms/<roomId>/members/<memberKey>
+  if (method === 'DELETE' && parts.length === 4 && parts[0] === 'study-rooms' && parts[2] === 'members') {
+    const roomId = parts[1];
+    const memberKey = parts[3].toLowerCase();
+    if (!VALID_ID_RE.test(roomId) || !VALID_HEX32_RE.test(memberKey)) {
+      return jsonResponse({ ok: false, error: 'INVALID_MEMBER_PATH' }, 400);
+    }
+    const state = await readJsonKey(bucket, studyRoomKey(roomId), null);
+    if (!state || !state.room) {
+      return jsonResponse({ ok: true, deleted: memberKey });
+    }
+    const members = state.members && typeof state.members === 'object' ? state.members : {};
+    delete members[memberKey];
+    const now = Date.now();
+    const activeCount = Object.keys(members).length;
+    const room = { ...state.room, activeCount, updatedAtMs: now };
+    await writeJsonKey(bucket, studyRoomKey(roomId), {
+      room,
+      members,
+      reactions: state.reactions || {},
+      updatedAtMs: now,
+    });
+    const idx = await readStudyRoomsIndex(bucket);
+    if (idx.rooms[roomId]) {
+      idx.rooms[roomId] = room;
+      await writeStudyRoomsIndex(bucket, idx.rooms);
+    }
+    return jsonResponse({ ok: true, deleted: memberKey, activeCount });
+  }
+
+  // POST /api/store/study-rooms/<roomId>/reactions
+  if (method === 'POST' && parts.length === 3 && parts[0] === 'study-rooms' && parts[2] === 'reactions') {
+    const roomId = parts[1];
+    if (!VALID_ID_RE.test(roomId)) return jsonResponse({ ok: false, error: 'INVALID_ROOM_ID' }, 400);
+    const body = await parseJsonBody(request);
+    if (!body) return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
+    const id = String(body.id || '').trim();
+    const memberKey = String(body.memberKey || '').trim().toLowerCase();
+    const emoji = String(body.emoji || '').trim().slice(0, 12);
+    if (!VALID_ID_RE.test(id) || !VALID_HEX32_RE.test(memberKey) || !emoji) {
+      return jsonResponse({ ok: false, error: 'INVALID_REACTION' }, 400);
+    }
+    const state = await readJsonKey(bucket, studyRoomKey(roomId), null);
+    if (!state || !state.room) {
+      return jsonResponse({ ok: false, error: 'ROOM_NOT_FOUND' }, 404);
+    }
+    const now = Date.now();
+    const reactions = state.reactions && typeof state.reactions === 'object' ? state.reactions : {};
+    reactions[id] = {
+      id,
+      memberKey,
+      senderName: String(body.senderName || 'Öğrenci').trim().slice(0, 80) || 'Öğrenci',
+      emoji,
+      text: String(body.text || '').trim().slice(0, 120),
+      createdAtMs: Math.max(1, Math.floor(Number(body.createdAtMs) || now)),
+    };
+    const sorted = Object.values(reactions)
+      .sort((a, b) => (Number(b.createdAtMs) || 0) - (Number(a.createdAtMs) || 0))
+      .slice(0, 20);
+    const trimmed = {};
+    for (const r of sorted) trimmed[r.id] = r;
+    await writeJsonKey(bucket, studyRoomKey(roomId), {
+      room: state.room,
+      members: state.members || {},
+      reactions: trimmed,
+      updatedAtMs: now,
+    });
+    return jsonResponse({ ok: true, reactions: sorted });
+  }
+
+  return jsonResponse({ ok: false, error: 'NOT_FOUND' }, 404);
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === 'OPTIONS') {
@@ -158,7 +831,13 @@ export default {
     const reqUrl = new URL(request.url);
     const cleanPath = reqUrl.pathname.replace(/^\/+|\/+$/g, '');
 
-    // Public GET /materials metadata index (zero Firebase quota)
+    // Full Cloudflare R2 Database API (/api/store/*)
+    if (cleanPath === 'api/store' || cleanPath.startsWith('api/store/')) {
+      const subPath = cleanPath.slice('api/store'.length).replace(/^\/+/, '');
+      return handleStoreApi(request, env, reqUrl, subPath);
+    }
+
+    // Public GET /materials metadata index
     if ((request.method === 'GET' || request.method === 'HEAD') && cleanPath === 'materials') {
       const idx = await readMaterialsIndex(env.MY_BUCKET);
       return new Response(
@@ -185,9 +864,17 @@ export default {
     if (request.method === 'GET' || request.method === 'HEAD') {
       const rawPathKey = decodeURIComponent(reqUrl.pathname.replace(/^\/+/, ''));
       if (!rawPathKey) {
-        return jsonResponse({ ok: true, service: 'inonu-pdf-uploader', materialsIndex: true }, 200);
+        return jsonResponse(
+          {
+            ok: true,
+            service: 'inonu-pdf-uploader',
+            cloudflareStore: true,
+            materialsIndex: true,
+          },
+          200,
+        );
       }
-      if (rawPathKey.includes('..') || rawPathKey.startsWith('_meta/')) {
+      if (isProtectedInternalKey(rawPathKey)) {
         return jsonResponse({ ok: false, error: 'INVALID_KEY' }, 400);
       }
       const object = await env.MY_BUCKET.get(rawPathKey);
@@ -210,12 +897,10 @@ export default {
       return jsonResponse({ ok: false, error: 'UNAUTHORIZED' }, 401);
     }
 
-    // Admin POST /materials -> upsert material metadata in R2 (zero Firebase quota)
+    // Admin POST /materials -> upsert material metadata in R2
     if (request.method === 'POST' && cleanPath === 'materials') {
-      let body = null;
-      try {
-        body = await request.json();
-      } catch {
+      const body = await parseJsonBody(request);
+      if (!body) {
         return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
       }
       const rec = normalizeMaterialRecord(body);
@@ -241,14 +926,14 @@ export default {
     // Admin DELETE /materials/<id> -> remove from R2 index, record tombstone, & delete PDF object
     if (request.method === 'DELETE' && cleanPath.startsWith('materials/')) {
       const matId = decodeURIComponent(cleanPath.slice('materials/'.length)).trim();
-      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(matId)) {
+      if (!VALID_ID_RE.test(matId)) {
         return jsonResponse({ ok: false, error: 'INVALID_MATERIAL_ID' }, 400);
       }
       const idx = await readMaterialsIndex(env.MY_BUCKET);
       const existing = idx.items.find((m) => m && m.id === matId);
       const pdfUrlParam = reqUrl.searchParams.get('url') || existing?.pdfUrl || '';
       const r2Key = extractR2Key(pdfUrlParam, reqUrl.searchParams.get('name'));
-      if (r2Key && !r2Key.startsWith('_meta/') && r2Key !== 'materials' && !r2Key.startsWith('materials/')) {
+      if (r2Key && !isProtectedInternalKey(r2Key) && r2Key !== 'materials' && !r2Key.startsWith('materials/')) {
         try {
           await env.MY_BUCKET.delete(r2Key);
         } catch {
@@ -269,6 +954,7 @@ export default {
       });
     }
 
+    // Admin POST /?name=... -> upload raw PDF binary to R2
     if (request.method === 'POST') {
       const contentType = String(request.headers.get('content-type') || '').toLowerCase();
       if (contentType && !contentType.includes('pdf') && !contentType.includes('octet-stream')) {
@@ -320,9 +1006,10 @@ export default {
       return jsonResponse({ ok: true, key, url: publicUrl });
     }
 
+    // Admin DELETE /?url=...&name=... -> delete raw PDF object from R2
     if (request.method === 'DELETE') {
       const key = extractR2Key(reqUrl.searchParams.get('url'), reqUrl.searchParams.get('name'));
-      if (!key || key.startsWith('_meta/')) {
+      if (isProtectedInternalKey(key)) {
         return jsonResponse({ ok: false, error: 'MISSING_KEY' }, 400);
       }
       await env.MY_BUCKET.delete(key);

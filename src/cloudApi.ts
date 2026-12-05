@@ -57,6 +57,7 @@ import {
   isFirebaseWriteQuotaExceeded,
   setFirebaseQuotaExceeded,
   onFirebaseQuotaChange,
+  setCloudWriteSecret,
 } from './firebaseSync.ts';
 
 export {
@@ -1192,11 +1193,13 @@ export function setAdminWriteSecret(secret: string): void {
     unlockedRosterCache = null;
   }
   activeAdminWriteSecret = next;
+  setCloudWriteSecret(next);
 }
 
 export function clearAdminWriteSecret(): void {
   activeAdminWriteSecret = '';
   unlockedRosterCache = null;
+  setCloudWriteSecret('');
 }
 
 export function hasAdminWriteSecret(): boolean {

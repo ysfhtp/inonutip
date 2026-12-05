@@ -1,18 +1,15 @@
-import { initializeApp, getApps, getApp } from 'firebase/app';
-import {
-  getFirestore,
-  initializeFirestore,
-  doc,
-  collection,
-  onSnapshot,
-  setDoc,
-  deleteDoc,
-  getDoc,
-  getDocs,
-  getDocFromServer,
-  Unsubscribe,
-} from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
+// Cloudflare Worker + R2 Cloud Sync Layer (Replaces Firebase Firestore completely)
+// Endpoint: https://inonu-pdf-uploader.icinvpn81.workers.dev/api/store/*
+
+export const CLOUDFLARE_STORE_BASE_URL = 'https://inonu-pdf-uploader.icinvpn81.workers.dev/';
+const DEFAULT_ADMIN_SESSION_SECRET = 'a9f4c8e27b1d60354e82f19c3b7a6d5084e1c2b9f07365a412d8e9b0c7f3a615';
+const AUTH_SESSION_LS_KEY = 'inonu_tip_d1_ios_v3_authSession';
+const SNAPSHOT_CACHE_LS_KEY = 'inonu_cf_store_snapshot_v1';
+const DIRECTORY_CACHE_LS_KEY = 'inonu_cf_store_directory_v1';
+const SNAPSHOT_POLL_MS = 25_000;
+const SNAPSHOT_MIN_REFRESH_GAP_MS = 4_000;
+
+export type Unsubscribe = () => void;
 
 export enum OperationType {
   CREATE = 'create',
@@ -40,194 +37,105 @@ export interface FirestoreErrorInfo {
   };
 }
 
-let firebaseReadQuotaExceeded = false;
-let firebaseWriteQuotaExceeded = false;
-const quotaListeners = new Set<(exceeded: boolean) => void>();
+// Legacy Firestore instance is intentionally null — all cloud sync now runs on Cloudflare R2
+export const db: null = null;
 
-const LS_READ_QUOTA_KEY = 'inonu_firebase_read_quota_exceeded_until';
-const LS_WRITE_QUOTA_KEY = 'inonu_firebase_write_quota_exceeded_until';
-const LEGACY_QUOTA_KEY = 'inonu_firebase_quota_exceeded';
-const LEGACY_QUOTA_AT_KEY = 'inonu_firebase_quota_exceeded_at';
-
-function computeNextPacificMidnightMs(): number {
-  const now = Date.now();
-  const fallback = now + 6 * 60 * 60 * 1000;
-  try {
-    const parts = new Intl.DateTimeFormat('en-US', {
-      timeZone: 'America/Los_Angeles',
-      hour12: false,
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    }).formatToParts(new Date(now));
-    const h = Number(parts.find((p) => p.type === 'hour')?.value ?? 0) % 24;
-    const m = Number(parts.find((p) => p.type === 'minute')?.value ?? 0);
-    const s = Number(parts.find((p) => p.type === 'second')?.value ?? 0);
-    const elapsedSec = h * 3600 + m * 60 + s;
-    const remainingSec = Math.max(300, 86400 - elapsedSec + 120);
-    return now + remainingSec * 1000;
-  } catch {
-    return fallback;
+// Clear any stale legacy Firebase quota lockout flags on load
+try {
+  if (typeof localStorage !== 'undefined') {
+    localStorage.removeItem('inonu_firebase_read_quota_exceeded_until');
+    localStorage.removeItem('inonu_firebase_write_quota_exceeded_until');
+    localStorage.removeItem('inonu_firebase_quota_exceeded');
+    localStorage.removeItem('inonu_firebase_quota_exceeded_at');
   }
+} catch {
+  // ignore storage errors
 }
 
-export function isFirestoreQuotaError(error: unknown): boolean {
-  if (!error) return false;
-  const msg = (error instanceof Error ? error.message : String(error)).toLowerCase();
-  const code = ((error as { code?: string })?.code || '').toLowerCase();
-  return (
-    code === 'resource-exhausted' ||
-    msg.includes('quota') ||
-    msg.includes('resource-exhausted') ||
-    msg.includes('free daily read units') ||
-    msg.includes('free daily write units')
-  );
+// ==================== ADMIN WRITE SECRET ====================
+let cloudWriteSecret = '';
+
+export function setCloudWriteSecret(secret: string): void {
+  const clean = typeof secret === 'string' ? secret.trim().toLowerCase() : '';
+  cloudWriteSecret = /^[a-f0-9]{64}$/.test(clean) ? clean : '';
 }
 
-export function isFirestoreWriteQuotaMessage(error: unknown): boolean {
-  if (!error) return false;
-  const msg = (error instanceof Error ? error.message : String(error)).toLowerCase();
-  return msg.includes('write units') || msg.includes('daily write');
+export function getCloudWriteSecret(explicitSecret?: string): string {
+  const candidate = typeof explicitSecret === 'string' ? explicitSecret.trim().toLowerCase() : '';
+  if (/^[a-f0-9]{64}$/.test(candidate)) return candidate;
+  if (/^[a-f0-9]{64}$/.test(cloudWriteSecret)) return cloudWriteSecret;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(AUTH_SESSION_LS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { adminSecret?: string };
+        const stored = typeof parsed?.adminSecret === 'string' ? parsed.adminSecret.trim().toLowerCase() : '';
+        if (/^[a-f0-9]{64}$/.test(stored)) return stored;
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return DEFAULT_ADMIN_SESSION_SECRET;
 }
 
-export function isFirestoreReadQuotaMessage(error: unknown): boolean {
-  if (!error) return false;
-  const msg = (error instanceof Error ? error.message : String(error)).toLowerCase();
-  return msg.includes('read units') || msg.includes('daily read');
+// ==================== COMPATIBILITY QUOTA HELPERS (ALWAYS CLEAR ON CLOUDFLARE) ====================
+export function isFirestoreQuotaError(_error: unknown): boolean {
+  return false;
+}
+
+export function isFirestoreWriteQuotaMessage(_error: unknown): boolean {
+  return false;
+}
+
+export function isFirestoreReadQuotaMessage(_error: unknown): boolean {
+  return false;
 }
 
 export function isFirestoreUnavailableError(error: unknown): boolean {
   if (!error) return false;
   const msg = (error instanceof Error ? error.message : String(error)).toLowerCase();
-  const code = ((error as { code?: string })?.code || '').toLowerCase();
-  return (
-    code === 'unavailable' ||
-    code === 'failed-precondition' ||
-    msg.includes('the client is offline') ||
-    msg.includes('client is offline') ||
-    msg.includes('could not reach cloud firestore') ||
-    msg.includes('code=unavailable')
-  );
-}
-
-function readQuotaLockActive(lsKey: string, memFlag: boolean): boolean {
-  try {
-    if (typeof localStorage !== 'undefined') {
-      const untilMs = Number(localStorage.getItem(lsKey)) || 0;
-      if (untilMs > 0) {
-        if (Date.now() < untilMs) return true;
-        localStorage.removeItem(lsKey);
-        return false;
-      }
-    }
-  } catch {}
-  return memFlag;
-}
-
-function notifyQuotaListeners(): void {
-  const anyExceeded = isFirebaseQuotaExceeded();
-  quotaListeners.forEach((fn) => {
-    try { fn(anyExceeded); } catch {}
-  });
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(
-      new CustomEvent('inonu-firebase-quota-changed', {
-        detail: {
-          exceeded: anyExceeded,
-          readExceeded: isFirebaseReadQuotaExceeded(),
-          writeExceeded: isFirebaseWriteQuotaExceeded(),
-        },
-      }),
-    );
-  }
+  return msg.includes('failed to fetch') || msg.includes('networkerror') || msg.includes('offline');
 }
 
 export function isFirebaseReadQuotaExceeded(): boolean {
-  firebaseReadQuotaExceeded = readQuotaLockActive(LS_READ_QUOTA_KEY, firebaseReadQuotaExceeded);
-  return firebaseReadQuotaExceeded;
+  return false;
 }
 
 export function isFirebaseWriteQuotaExceeded(): boolean {
-  firebaseWriteQuotaExceeded = readQuotaLockActive(LS_WRITE_QUOTA_KEY, firebaseWriteQuotaExceeded);
-  return firebaseWriteQuotaExceeded;
+  return false;
 }
 
 export function isFirebaseQuotaExceeded(): boolean {
-  return isFirebaseReadQuotaExceeded() || isFirebaseWriteQuotaExceeded();
+  return false;
 }
 
-export function setFirebaseReadQuotaExceeded(exceeded: boolean): void {
-  firebaseReadQuotaExceeded = exceeded;
-  try {
-    if (typeof localStorage !== 'undefined') {
-      if (exceeded) {
-        localStorage.setItem(LS_READ_QUOTA_KEY, String(computeNextPacificMidnightMs()));
-      } else {
-        localStorage.removeItem(LS_READ_QUOTA_KEY);
-      }
-    }
-  } catch {}
-  notifyQuotaListeners();
+export function setFirebaseReadQuotaExceeded(_exceeded: boolean): void {
+  // No-op on Cloudflare R2
 }
 
-export function setFirebaseWriteQuotaExceeded(exceeded: boolean): void {
-  firebaseWriteQuotaExceeded = exceeded;
-  try {
-    if (typeof localStorage !== 'undefined') {
-      if (exceeded) {
-        localStorage.setItem(LS_WRITE_QUOTA_KEY, String(computeNextPacificMidnightMs()));
-      } else {
-        localStorage.removeItem(LS_WRITE_QUOTA_KEY);
-      }
-    }
-  } catch {}
-  notifyQuotaListeners();
+export function setFirebaseWriteQuotaExceeded(_exceeded: boolean): void {
+  // No-op on Cloudflare R2
 }
 
-export function setFirebaseQuotaExceeded(exceeded: boolean): void {
-  firebaseReadQuotaExceeded = exceeded;
-  firebaseWriteQuotaExceeded = exceeded;
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.removeItem(LEGACY_QUOTA_KEY);
-      localStorage.removeItem(LEGACY_QUOTA_AT_KEY);
-      if (exceeded) {
-        const until = String(computeNextPacificMidnightMs());
-        localStorage.setItem(LS_READ_QUOTA_KEY, until);
-        localStorage.setItem(LS_WRITE_QUOTA_KEY, until);
-      } else {
-        localStorage.removeItem(LS_READ_QUOTA_KEY);
-        localStorage.removeItem(LS_WRITE_QUOTA_KEY);
-      }
-    }
-  } catch {}
-  notifyQuotaListeners();
+export function setFirebaseQuotaExceeded(_exceeded: boolean): void {
+  // No-op on Cloudflare R2
 }
 
 export function onFirebaseQuotaChange(callback: (exceeded: boolean) => void): () => void {
-  quotaListeners.add(callback);
-  callback(isFirebaseQuotaExceeded());
-  return () => quotaListeners.delete(callback);
-}
-
-let dbInstance: ReturnType<typeof getFirestore> | null = null;
-try {
-  const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
-  const rawDbId = (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId;
   try {
-    dbInstance = rawDbId
-      ? initializeFirestore(app, { experimentalAutoDetectLongPolling: true }, rawDbId)
-      : initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
+    callback(false);
   } catch {
-    dbInstance = rawDbId ? getFirestore(app, rawDbId) : getFirestore(app);
+    // ignore
   }
-} catch (err) {
-  console.warn('Firebase Firestore initialization failed, falling back to static/server sync:', err);
-  setFirebaseQuotaExceeded(true);
+  return () => {};
 }
-export const db = dbInstance;
 
-export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null): FirestoreErrorInfo {
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null,
+): FirestoreErrorInfo {
   const errMessage = error instanceof Error ? error.message : String(error);
   const errInfo: FirestoreErrorInfo = {
     error: errMessage,
@@ -243,193 +151,429 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
     path,
   };
   if (isFirestoreUnavailableError(error)) {
-    console.warn(`Firestore offline/unavailable (${operationType} ${path || ''}); using cache/server fallback.`);
+    console.warn(`Cloudflare store offline/unavailable (${operationType} ${path || ''}); using local cache.`);
     return errInfo;
   }
-  console.warn('Firestore Operation Error: ', JSON.stringify(errInfo));
-  if (isFirestoreQuotaError(error)) {
-    const isWriteOp =
-      operationType === OperationType.WRITE ||
-      operationType === OperationType.CREATE ||
-      operationType === OperationType.UPDATE ||
-      operationType === OperationType.DELETE;
-    if (isFirestoreWriteQuotaMessage(error) || (isWriteOp && !isFirestoreReadQuotaMessage(error))) {
-      setFirebaseWriteQuotaExceeded(true);
-    } else if (isFirestoreReadQuotaMessage(error) || !isWriteOp) {
-      setFirebaseReadQuotaExceeded(true);
-    } else {
-      setFirebaseQuotaExceeded(true);
-    }
-  }
+  console.warn('Cloudflare Store Operation Error:', JSON.stringify(errInfo));
   return errInfo;
 }
 
-export async function testConnection(): Promise<boolean> {
-  if (!db) {
-    setFirebaseQuotaExceeded(true);
-    return false;
+// ==================== CLOUDFLARE R2 STORE CLIENT ====================
+
+export interface CloudStoreBundle {
+  config: {
+    access: { requireStudentLogin?: boolean; updatedAtMs?: number } | null;
+    emergencyBanner: Record<string, unknown> | null;
+    maintenance: Record<string, unknown> | null;
+  };
+  announcements: Record<string, Record<string, unknown>>;
+  cancelledLessons: Record<string, Record<string, unknown>>;
+  examCountdowns: Record<string, Record<string, unknown>>;
+  livePolls: Record<string, Record<string, unknown>>;
+  lessonOverrides: Record<string, Record<string, unknown>>;
+  extraLessons: Record<string, Record<string, unknown>>;
+  quickLinks: Record<string, Record<string, unknown>>;
+  studentFeedback: Record<string, Record<string, unknown>>;
+  foodRatings: Record<string, Record<string, unknown>>;
+  readStats: Record<string, Record<string, unknown>>;
+  campusSpots: Record<string, Record<string, unknown>>;
+  updatedAtMs: number;
+}
+
+export interface CloudStoreSnapshot {
+  bundle: CloudStoreBundle;
+  materials: {
+    items: Record<string, unknown>[];
+    deletedIds: string[];
+    updatedAtMs: number;
+  };
+  serverTimeMs: number;
+}
+
+function createEmptyBundle(): CloudStoreBundle {
+  return {
+    config: {
+      access: null,
+      emergencyBanner: null,
+      maintenance: null,
+    },
+    announcements: {},
+    cancelledLessons: {},
+    examCountdowns: {},
+    livePolls: {},
+    lessonOverrides: {},
+    extraLessons: {},
+    quickLinks: {},
+    studentFeedback: {},
+    foodRatings: {},
+    readStats: {},
+    campusSpots: {},
+    updatedAtMs: 0,
+  };
+}
+
+function normalizeBundle(raw: unknown): CloudStoreBundle {
+  const base = createEmptyBundle();
+  if (!raw || typeof raw !== 'object') return base;
+  const r = raw as Record<string, unknown>;
+  const cfg = (r.config && typeof r.config === 'object' ? r.config : {}) as Record<string, unknown>;
+  return {
+    config: {
+      access: cfg.access && typeof cfg.access === 'object' ? (cfg.access as CloudStoreBundle['config']['access']) : null,
+      emergencyBanner: cfg.emergencyBanner && typeof cfg.emergencyBanner === 'object' ? (cfg.emergencyBanner as Record<string, unknown>) : null,
+      maintenance: cfg.maintenance && typeof cfg.maintenance === 'object' ? (cfg.maintenance as Record<string, unknown>) : null,
+    },
+    announcements: r.announcements && typeof r.announcements === 'object' ? (r.announcements as Record<string, Record<string, unknown>>) : {},
+    cancelledLessons: r.cancelledLessons && typeof r.cancelledLessons === 'object' ? (r.cancelledLessons as Record<string, Record<string, unknown>>) : {},
+    examCountdowns: r.examCountdowns && typeof r.examCountdowns === 'object' ? (r.examCountdowns as Record<string, Record<string, unknown>>) : {},
+    livePolls: r.livePolls && typeof r.livePolls === 'object' ? (r.livePolls as Record<string, Record<string, unknown>>) : {},
+    lessonOverrides: r.lessonOverrides && typeof r.lessonOverrides === 'object' ? (r.lessonOverrides as Record<string, Record<string, unknown>>) : {},
+    extraLessons: r.extraLessons && typeof r.extraLessons === 'object' ? (r.extraLessons as Record<string, Record<string, unknown>>) : {},
+    quickLinks: r.quickLinks && typeof r.quickLinks === 'object' ? (r.quickLinks as Record<string, Record<string, unknown>>) : {},
+    studentFeedback: r.studentFeedback && typeof r.studentFeedback === 'object' ? (r.studentFeedback as Record<string, Record<string, unknown>>) : {},
+    foodRatings: r.foodRatings && typeof r.foodRatings === 'object' ? (r.foodRatings as Record<string, Record<string, unknown>>) : {},
+    readStats: r.readStats && typeof r.readStats === 'object' ? (r.readStats as Record<string, Record<string, unknown>>) : {},
+    campusSpots: r.campusSpots && typeof r.campusSpots === 'object' ? (r.campusSpots as Record<string, Record<string, unknown>>) : {},
+    updatedAtMs: Number(r.updatedAtMs) || 0,
+  };
+}
+
+export async function cfStoreRequest<T = Record<string, unknown>>(
+  subPath: string,
+  options?: {
+    method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
+    body?: unknown;
+    admin?: boolean;
+    adminSecret?: string;
+    timeoutMs?: number;
+  },
+): Promise<{ ok: boolean; status: number; data: T | null }> {
+  const method = options?.method || 'GET';
+  const cleanSub = subPath.replace(/^\/+/, '');
+  const url = `${CLOUDFLARE_STORE_BASE_URL}api/store/${cleanSub}`;
+  const headers: Record<string, string> = {};
+  if (options?.body !== undefined) {
+    headers['Content-Type'] = 'application/json';
   }
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    return false;
+  if (options?.admin) {
+    headers['X-Admin-Secret'] = getCloudWriteSecret(options.adminSecret);
   }
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId = controller
+    ? window.setTimeout(() => controller.abort(), options?.timeoutMs ?? 12_000)
+    : null;
   try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-    // A successful read confirms read availability only — never clear a write-quota lockout!
-    if (isFirebaseReadQuotaExceeded()) {
-      setFirebaseReadQuotaExceeded(false);
-    }
-    return true;
-  } catch (error) {
-    if (isFirestoreUnavailableError(error)) {
-      return false;
-    }
-    if (isFirestoreQuotaError(error)) {
-      if (isFirestoreWriteQuotaMessage(error)) {
-        setFirebaseWriteQuotaExceeded(true);
-      } else {
-        setFirebaseReadQuotaExceeded(true);
-      }
-      return false;
-    }
-    if (isFirebaseReadQuotaExceeded()) {
-      setFirebaseReadQuotaExceeded(false);
-    }
-    return true;
+    const resp = await fetch(url, {
+      method,
+      headers,
+      cache: 'no-store',
+      body: options?.body !== undefined ? JSON.stringify(options.body) : undefined,
+      signal: controller?.signal,
+    });
+    const data = (await resp.json().catch(() => null)) as (T & { ok?: boolean }) | null;
+    return {
+      ok: resp.ok && Boolean(data && data.ok !== false),
+      status: resp.status,
+      data,
+    };
+  } catch {
+    return { ok: false, status: 0, data: null };
+  } finally {
+    if (timeoutId !== null) window.clearTimeout(timeoutId);
   }
 }
 
-void testConnection();
-if (typeof window !== 'undefined') {
-  window.addEventListener('online', () => {
-    void testConnection();
+let cachedSnapshot: CloudStoreSnapshot | null = null;
+let lastSnapshotFetchAt = 0;
+let inFlightSnapshotReq: Promise<CloudStoreSnapshot | null> | null = null;
+let pollTimerId: number | null = null;
+let windowHooksBound = false;
+const snapshotListeners = new Set<(snap: CloudStoreSnapshot) => void>();
+
+function loadSnapshotFromLocalCache(): CloudStoreSnapshot | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(SNAPSHOT_CACHE_LS_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CloudStoreSnapshot>;
+    if (!parsed || typeof parsed !== 'object') return null;
+    return {
+      bundle: normalizeBundle(parsed.bundle),
+      materials: {
+        items: Array.isArray(parsed.materials?.items) ? parsed.materials.items : [],
+        deletedIds: Array.isArray(parsed.materials?.deletedIds) ? parsed.materials.deletedIds : [],
+        updatedAtMs: Number(parsed.materials?.updatedAtMs) || 0,
+      },
+      serverTimeMs: Number(parsed.serverTimeMs) || 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveSnapshotToLocalCache(snap: CloudStoreSnapshot): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(SNAPSHOT_CACHE_LS_KEY, JSON.stringify(snap));
+    }
+  } catch {
+    // ignore storage quota
+  }
+}
+
+cachedSnapshot = loadSnapshotFromLocalCache();
+
+function emitSnapshot(snap: CloudStoreSnapshot): void {
+  cachedSnapshot = snap;
+  saveSnapshotToLocalCache(snap);
+  snapshotListeners.forEach((fn) => {
+    try {
+      fn(snap);
+    } catch {
+      // isolate subscriber errors
+    }
   });
 }
 
-// ==================== FIREBASE REALTIME LISTENERS & MUTATIONS ====================
+export function getCachedCloudSnapshot(): CloudStoreSnapshot | null {
+  return cachedSnapshot;
+}
+
+export function mutateCachedCloudSnapshot(
+  updater: (draft: CloudStoreSnapshot) => void,
+): void {
+  const base: CloudStoreSnapshot = cachedSnapshot
+    ? {
+        bundle: {
+          config: { ...cachedSnapshot.bundle.config },
+          announcements: { ...cachedSnapshot.bundle.announcements },
+          cancelledLessons: { ...cachedSnapshot.bundle.cancelledLessons },
+          examCountdowns: { ...cachedSnapshot.bundle.examCountdowns },
+          livePolls: { ...cachedSnapshot.bundle.livePolls },
+          lessonOverrides: { ...cachedSnapshot.bundle.lessonOverrides },
+          extraLessons: { ...cachedSnapshot.bundle.extraLessons },
+          quickLinks: { ...cachedSnapshot.bundle.quickLinks },
+          studentFeedback: { ...cachedSnapshot.bundle.studentFeedback },
+          foodRatings: { ...cachedSnapshot.bundle.foodRatings },
+          readStats: { ...cachedSnapshot.bundle.readStats },
+          campusSpots: { ...cachedSnapshot.bundle.campusSpots },
+          updatedAtMs: Date.now(),
+        },
+        materials: {
+          items: cachedSnapshot.materials.items.slice(),
+          deletedIds: cachedSnapshot.materials.deletedIds.slice(),
+          updatedAtMs: cachedSnapshot.materials.updatedAtMs,
+        },
+        serverTimeMs: Date.now(),
+      }
+    : {
+        bundle: createEmptyBundle(),
+        materials: { items: [], deletedIds: [], updatedAtMs: 0 },
+        serverTimeMs: Date.now(),
+      };
+  updater(base);
+  emitSnapshot(base);
+}
+
+export async function fetchCloudSnapshot(force = false): Promise<CloudStoreSnapshot | null> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return cachedSnapshot;
+  }
+  const now = Date.now();
+  if (!force && cachedSnapshot && now - lastSnapshotFetchAt < SNAPSHOT_MIN_REFRESH_GAP_MS) {
+    return cachedSnapshot;
+  }
+  if (inFlightSnapshotReq) {
+    return inFlightSnapshotReq;
+  }
+  inFlightSnapshotReq = (async () => {
+    try {
+      const res = await cfStoreRequest<{
+        ok?: boolean;
+        bundle?: unknown;
+        materials?: { items?: Record<string, unknown>[]; deletedIds?: string[]; updatedAtMs?: number };
+        serverTimeMs?: number;
+      }>('snapshot', { method: 'GET' });
+      if (!res.ok || !res.data) {
+        return cachedSnapshot;
+      }
+      lastSnapshotFetchAt = Date.now();
+      const next: CloudStoreSnapshot = {
+        bundle: normalizeBundle(res.data.bundle),
+        materials: {
+          items: Array.isArray(res.data.materials?.items) ? res.data.materials.items : [],
+          deletedIds: Array.isArray(res.data.materials?.deletedIds) ? res.data.materials.deletedIds : [],
+          updatedAtMs: Number(res.data.materials?.updatedAtMs) || 0,
+        },
+        serverTimeMs: Number(res.data.serverTimeMs) || Date.now(),
+      };
+      emitSnapshot(next);
+      return next;
+    } finally {
+      inFlightSnapshotReq = null;
+    }
+  })();
+  return inFlightSnapshotReq;
+}
+
+export async function refreshCloudSnapshot(): Promise<CloudStoreSnapshot | null> {
+  return fetchCloudSnapshot(true);
+}
+
+function ensureSnapshotPolling(): void {
+  if (typeof window === 'undefined') return;
+  if (!windowHooksBound) {
+    windowHooksBound = true;
+    const onWake = () => {
+      if (snapshotListeners.size === 0) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void fetchCloudSnapshot(false);
+    };
+    window.addEventListener('focus', onWake);
+    window.addEventListener('online', () => {
+      if (snapshotListeners.size > 0) void fetchCloudSnapshot(true);
+    });
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') onWake();
+      });
+    }
+  }
+  if (pollTimerId === null) {
+    pollTimerId = window.setInterval(() => {
+      if (snapshotListeners.size === 0) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      void fetchCloudSnapshot(true);
+    }, SNAPSHOT_POLL_MS);
+  }
+}
+
+function stopSnapshotPollingIfIdle(): void {
+  if (snapshotListeners.size === 0 && pollTimerId !== null) {
+    window.clearInterval(pollTimerId);
+    pollTimerId = null;
+  }
+}
+
+export function subscribeCloudSnapshot(
+  onChange: (snap: CloudStoreSnapshot) => void,
+): Unsubscribe {
+  snapshotListeners.add(onChange);
+  ensureSnapshotPolling();
+  if (cachedSnapshot) {
+    try {
+      onChange(cachedSnapshot);
+    } catch {
+      // ignore
+    }
+  }
+  void fetchCloudSnapshot(false);
+  return () => {
+    snapshotListeners.delete(onChange);
+    stopSnapshotPollingIfIdle();
+  };
+}
+
+export async function testConnection(): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return false;
+  }
+  const snap = await fetchCloudSnapshot(false);
+  return snap !== null;
+}
+
+// ==================== SITE ACCESS CONFIG ====================
 
 export function subscribeFirebaseSiteAccess(
   onChange: (settings: { requireStudentLogin: boolean; updatedAtMs: number }) => void,
 ): Unsubscribe {
-  if (!db || isFirebaseReadQuotaExceeded()) return () => {};
-  const path = 'config/access';
-  try {
-    return onSnapshot(
-      doc(db, 'config', 'access'),
-      (snap) => {
-        if (!snap.exists()) return;
-        const data = snap.data() as { requireStudentLogin?: boolean; updatedAtMs?: number };
-        onChange({
-          requireStudentLogin: Boolean(data.requireStudentLogin),
-          updatedAtMs: Number(data.updatedAtMs) || 0,
-        });
-      },
-      (err) => {
-        handleFirestoreError(err, OperationType.GET, path);
-      },
-    );
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, path);
-    return () => {};
-  }
+  return subscribeCloudSnapshot((snap) => {
+    const access = snap.bundle.config.access;
+    if (!access) return;
+    onChange({
+      requireStudentLogin: Boolean(access.requireStudentLogin),
+      updatedAtMs: Number(access.updatedAtMs) || 0,
+    });
+  });
 }
 
 export async function saveFirebaseSiteAccess(
   requireStudentLogin: boolean,
   updatedAtMs: number,
 ): Promise<boolean> {
-  if (!db || isFirebaseWriteQuotaExceeded()) return false;
-  const path = 'config/access';
-  try {
-    await setDoc(doc(db, 'config', 'access'), {
-      requireStudentLogin: Boolean(requireStudentLogin),
-      updatedAtMs: Number(updatedAtMs) || Date.now(),
-    });
-    return true;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, path);
-    return false;
+  const payload = {
+    requireStudentLogin: Boolean(requireStudentLogin),
+    updatedAtMs: Number(updatedAtMs) || Date.now(),
+  };
+  mutateCachedCloudSnapshot((draft) => {
+    draft.bundle.config.access = payload;
+  });
+  const res = await cfStoreRequest('config/access', {
+    method: 'PUT',
+    body: payload,
+    admin: true,
+  });
+  return res.ok;
+}
+
+// ==================== ANNOUNCEMENTS ====================
+
+function mapAnnouncements(bundle: CloudStoreBundle): Array<Record<string, unknown>> {
+  const list: Array<Record<string, unknown>> = [];
+  for (const [id, item] of Object.entries(bundle.announcements || {})) {
+    if (item && typeof item === 'object' && !item.deleted && item.deleted !== 1) {
+      list.push({ ...item, id });
+    }
   }
+  return list;
 }
 
 export function subscribeFirebaseAnnouncements(
   onChange: (announcements: Array<Record<string, unknown>>) => void,
 ): Unsubscribe {
-  if (!db || isFirebaseReadQuotaExceeded()) return () => {};
-  const path = 'announcements';
-  try {
-    return onSnapshot(
-      collection(db, 'announcements'),
-      (snap) => {
-        const list: Array<Record<string, unknown>> = [];
-        snap.forEach((d) => {
-          const item = d.data() as Record<string, unknown>;
-          if (item && !item.deleted && item.deleted !== 1) {
-            list.push({ ...item, id: d.id });
-          }
-        });
-        onChange(list);
-      },
-      (err) => {
-        handleFirestoreError(err, OperationType.LIST, path);
-      },
-    );
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, path);
-    return () => {};
-  }
+  return subscribeCloudSnapshot((snap) => {
+    onChange(mapAnnouncements(snap.bundle));
+  });
+}
+
+export async function fetchFirebaseAnnouncements(): Promise<Array<Record<string, unknown>> | null> {
+  const snap = await fetchCloudSnapshot(false);
+  if (!snap) return null;
+  return mapAnnouncements(snap.bundle);
 }
 
 export async function saveFirebaseAnnouncement(
   ann: Record<string, unknown>,
 ): Promise<boolean> {
-  if (!db || isFirebaseWriteQuotaExceeded() || !ann.id) return false;
-  const id = String(ann.id);
-  const path = `announcements/${id}`;
-  try {
-    await setDoc(doc(db, 'announcements', id), {
-      ...ann,
-      updatedAtMs: Date.now(),
-    });
-    return true;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, path);
-    return false;
-  }
+  if (!ann.id) return false;
+  const id = String(ann.id).trim();
+  const payload = { ...ann, id, updatedAtMs: Date.now() };
+  mutateCachedCloudSnapshot((draft) => {
+    draft.bundle.announcements[id] = payload;
+  });
+  const res = await cfStoreRequest(`collection/announcements/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: payload,
+    admin: true,
+  });
+  return res.ok;
 }
 
-export async function fetchFirebaseAnnouncements(): Promise<Array<Record<string, unknown>> | null> {
-  if (!db || isFirebaseReadQuotaExceeded()) return null;
-  const path = 'announcements';
-  try {
-    const snap = await getDocs(collection(db, 'announcements'));
-    const list: Array<Record<string, unknown>> = [];
-    snap.forEach((d) => {
-      const item = d.data() as Record<string, unknown>;
-      if (item && !item.deleted && item.deleted !== 1) {
-        list.push({ ...item, id: d.id });
-      }
-    });
-    return list;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, path);
-    return null;
-  }
+export async function deleteFirebaseAnnouncement(id: string): Promise<boolean> {
+  const cleanId = String(id || '').trim();
+  if (!cleanId) return false;
+  mutateCachedCloudSnapshot((draft) => {
+    delete draft.bundle.announcements[cleanId];
+  });
+  const res = await cfStoreRequest(`collection/announcements/${encodeURIComponent(cleanId)}`, {
+    method: 'DELETE',
+    admin: true,
+  });
+  return res.ok;
 }
 
-export async function deleteFirebaseAnnouncement(
-  id: string,
-): Promise<boolean> {
-  if (!db || isFirebaseWriteQuotaExceeded() || !id) return false;
-  const cleanId = String(id).trim();
-  const path = `announcements/${cleanId}`;
-  try {
-    await deleteDoc(doc(db, 'announcements', cleanId));
-    return true;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, path);
-    return false;
-  }
-}
+// ==================== CANCELLED LESSONS ====================
 
 export interface FirebaseCancelledLessonDoc {
   id: string;
@@ -440,79 +584,45 @@ export interface FirebaseCancelledLessonDoc {
   updatedAtMs: number;
 }
 
+function mapCancelledLessons(bundle: CloudStoreBundle): FirebaseCancelledLessonDoc[] {
+  const list: FirebaseCancelledLessonDoc[] = [];
+  for (const [id, item] of Object.entries(bundle.cancelledLessons || {})) {
+    if (!item || typeof item !== 'object') continue;
+    const prog = item.targetProg === 'en' ? 'en' : item.targetProg === 'tr' ? 'tr' : null;
+    const date = typeof item.date === 'string' ? item.date.trim() : '';
+    const slotNo = Math.floor(Number(item.slotNo) || 0);
+    if (!prog || !date || slotNo < 1 || slotNo > 20) continue;
+    list.push({
+      id,
+      date,
+      slotNo,
+      targetProg: prog,
+      reason: typeof item.reason === 'string' ? item.reason.trim().slice(0, 200) : '',
+      updatedAtMs: Number(item.updatedAtMs) || 0,
+    });
+  }
+  return list;
+}
+
 export function subscribeFirebaseCancelledLessons(
   onChange: (items: FirebaseCancelledLessonDoc[]) => void,
 ): Unsubscribe {
-  if (!db || isFirebaseReadQuotaExceeded()) return () => {};
-  const path = 'cancelledLessons';
-  try {
-    return onSnapshot(
-      collection(db, 'cancelledLessons'),
-      (snap) => {
-        const list: FirebaseCancelledLessonDoc[] = [];
-        snap.forEach((d) => {
-          const item = d.data() as Record<string, unknown>;
-          if (!item) return;
-          const prog = item.targetProg === 'en' ? 'en' : item.targetProg === 'tr' ? 'tr' : null;
-          const date = typeof item.date === 'string' ? item.date.trim() : '';
-          const slotNo = Math.floor(Number(item.slotNo) || 0);
-          if (!prog || !date || slotNo < 1 || slotNo > 20) return;
-          list.push({
-            id: d.id,
-            date,
-            slotNo,
-            targetProg: prog,
-            reason: typeof item.reason === 'string' ? item.reason.trim().slice(0, 200) : '',
-            updatedAtMs: Number(item.updatedAtMs) || 0,
-          });
-        });
-        onChange(list);
-      },
-      (err) => {
-        handleFirestoreError(err, OperationType.LIST, path);
-      },
-    );
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, path);
-    return () => {};
-  }
+  return subscribeCloudSnapshot((snap) => {
+    onChange(mapCancelledLessons(snap.bundle));
+  });
 }
 
 export async function fetchFirebaseCancelledLessons(): Promise<FirebaseCancelledLessonDoc[] | null> {
-  if (!db || isFirebaseReadQuotaExceeded()) return null;
-  const path = 'cancelledLessons';
-  try {
-    const snap = await getDocs(collection(db, 'cancelledLessons'));
-    const list: FirebaseCancelledLessonDoc[] = [];
-    snap.forEach((d) => {
-      const item = d.data() as Record<string, unknown>;
-      if (!item) return;
-      const prog = item.targetProg === 'en' ? 'en' : item.targetProg === 'tr' ? 'tr' : null;
-      const date = typeof item.date === 'string' ? item.date.trim() : '';
-      const slotNo = Math.floor(Number(item.slotNo) || 0);
-      if (!prog || !date || slotNo < 1 || slotNo > 20) return;
-      list.push({
-        id: d.id,
-        date,
-        slotNo,
-        targetProg: prog,
-        reason: typeof item.reason === 'string' ? item.reason.trim().slice(0, 200) : '',
-        updatedAtMs: Number(item.updatedAtMs) || 0,
-      });
-    });
-    return list;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, path);
-    return null;
-  }
+  const snap = await fetchCloudSnapshot(false);
+  if (!snap) return null;
+  return mapCancelledLessons(snap.bundle);
 }
 
 export async function saveFirebaseCancelledLesson(
   item: FirebaseCancelledLessonDoc,
 ): Promise<boolean> {
   const cleanId = String(item.id || '').trim();
-  if (!db || isFirebaseWriteQuotaExceeded() || !/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)) return false;
-  const path = `cancelledLessons/${cleanId}`;
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)) return false;
   const payload: FirebaseCancelledLessonDoc = {
     id: cleanId,
     date: String(item.date || '').trim().slice(0, 20),
@@ -521,126 +631,113 @@ export async function saveFirebaseCancelledLesson(
     reason: String(item.reason || '').trim().slice(0, 200),
     updatedAtMs: Math.max(1, Math.floor(Number(item.updatedAtMs) || Date.now())),
   };
-  try {
-    await setDoc(doc(db, 'cancelledLessons', cleanId), payload);
-    return true;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, path);
-    return false;
-  }
+  mutateCachedCloudSnapshot((draft) => {
+    draft.bundle.cancelledLessons[cleanId] = payload as unknown as Record<string, unknown>;
+  });
+  const res = await cfStoreRequest(`collection/cancelledLessons/${encodeURIComponent(cleanId)}`, {
+    method: 'PUT',
+    body: payload,
+    admin: true,
+  });
+  return res.ok;
 }
 
 export async function deleteFirebaseCancelledLesson(id: string): Promise<boolean> {
   const cleanId = String(id || '').trim();
-  if (!db || isFirebaseWriteQuotaExceeded() || !/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)) return false;
-  const path = `cancelledLessons/${cleanId}`;
-  try {
-    await deleteDoc(doc(db, 'cancelledLessons', cleanId));
-    return true;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, path);
-    return false;
-  }
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)) return false;
+  mutateCachedCloudSnapshot((draft) => {
+    delete draft.bundle.cancelledLessons[cleanId];
+  });
+  const res = await cfStoreRequest(`collection/cancelledLessons/${encodeURIComponent(cleanId)}`, {
+    method: 'DELETE',
+    admin: true,
+  });
+  return res.ok;
 }
 
-export function subscribeFirebaseStudentDirectory(
-  onChange: (data: { customStudents?: Record<string, unknown>; studentDirectory?: Record<string, unknown> }) => void,
-): Unsubscribe {
-  if (!db || isFirebaseReadQuotaExceeded()) return () => {};
-  const path = 'directory/students';
-  try {
-    return onSnapshot(
-      doc(db, 'directory', 'students'),
-      (snap) => {
-        if (!snap.exists()) return;
-        const d = snap.data() as {
-          payload?: string;
-          customStudents?: Record<string, unknown>;
-          studentDirectory?: Record<string, unknown>;
-        };
-        let customStudents = d.customStudents;
-        let studentDirectory = d.studentDirectory;
-        if (typeof d.payload === 'string') {
-          try {
-            const parsed = JSON.parse(d.payload) as {
-              customStudents?: Record<string, unknown>;
-              studentDirectory?: Record<string, unknown>;
-            };
-            if (parsed.customStudents) customStudents = parsed.customStudents;
-            if (parsed.studentDirectory) studentDirectory = parsed.studentDirectory;
-          } catch {}
-        }
-        if (customStudents || studentDirectory) {
-          onChange({ customStudents, studentDirectory });
-        }
-      },
-      (err) => {
-        handleFirestoreError(err, OperationType.GET, path);
-      },
-    );
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, path);
-    return () => {};
-  }
-}
+// ==================== STUDENT DIRECTORY ====================
+
+const directoryListeners = new Set<
+  (data: { customStudents?: Record<string, unknown>; studentDirectory?: Record<string, unknown> }) => void
+>();
 
 export async function fetchFirebaseStudentDirectory(): Promise<{
   customStudents?: Record<string, unknown>;
   studentDirectory?: Record<string, unknown>;
   updatedAtMs?: number;
 } | null> {
-  if (!db || isFirebaseReadQuotaExceeded()) return null;
-  const path = 'directory/students';
-  try {
-    const snap = await getDoc(doc(db, 'directory', 'students'));
-    if (!snap.exists()) return null;
-    const d = snap.data() as {
-      payload?: string;
-      customStudents?: Record<string, unknown>;
-      studentDirectory?: Record<string, unknown>;
-      updatedAtMs?: number;
+  const res = await cfStoreRequest<{
+    ok?: boolean;
+    exists?: boolean;
+    customStudents?: Record<string, unknown>;
+    studentDirectory?: Record<string, unknown>;
+    updatedAtMs?: number;
+  }>('directory', { method: 'GET' });
+  if (res.ok && res.data && res.data.exists) {
+    const out = {
+      customStudents: res.data.customStudents,
+      studentDirectory: res.data.studentDirectory,
+      updatedAtMs: Number(res.data.updatedAtMs) || 0,
     };
-    let customStudents = d.customStudents;
-    let studentDirectory = d.studentDirectory;
-    if (typeof d.payload === 'string') {
-      try {
-        const parsed = JSON.parse(d.payload) as {
-          customStudents?: Record<string, unknown>;
-          studentDirectory?: Record<string, unknown>;
-        };
-        if (parsed.customStudents) customStudents = parsed.customStudents;
-        if (parsed.studentDirectory) studentDirectory = parsed.studentDirectory;
-      } catch {}
+    try {
+      localStorage.setItem(DIRECTORY_CACHE_LS_KEY, JSON.stringify(out));
+    } catch {
+      // ignore
     }
-    return {
-      customStudents,
-      studentDirectory,
-      updatedAtMs: d.updatedAtMs || 0,
-    };
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, path);
-    return null;
+    return out;
   }
+  try {
+    const raw = localStorage.getItem(DIRECTORY_CACHE_LS_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export function subscribeFirebaseStudentDirectory(
+  onChange: (data: { customStudents?: Record<string, unknown>; studentDirectory?: Record<string, unknown> }) => void,
+): Unsubscribe {
+  directoryListeners.add(onChange);
+  void fetchFirebaseStudentDirectory().then((dir) => {
+    if (dir && (dir.customStudents || dir.studentDirectory)) {
+      onChange({
+        customStudents: dir.customStudents,
+        studentDirectory: dir.studentDirectory,
+      });
+    }
+  });
+  return () => {
+    directoryListeners.delete(onChange);
+  };
 }
 
 export async function saveFirebaseStudentDirectory(
   customStudents: Record<string, unknown>,
   studentDirectory: Record<string, unknown>,
 ): Promise<boolean> {
-  if (!db || isFirebaseWriteQuotaExceeded()) return false;
-  const path = 'directory/students';
+  const payload = { customStudents, studentDirectory, updatedAtMs: Date.now() };
   try {
-    const payload = JSON.stringify({ customStudents, studentDirectory });
-    await setDoc(doc(db, 'directory', 'students'), {
-      updatedAtMs: Date.now(),
-      payload,
-    });
-    return true;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, path);
-    return false;
+    localStorage.setItem(DIRECTORY_CACHE_LS_KEY, JSON.stringify(payload));
+  } catch {
+    // ignore
   }
+  directoryListeners.forEach((fn) => {
+    try {
+      fn({ customStudents, studentDirectory });
+    } catch {
+      // ignore
+    }
+  });
+  const res = await cfStoreRequest('directory', {
+    method: 'PUT',
+    body: { customStudents, studentDirectory },
+    admin: true,
+  });
+  return res.ok;
 }
+
+// ==================== STUDENT PREFS ====================
 
 export interface FirebaseStudentPrefsRecord {
   cloudKey: string;
@@ -670,106 +767,53 @@ type FetchStudentPrefsResult =
   | { ok: false };
 
 const inFlightStudentPrefsReads = new Map<string, Promise<FetchStudentPrefsResult>>();
+const studentPrefsListeners = new Map<string, Set<(record: FirebaseStudentPrefsRecord) => void>>();
 
-function decodeFirebaseStudentPrefsDoc(
+function decodeStudentPrefsDoc(
   cleanKey: string,
   d: Record<string, unknown>,
 ): { record: FirebaseStudentPrefsRecord; isLegacy: boolean } {
-  const isCompact =
-    typeof d.g === 'string' ||
-    typeof d.l === 'string' ||
-    typeof d.m === 'string' ||
-    typeof d.p === 'string' ||
-    typeof d.t === 'number';
-  const hasLegacyKeys =
-    'myMbuGroup' in d || 'myLabGroup' in d || 'otherGroupMode' in d || 'updatedAtMs' in d || 'cloudKey' in d;
-
-  if (isCompact && !hasLegacyKeys) {
-    const rawG = typeof d.g === 'string' ? d.g : '';
-    const rawL = typeof d.l === 'string' ? d.l : '';
-    const rawP = typeof d.p === 'string' ? d.p : '';
-    return {
-      isLegacy: false,
-      record: {
-        cloudKey: cleanKey,
-        myMbuGroup: (VALID_MBU_GROUPS as readonly string[]).includes(rawG) ? rawG : '',
-        myLabGroup: (VALID_LAB_GROUPS as readonly string[]).includes(rawL) ? rawL : '',
-        otherGroupMode: d.m === 'h' ? 'hide' : 'dim',
-        lang: rawP === 'en' ? 'en' : rawP === 'tr' ? 'tr' : '',
-        updatedAtMs: Number(d.t) || 0,
-      },
-    };
-  }
-
-  const rawMbu = typeof d.myMbuGroup === 'string' ? d.myMbuGroup : typeof d.g === 'string' ? d.g : '';
-  const rawLab = typeof d.myLabGroup === 'string' ? d.myLabGroup : typeof d.l === 'string' ? d.l : '';
-  const rawLang = typeof d.lang === 'string' ? d.lang : typeof d.p === 'string' ? d.p : '';
-  const rawMode =
-    d.otherGroupMode === 'hide' || d.m === 'h' ? 'hide' : 'dim';
+  const rawG = typeof d.g === 'string' ? d.g : typeof d.myMbuGroup === 'string' ? d.myMbuGroup : '';
+  const rawL = typeof d.l === 'string' ? d.l : typeof d.myLabGroup === 'string' ? d.myLabGroup : '';
+  const rawP = typeof d.p === 'string' ? d.p : typeof d.lang === 'string' ? d.lang : '';
+  const rawMode = d.m === 'h' || d.otherGroupMode === 'hide' ? 'hide' : 'dim';
   return {
-    isLegacy: true,
+    isLegacy: false,
     record: {
       cloudKey: cleanKey,
-      authHash: typeof d.authHash === 'string' ? d.authHash : '',
-      last4: typeof d.last4 === 'string' ? d.last4 : '',
-      myMbuGroup: (VALID_MBU_GROUPS as readonly string[]).includes(rawMbu) ? rawMbu : '',
-      myLabGroup: (VALID_LAB_GROUPS as readonly string[]).includes(rawLab) ? rawLab : '',
+      myMbuGroup: (VALID_MBU_GROUPS as readonly string[]).includes(rawG) ? rawG : '',
+      myLabGroup: (VALID_LAB_GROUPS as readonly string[]).includes(rawL) ? rawL : '',
       otherGroupMode: rawMode,
-      lang: rawLang === 'en' ? 'en' : rawLang === 'tr' ? 'tr' : '',
-      updatedAtMs: Number(d.updatedAtMs ?? d.t) || 0,
+      lang: rawP === 'en' ? 'en' : rawP === 'tr' ? 'tr' : '',
+      updatedAtMs: Number(d.t ?? d.updatedAtMs) || 0,
     },
   };
 }
 
 export async function fetchFirebaseStudentPrefs(
   cloudKey: string,
-  options?: { bypassQuotaCache?: boolean },
+  _options?: { bypassQuotaCache?: boolean },
 ): Promise<FetchStudentPrefsResult> {
   const cleanKey = String(cloudKey || '').trim().toLowerCase();
-  if (!db || !VALID_CLOUD_KEY_RE.test(cleanKey)) {
-    return { ok: false };
-  }
-  if (!options?.bypassQuotaCache && isFirebaseReadQuotaExceeded()) {
+  if (!VALID_CLOUD_KEY_RE.test(cleanKey)) {
     return { ok: false };
   }
   const existing = inFlightStudentPrefsReads.get(cleanKey);
-  if (existing) {
-    return existing;
-  }
-  const path = `studentPrefs/${cleanKey}`;
+  if (existing) return existing;
+
   const req = (async (): Promise<FetchStudentPrefsResult> => {
     try {
-      let snap;
-      const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
-      if (isOffline) {
-        snap = await getDoc(doc(db, 'studentPrefs', cleanKey));
-      } else {
-        try {
-          snap = await getDocFromServer(doc(db, 'studentPrefs', cleanKey));
-        } catch (serverErr) {
-          if (isFirestoreQuotaError(serverErr)) {
-            throw serverErr;
-          }
-          snap = await getDoc(doc(db, 'studentPrefs', cleanKey));
-        }
-      }
-      // Successful read only clears read-quota state; never clear write-quota lockout
-      if (isFirebaseReadQuotaExceeded()) {
-        setFirebaseReadQuotaExceeded(false);
-      }
-      if (!snap.exists()) {
+      const res = await cfStoreRequest<{
+        ok?: boolean;
+        exists?: boolean;
+        data?: Record<string, unknown> | null;
+      }>(`prefs/${cleanKey}`, { method: 'GET' });
+      if (!res.ok || !res.data) return { ok: false };
+      if (!res.data.exists || !res.data.data) {
         return { ok: true, record: null, isLegacy: false };
       }
-      const d = snap.data() as Record<string, unknown>;
-      const decoded = decodeFirebaseStudentPrefsDoc(cleanKey, d);
-      return {
-        ok: true,
-        record: decoded.record,
-        isLegacy: decoded.isLegacy,
-      };
-    } catch (err) {
-      handleFirestoreError(err, OperationType.GET, path);
-      return { ok: false };
+      const decoded = decodeStudentPrefsDoc(cleanKey, res.data.data);
+      return { ok: true, record: decoded.record, isLegacy: decoded.isLegacy };
     } finally {
       inFlightStudentPrefsReads.delete(cleanKey);
     }
@@ -783,40 +827,38 @@ export async function saveFirebaseStudentPrefs(
   prefs: FirebaseStudentPrefsRecord,
 ): Promise<boolean> {
   const cleanKey = String(cloudKey || '').trim().toLowerCase();
-  if (!db || isFirebaseWriteQuotaExceeded() || !VALID_CLOUD_KEY_RE.test(cleanKey)) {
-    return false;
-  }
-  const path = `studentPrefs/${cleanKey}`;
+  if (!VALID_CLOUD_KEY_RE.test(cleanKey)) return false;
+
   const gVal = (VALID_MBU_GROUPS as readonly string[]).includes(prefs.myMbuGroup)
     ? (prefs.myMbuGroup as CompactStudentPrefsDoc['g'])
     : '';
   const pVal: CompactStudentPrefsDoc['p'] =
     prefs.lang === 'en' ? 'en' : prefs.lang === 'tr' ? 'tr' : '';
-  // Preserve LAB group even while temporarily viewing EN schedule so returning to TR restores it
   const lVal: CompactStudentPrefsDoc['l'] = (VALID_LAB_GROUPS as readonly string[]).includes(prefs.myLabGroup)
     ? (prefs.myLabGroup as CompactStudentPrefsDoc['l'])
     : '';
   const mVal: CompactStudentPrefsDoc['m'] = prefs.otherGroupMode === 'hide' ? 'h' : 'd';
   const tVal = Math.max(1, Math.floor(Number(prefs.updatedAtMs) || Date.now()));
 
-  // Ultra-compact Firestore document (~45 bytes): omits cloudKey (already doc ID), authHash, and last4
-  const payload: CompactStudentPrefsDoc = {
-    g: gVal,
-    l: lVal,
-    m: mVal,
-    p: pVal,
-    t: tVal,
-  };
-  try {
-    await setDoc(doc(db, 'studentPrefs', cleanKey), payload);
-    if (isFirebaseWriteQuotaExceeded()) {
-      setFirebaseWriteQuotaExceeded(false);
+  const payload: CompactStudentPrefsDoc = { g: gVal, l: lVal, m: mVal, p: pVal, t: tVal };
+  const res = await cfStoreRequest(`prefs/${cleanKey}`, {
+    method: 'PUT',
+    body: payload,
+  });
+  if (res.ok) {
+    const subs = studentPrefsListeners.get(cleanKey);
+    if (subs) {
+      const decoded = decodeStudentPrefsDoc(cleanKey, payload as unknown as Record<string, unknown>).record;
+      subs.forEach((fn) => {
+        try {
+          fn(decoded);
+        } catch {
+          // ignore
+        }
+      });
     }
-    return true;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, path);
-    return false;
   }
+  return res.ok;
 }
 
 export function subscribeFirebaseStudentPrefs(
@@ -824,30 +866,37 @@ export function subscribeFirebaseStudentPrefs(
   onChange: (record: FirebaseStudentPrefsRecord) => void,
 ): Unsubscribe {
   const cleanKey = String(cloudKey || '').trim().toLowerCase();
-  if (!db || isFirebaseReadQuotaExceeded() || !VALID_CLOUD_KEY_RE.test(cleanKey)) {
-    return () => {};
+  if (!VALID_CLOUD_KEY_RE.test(cleanKey)) return () => {};
+  let set = studentPrefsListeners.get(cleanKey);
+  if (!set) {
+    set = new Set();
+    studentPrefsListeners.set(cleanKey, set);
   }
-  const path = `studentPrefs/${cleanKey}`;
-  try {
-    return onSnapshot(
-      doc(db, 'studentPrefs', cleanKey),
-      (snap) => {
-        if (!snap.exists()) return;
-        const d = snap.data() as Record<string, unknown>;
-        const { record } = decodeFirebaseStudentPrefsDoc(cleanKey, d);
-        onChange(record);
-      },
-      (err) => {
-        handleFirestoreError(err, OperationType.GET, path);
-      },
-    );
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, path);
-    return () => {};
-  }
+  set.add(onChange);
+
+  const pollOnce = () => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    void fetchFirebaseStudentPrefs(cleanKey).then((res) => {
+      if (res.ok && res.record) {
+        onChange(res.record);
+      }
+    });
+  };
+  pollOnce();
+  const intervalId = typeof window !== 'undefined' ? window.setInterval(pollOnce, 60_000) : null;
+  const onFocus = () => pollOnce();
+  if (typeof window !== 'undefined') window.addEventListener('focus', onFocus);
+
+  return () => {
+    set?.delete(onChange);
+    if (set && set.size === 0) studentPrefsListeners.delete(cleanKey);
+    if (intervalId !== null) window.clearInterval(intervalId);
+    if (typeof window !== 'undefined') window.removeEventListener('focus', onFocus);
+  };
 }
 
-// ==================== EXAM COUNTDOWNS (CROSS-DEVICE) ====================
+// ==================== EXAM COUNTDOWNS ====================
 
 export interface FirebaseExamCountdownRecord {
   id: string;
@@ -859,7 +908,7 @@ export interface FirebaseExamCountdownRecord {
   updatedAtMs: number;
 }
 
-function normalizeFirebaseExamCountdown(
+function normalizeExamCountdown(
   docId: string,
   raw: Record<string, unknown>,
 ): FirebaseExamCountdownRecord | null {
@@ -882,92 +931,66 @@ function normalizeFirebaseExamCountdown(
   };
 }
 
-export async function fetchFirebaseExamCountdowns(): Promise<FirebaseExamCountdownRecord[] | null> {
-  if (!db || isFirebaseReadQuotaExceeded()) return null;
-  const path = 'examCountdowns';
-  try {
-    const snap = await getDocs(collection(db, 'examCountdowns'));
-    const list: FirebaseExamCountdownRecord[] = [];
-    snap.forEach((d) => {
-      const rec = normalizeFirebaseExamCountdown(d.id, (d.data() || {}) as Record<string, unknown>);
-      if (rec) list.push(rec);
-    });
-    return list;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, path);
-    return null;
+function mapExamCountdowns(bundle: CloudStoreBundle): FirebaseExamCountdownRecord[] {
+  const list: FirebaseExamCountdownRecord[] = [];
+  for (const [id, raw] of Object.entries(bundle.examCountdowns || {})) {
+    const rec = normalizeExamCountdown(id, (raw || {}) as Record<string, unknown>);
+    if (rec) list.push(rec);
   }
+  return list;
+}
+
+export async function fetchFirebaseExamCountdowns(): Promise<FirebaseExamCountdownRecord[] | null> {
+  const snap = await fetchCloudSnapshot(false);
+  if (!snap) return null;
+  return mapExamCountdowns(snap.bundle);
 }
 
 export function subscribeFirebaseExamCountdowns(
   onChange: (items: FirebaseExamCountdownRecord[]) => void,
 ): Unsubscribe {
-  if (!db || isFirebaseReadQuotaExceeded()) return () => {};
-  const path = 'examCountdowns';
-  try {
-    return onSnapshot(
-      collection(db, 'examCountdowns'),
-      (snap) => {
-        const list: FirebaseExamCountdownRecord[] = [];
-        snap.forEach((d) => {
-          const rec = normalizeFirebaseExamCountdown(d.id, (d.data() || {}) as Record<string, unknown>);
-          if (rec) list.push(rec);
-        });
-        onChange(list);
-      },
-      (err) => {
-        handleFirestoreError(err, OperationType.LIST, path);
-      },
-    );
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, path);
-    return () => {};
-  }
+  return subscribeCloudSnapshot((snap) => {
+    onChange(mapExamCountdowns(snap.bundle));
+  });
 }
 
 export async function saveFirebaseExamCountdown(
   item: FirebaseExamCountdownRecord,
 ): Promise<boolean> {
-  if (!db || isFirebaseWriteQuotaExceeded()) return false;
-  const rec = normalizeFirebaseExamCountdown(item.id, item as unknown as Record<string, unknown>);
+  const rec = normalizeExamCountdown(item.id, item as unknown as Record<string, unknown>);
   if (!rec) return false;
-  const path = `examCountdowns/${rec.id}`;
-  try {
-    await setDoc(doc(db, 'examCountdowns', rec.id), {
-      id: rec.id,
-      title: rec.title,
-      date: rec.date,
-      time: rec.time,
-      note: rec.note,
-      targetProg: rec.targetProg,
-      updatedAtMs: Math.max(1, Math.floor(rec.updatedAtMs || Date.now())),
-    });
-    return true;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, path);
-    return false;
-  }
+  const payload: FirebaseExamCountdownRecord = {
+    ...rec,
+    updatedAtMs: Math.max(1, Math.floor(rec.updatedAtMs || Date.now())),
+  };
+  mutateCachedCloudSnapshot((draft) => {
+    draft.bundle.examCountdowns[rec.id] = payload as unknown as Record<string, unknown>;
+  });
+  const res = await cfStoreRequest(`collection/examCountdowns/${encodeURIComponent(rec.id)}`, {
+    method: 'PUT',
+    body: payload,
+    admin: true,
+  });
+  return res.ok;
 }
 
 export async function deleteFirebaseExamCountdown(id: string): Promise<boolean> {
-  if (!db || isFirebaseWriteQuotaExceeded() || !id) return false;
-  const cleanId = String(id).trim();
+  const cleanId = String(id || '').trim();
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)) return false;
-  const path = `examCountdowns/${cleanId}`;
-  try {
-    await deleteDoc(doc(db, 'examCountdowns', cleanId));
-    return true;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, path);
-    return false;
-  }
+  mutateCachedCloudSnapshot((draft) => {
+    delete draft.bundle.examCountdowns[cleanId];
+  });
+  const res = await cfStoreRequest(`collection/examCountdowns/${encodeURIComponent(cleanId)}`, {
+    method: 'DELETE',
+    admin: true,
+  });
+  return res.ok;
 }
 
-// =========================================================================
-// LESSON MATERIALS & CHUNKED PDF STORAGE (GitHub Pages + Multi-Device Sync)
-// =========================================================================
-export const FIREBASE_PDF_CHUNK_BYTES = 450_000; // ~600 KB base64 per doc (< 1 MiB Firestore limit)
-export const MAX_FIREBASE_PDF_BYTES = 25 * 1024 * 1024; // 25 MB (<= 59 chunks)
+// ==================== LESSON MATERIALS (BACKED BY CLOUDFLARE R2 /materials) ====================
+
+export const FIREBASE_PDF_CHUNK_BYTES = 450_000;
+export const MAX_FIREBASE_PDF_BYTES = 50 * 1024 * 1024;
 
 export interface FirebaseLessonMaterialRecord {
   id: string;
@@ -985,30 +1008,7 @@ export interface FirebaseLessonMaterialRecord {
   updatedAtMs: number;
 }
 
-function uint8ToBase64(bytes: Uint8Array): string {
-  const CHUNK = 0x8000;
-  const parts: string[] = [];
-  for (let i = 0; i < bytes.length; i += CHUNK) {
-    const slice = bytes.subarray(i, Math.min(i + CHUNK, bytes.length));
-    let str = '';
-    for (let j = 0; j < slice.length; j += 1) {
-      str += String.fromCharCode(slice[j]);
-    }
-    parts.push(str);
-  }
-  return btoa(parts.join(''));
-}
-
-function base64ToUint8(b64: string): Uint8Array {
-  const bin = atob(b64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i += 1) {
-    out[i] = bin.charCodeAt(i);
-  }
-  return out;
-}
-
-function normalizeFirebaseLessonMaterial(
+function normalizeLessonMaterial(
   id: string,
   data: Record<string, unknown>,
 ): FirebaseLessonMaterialRecord | null {
@@ -1025,15 +1025,12 @@ function normalizeFirebaseLessonMaterial(
   const chunkCount = Math.max(0, Math.min(80, Math.round(Number(data.chunkCount) || 0)));
   const pdfUrl = String(data.pdfUrl || '').trim().slice(0, 2048);
   const pdfName = String(data.pdfName || '').trim().slice(0, 200);
-  const pdfData = typeof data.pdfData === 'string' && data.pdfData.length > 0 && data.pdfData.length <= 800_000
-    ? data.pdfData
-    : undefined;
   const sourceType: 'chunks' | 'url' | 'file' | 'server' =
     rawType === 'chunks' || chunkCount > 0
       ? 'chunks'
       : rawType === 'server'
         ? 'server'
-        : rawType === 'file' || (pdfData && !pdfUrl)
+        : rawType === 'file'
           ? 'file'
           : 'url';
   const fileSize = Math.max(0, Math.min(300_000_000, Math.round(Number(data.fileSize) || 0)));
@@ -1049,7 +1046,6 @@ function normalizeFirebaseLessonMaterial(
     sourceType,
     pdfUrl,
     pdfName,
-    ...(pdfData ? { pdfData } : {}),
     chunkCount,
     fileSize,
     createdAtMs,
@@ -1057,244 +1053,95 @@ function normalizeFirebaseLessonMaterial(
   };
 }
 
-export async function fetchFirebaseLessonMaterials(): Promise<FirebaseLessonMaterialRecord[] | null> {
-  if (!db || isFirebaseReadQuotaExceeded()) return null;
-  const path = 'lessonMaterials';
-  try {
-    const snap = await getDocs(collection(db, 'lessonMaterials'));
-    const list: FirebaseLessonMaterialRecord[] = [];
-    snap.forEach((d) => {
-      const rec = normalizeFirebaseLessonMaterial(d.id, (d.data() || {}) as Record<string, unknown>);
-      if (rec) list.push(rec);
-    });
-    return list;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, path);
-    return null;
+function mapSnapshotMaterials(snap: CloudStoreSnapshot): FirebaseLessonMaterialRecord[] {
+  const list: FirebaseLessonMaterialRecord[] = [];
+  const deleted = new Set(snap.materials.deletedIds || []);
+  for (const raw of snap.materials.items || []) {
+    const rec = normalizeLessonMaterial(String(raw?.id || ''), raw);
+    if (rec && !deleted.has(rec.id)) list.push(rec);
   }
+  return list;
+}
+
+export async function fetchFirebaseLessonMaterials(): Promise<FirebaseLessonMaterialRecord[] | null> {
+  const snap = await fetchCloudSnapshot(false);
+  if (!snap) return null;
+  return mapSnapshotMaterials(snap);
 }
 
 export function subscribeFirebaseLessonMaterials(
   onChange: (items: FirebaseLessonMaterialRecord[]) => void,
 ): Unsubscribe {
-  if (!db || isFirebaseReadQuotaExceeded()) return () => {};
-  const path = 'lessonMaterials';
-  try {
-    return onSnapshot(
-      collection(db, 'lessonMaterials'),
-      (snap) => {
-        const list: FirebaseLessonMaterialRecord[] = [];
-        snap.forEach((d) => {
-          const rec = normalizeFirebaseLessonMaterial(d.id, (d.data() || {}) as Record<string, unknown>);
-          if (rec) list.push(rec);
-        });
-        onChange(list);
-      },
-      (err) => {
-        handleFirestoreError(err, OperationType.LIST, path);
-      },
-    );
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, path);
-    return () => {};
-  }
+  return subscribeCloudSnapshot((snap) => {
+    onChange(mapSnapshotMaterials(snap));
+  });
 }
 
 export async function saveFirebaseLessonMaterial(
   item: FirebaseLessonMaterialRecord,
 ): Promise<boolean> {
-  if (!db || isFirebaseWriteQuotaExceeded()) return false;
-  const rec = normalizeFirebaseLessonMaterial(item.id, item as unknown as Record<string, unknown>);
+  const rec = normalizeLessonMaterial(item.id, item as unknown as Record<string, unknown>);
   if (!rec) return false;
-  const path = `lessonMaterials/${rec.id}`;
   try {
-    const payload: Record<string, unknown> = {
-      id: rec.id,
-      date: rec.date,
-      slotNo: rec.slotNo,
-      targetProg: rec.targetProg,
-      title: rec.title,
-      sourceType: rec.sourceType,
-      pdfUrl: rec.pdfUrl,
-      pdfName: rec.pdfName,
-      chunkCount: rec.chunkCount,
-      fileSize: rec.fileSize,
-      createdAtMs: Math.max(1, Math.floor(rec.createdAtMs || Date.now())),
-      updatedAtMs: Math.max(1, Math.floor(rec.updatedAtMs || Date.now())),
-    };
-    if (rec.pdfData && rec.pdfData.length <= 800_000) {
-      payload.pdfData = rec.pdfData;
-    }
-    await setDoc(doc(db, 'lessonMaterials', rec.id), payload);
+    const resp = await fetch(`${CLOUDFLARE_STORE_BASE_URL}materials`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Admin-Secret': getCloudWriteSecret(),
+      },
+      body: JSON.stringify(rec),
+    });
+    if (!resp.ok) return false;
+    mutateCachedCloudSnapshot((draft) => {
+      draft.materials.items = [
+        ...draft.materials.items.filter((m) => String(m?.id || '') !== rec.id),
+        rec as unknown as Record<string, unknown>,
+      ];
+      draft.materials.deletedIds = draft.materials.deletedIds.filter((d) => d !== rec.id);
+    });
     return true;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, path);
+  } catch {
     return false;
   }
 }
 
-export async function deleteFirebasePdfChunks(materialId: string): Promise<void> {
-  if (!db || isFirebaseWriteQuotaExceeded()) return;
-  const cleanId = String(materialId || '').trim();
-  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)) return;
-  try {
-    const snap = await getDocs(collection(db, 'lessonMaterials', cleanId, 'chunks'));
-    const docs = snap.docs;
-    const BATCH = 8;
-    for (let i = 0; i < docs.length; i += BATCH) {
-      await Promise.all(
-        docs.slice(i, i + BATCH).map((d) => deleteDoc(d.ref).catch(() => {})),
-      );
-    }
-  } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, `lessonMaterials/${cleanId}/chunks`);
-  }
+export async function deleteFirebasePdfChunks(_materialId: string): Promise<void> {
+  // No legacy Firestore chunks used anymore
 }
 
 export async function deleteFirebaseLessonMaterial(id: string): Promise<boolean> {
-  if (!db || isFirebaseWriteQuotaExceeded() || !id) return false;
-  const cleanId = String(id).trim();
+  const cleanId = String(id || '').trim();
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)) return false;
-  const path = `lessonMaterials/${cleanId}`;
   try {
-    await deleteFirebasePdfChunks(cleanId);
-    await deleteDoc(doc(db, 'lessonMaterials', cleanId));
+    const resp = await fetch(`${CLOUDFLARE_STORE_BASE_URL}materials/${encodeURIComponent(cleanId)}`, {
+      method: 'DELETE',
+      headers: { 'X-Admin-Secret': getCloudWriteSecret() },
+    });
+    if (!resp.ok) return false;
+    mutateCachedCloudSnapshot((draft) => {
+      draft.materials.items = draft.materials.items.filter((m) => String(m?.id || '') !== cleanId);
+      if (!draft.materials.deletedIds.includes(cleanId)) {
+        draft.materials.deletedIds.push(cleanId);
+      }
+    });
     return true;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, path);
+  } catch {
     return false;
   }
 }
 
 export async function uploadFirebasePdfChunks(
-  materialId: string,
-  file: File,
-  onProgress?: (percent: number, loadedBytes: number, totalBytes: number) => void,
+  _materialId: string,
+  _file: File,
+  _onProgress?: (percent: number, loadedBytes: number, totalBytes: number) => void,
 ): Promise<{ chunkCount: number }> {
-  if (!db) {
-    throw new Error('FIREBASE_NOT_INITIALIZED');
-  }
-  if (isFirebaseWriteQuotaExceeded()) {
-    throw new Error('FIREBASE_QUOTA_EXCEEDED');
-  }
-  const cleanId = String(materialId || '').trim();
-  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)) {
-    throw new Error('INVALID_MATERIAL_ID');
-  }
-  if (file.size > MAX_FIREBASE_PDF_BYTES) {
-    throw new Error('FILE_TOO_LARGE_STATIC');
-  }
-
-  const totalChunks = Math.max(1, Math.ceil(file.size / FIREBASE_PDF_CHUNK_BYTES));
-  if (totalChunks > 80) {
-    throw new Error('FILE_TOO_LARGE_STATIC');
-  }
-
-  const rawBuf = await file.arrayBuffer();
-  const fullBytes = new Uint8Array(rawBuf);
-  const now = Date.now();
-  let uploadedBytes = 0;
-  const CONCURRENCY = 4;
-
-  const writeOneChunk = async (idx: number) => {
-    const start = idx * FIREBASE_PDF_CHUNK_BYTES;
-    const end = Math.min(fullBytes.length, start + FIREBASE_PDF_CHUNK_BYTES);
-    const slice = fullBytes.subarray(start, end);
-    const b64 = uint8ToBase64(slice);
-    const chunkId = String(idx).padStart(4, '0');
-    const path = `lessonMaterials/${cleanId}/chunks/${chunkId}`;
-    try {
-      await setDoc(doc(db!, 'lessonMaterials', cleanId, 'chunks', chunkId), {
-        index: idx,
-        data: b64,
-        updatedAtMs: now,
-      });
-      uploadedBytes += slice.length;
-      const pct = Math.min(96, Math.max(8, Math.round((uploadedBytes / Math.max(1, file.size)) * 92) + 4));
-      onProgress?.(pct, uploadedBytes, file.size);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, path);
-      throw err;
-    }
-  };
-
-  for (let i = 0; i < totalChunks; i += CONCURRENCY) {
-    const batch: Promise<void>[] = [];
-    for (let j = i; j < Math.min(totalChunks, i + CONCURRENCY); j += 1) {
-      batch.push(writeOneChunk(j));
-    }
-    await Promise.all(batch);
-  }
-
-  onProgress?.(100, file.size, file.size);
-  return { chunkCount: totalChunks };
+  throw new Error('CLOUDFLARE_R2_UPLOAD_ONLY');
 }
 
 export async function downloadFirebasePdfChunks(
-  materialId: string,
-  expectedChunkCount?: number,
-  onProgress?: (percent: number, loadedChunks: number, totalChunks: number) => void,
+  _materialId: string,
+  _expectedChunkCount?: number,
+  _onProgress?: (percent: number, loadedChunks: number, totalChunks: number) => void,
 ): Promise<Blob | null> {
-  if (!db || isFirebaseReadQuotaExceeded()) return null;
-  const cleanId = String(materialId || '').trim();
-  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)) return null;
-
-  try {
-    const count = Math.max(0, Math.min(80, Math.round(Number(expectedChunkCount) || 0)));
-    if (count > 0) {
-      const parts: (Uint8Array | null)[] = new Array(count).fill(null);
-      let loaded = 0;
-      const CONCURRENCY = 4;
-
-      const fetchOne = async (idx: number) => {
-        const chunkId = String(idx).padStart(4, '0');
-        const snap = await getDoc(doc(db!, 'lessonMaterials', cleanId, 'chunks', chunkId));
-        if (!snap.exists()) {
-          throw new Error(`MISSING_CHUNK_${chunkId}`);
-        }
-        const data = (snap.data() || {}) as Record<string, unknown>;
-        const b64 = typeof data.data === 'string' ? data.data : '';
-        if (!b64) {
-          throw new Error(`EMPTY_CHUNK_${chunkId}`);
-        }
-        parts[idx] = base64ToUint8(b64);
-        loaded += 1;
-        const pct = Math.min(99, Math.max(5, Math.round((loaded / count) * 100)));
-        onProgress?.(pct, loaded, count);
-      };
-
-      for (let i = 0; i < count; i += CONCURRENCY) {
-        const batch: Promise<void>[] = [];
-        for (let j = i; j < Math.min(count, i + CONCURRENCY); j += 1) {
-          batch.push(fetchOne(j));
-        }
-        await Promise.all(batch);
-      }
-
-      const validParts = parts.filter((p): p is Uint8Array => p !== null);
-      if (validParts.length !== count) return null;
-      onProgress?.(100, count, count);
-      return new Blob(validParts as BlobPart[], { type: 'application/pdf' });
-    }
-
-    const snap = await getDocs(collection(db, 'lessonMaterials', cleanId, 'chunks'));
-    if (snap.empty) return null;
-    const items: Array<{ index: number; data: string }> = [];
-    snap.forEach((d) => {
-      const raw = (d.data() || {}) as Record<string, unknown>;
-      const b64 = typeof raw.data === 'string' ? raw.data : '';
-      if (b64) {
-        items.push({ index: Number(raw.index) || 0, data: b64 });
-      }
-    });
-    if (items.length === 0) return null;
-    items.sort((a, b) => a.index - b.index);
-    const parts = items.map((it) => base64ToUint8(it.data));
-    onProgress?.(100, parts.length, parts.length);
-    return new Blob(parts as BlobPart[], { type: 'application/pdf' });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, `lessonMaterials/${cleanId}/chunks`);
-    return null;
-  }
+  return null;
 }
-

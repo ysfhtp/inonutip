@@ -1,22 +1,8 @@
 import {
-  collection,
-  deleteDoc,
-  doc,
-  getDoc,
-  getDocs,
-  limit,
-  onSnapshot,
-  query,
-  setDoc,
-  where,
+  cfStoreRequest,
+  mutateCachedCloudSnapshot,
+  subscribeCloudSnapshot,
   type Unsubscribe,
-} from 'firebase/firestore';
-import {
-  db,
-  handleFirestoreError,
-  isFirebaseReadQuotaExceeded,
-  isFirebaseWriteQuotaExceeded,
-  OperationType,
 } from '../firebaseSync.ts';
 import { getBridge } from './bridge.ts';
 
@@ -562,29 +548,24 @@ export function initStudyRooms(): void {
     }
   };
 
-  const updateRoomActiveCount = async (room: StudyRoomDoc, count: number) => {
-    if (!db || isFirebaseWriteQuotaExceeded()) return;
-    const cleanCount = Math.max(0, Math.min(200, Math.floor(count)));
-    if (room.activeCount === cleanCount) return;
-    try {
-      await setDoc(doc(db, 'studyRooms', room.id), {
-        ...room,
-        activeCount: cleanCount,
-        updatedAtMs: Date.now(),
-      });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `studyRooms/${room.id}`);
-    }
-  };
-
   const saveMyMemberState = async (next: StudyRoomMemberDoc) => {
-    if (!activeRoom || !db || isFirebaseWriteQuotaExceeded()) return;
+    if (!activeRoom) return;
     myMember = next;
+    const nextMembers = roomMembers.filter((m) => m.memberKey !== next.memberKey);
+    nextMembers.push(next);
+    roomMembers = nextMembers;
     syncHeaderDot();
-    try {
-      await setDoc(doc(db, 'studyRooms', activeRoom.id, 'members', next.memberKey), next);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `studyRooms/${activeRoom.id}/members/${next.memberKey}`);
+    const res = await cfStoreRequest<{
+      ok?: boolean;
+      room?: Record<string, unknown>;
+      members?: Record<string, unknown>[];
+    }>(`study-rooms/${encodeURIComponent(activeRoom.id)}/members/${encodeURIComponent(next.memberKey)}`, {
+      method: 'PUT',
+      body: next,
+    });
+    if (res.ok && res.data?.room && activeRoom) {
+      const parsed = normalizeRoomDoc(activeRoom.id, res.data.room);
+      if (parsed) activeRoom = parsed;
     }
   };
 
@@ -612,29 +593,22 @@ export function initStudyRooms(): void {
   };
 
   const ensureCampusSpotsListener = () => {
-    if (unsubCampusSpots || !db || isFirebaseReadQuotaExceeded()) return;
-    try {
-      unsubCampusSpots = onSnapshot(
-        collection(db, 'campusSpots'),
-        (snap) => {
-          const nextMap = new Map<string, CampusSpotDoc>();
-          snap.forEach((d) => {
-            const parsed = normalizeCampusSpotDoc(d.id, d.data() as Record<string, unknown>);
-            if (parsed) nextMap.set(parsed.id, parsed);
-          });
-          campusSpotsMap = nextMap;
-          if (modalOpen && !activeRoom) render();
-        },
-        (err) => handleFirestoreError(err, OperationType.LIST, 'campusSpots')
-      );
-    } catch (err) {
-      handleFirestoreError(err, OperationType.LIST, 'campusSpots');
-    }
+    if (unsubCampusSpots) return;
+    unsubCampusSpots = subscribeCloudSnapshot((snap) => {
+      const nextMap = new Map<string, CampusSpotDoc>();
+      for (const [id, raw] of Object.entries(snap.bundle.campusSpots || {})) {
+        if (!raw || typeof raw !== 'object') continue;
+        const parsed = normalizeCampusSpotDoc(id, raw);
+        if (parsed) nextMap.set(parsed.id, parsed);
+      }
+      campusSpotsMap = nextMap;
+      if (modalOpen && !activeRoom) render();
+    });
   };
 
   const reportCampusSpot = async (spotId: string, level: SpotLevel, quietTag?: SpotQuietTag) => {
     const session = getSession();
-    if (!session || !session.hash || !db || isFirebaseWriteQuotaExceeded()) return;
+    if (!session || !session.hash) return;
     const prev = campusSpotsMap.get(spotId);
     const nextTag: SpotQuietTag = quietTag !== undefined ? quietTag : (prev?.quietTag || (level === 'empty' ? 'seats' : level === 'moderate' ? 'quiet' : 'busy'));
     const payload: CampusSpotDoc = {
@@ -647,10 +621,16 @@ export function initStudyRooms(): void {
       updatedAtMs: Date.now(),
     };
     campusSpotsMap.set(spotId, payload);
+    mutateCachedCloudSnapshot((draft) => {
+      draft.bundle.campusSpots[spotId] = payload as unknown as Record<string, unknown>;
+    });
     getBridge()?.triggerHaptic('selection');
     render();
-    try {
-      await setDoc(doc(db, 'campusSpots', spotId), payload);
+    const res = await cfStoreRequest(`campusSpots/${encodeURIComponent(spotId)}`, {
+      method: 'PUT',
+      body: payload,
+    });
+    if (res.ok) {
       const spotMeta = CAMPUS_SPOTS.find((s) => s.id === spotId);
       const en = isEn();
       getBridge()?.showToast(
@@ -658,23 +638,30 @@ export function initStudyRooms(): void {
           ? `Updated ${spotMeta?.nameEn || spotId}`
           : `${spotMeta?.nameTr || spotId} durumu güncellendi`
       );
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `campusSpots/${spotId}`);
     }
   };
 
   const clearCampusSpotReport = async (spotId: string) => {
     const session = getSession();
-    if (!session || !session.hash || !db || isFirebaseWriteQuotaExceeded()) return;
+    if (!session || !session.hash) return;
     const prev = campusSpotsMap.get(spotId);
     if (!prev) return;
     if (prev.reporterKey !== session.hash && !session.isAdmin) return;
 
     campusSpotsMap.delete(spotId);
+    mutateCachedCloudSnapshot((draft) => {
+      delete draft.bundle.campusSpots[spotId];
+    });
     getBridge()?.triggerHaptic('light');
     render();
-    try {
-      await deleteDoc(doc(db, 'campusSpots', spotId));
+    const res = await cfStoreRequest(
+      `campusSpots/${encodeURIComponent(spotId)}?reporterKey=${encodeURIComponent(session.hash)}`,
+      {
+        method: 'DELETE',
+        admin: Boolean(session.isAdmin),
+      },
+    );
+    if (res.ok) {
       const spotMeta = CAMPUS_SPOTS.find((s) => s.id === spotId);
       const en = isEn();
       getBridge()?.showToast(
@@ -682,10 +669,12 @@ export function initStudyRooms(): void {
           ? `Removed report for ${spotMeta?.nameEn || spotId}`
           : `${spotMeta?.nameTr || spotId} bildirimin kaldırıldı`
       );
-    } catch (err) {
+    } else {
       campusSpotsMap.set(spotId, prev);
+      mutateCachedCloudSnapshot((draft) => {
+        draft.bundle.campusSpots[spotId] = prev as unknown as Record<string, unknown>;
+      });
       render();
-      handleFirestoreError(err, OperationType.DELETE, `campusSpots/${spotId}`);
     }
   };
 
@@ -694,7 +683,7 @@ export function initStudyRooms(): void {
     mode: SharedMode = activeRoom?.sharedMode || '25_5'
   ) => {
     const session = getSession();
-    if (!activeRoom || !session || !db || isFirebaseWriteQuotaExceeded()) return;
+    if (!activeRoom || !session) return;
     const now = Date.now();
     const durationSec =
       phase === 'focus'
@@ -726,24 +715,23 @@ export function initStudyRooms(): void {
     if (phase === 'focus') {
       recordFocusDayToday();
     }
-    try {
-      await setDoc(doc(db, 'studyRooms', updated.id), updated);
-      if (myMember) {
-        if (phase === 'focus' && myMember.status !== 'studying') {
-          await setTimerStatus('studying');
-        } else if (phase === 'break' && myMember.status === 'studying') {
-          await setTimerStatus('break');
-        }
+    const res = await cfStoreRequest(`study-rooms/${encodeURIComponent(updated.id)}`, {
+      method: 'PUT',
+      body: updated,
+    });
+    if (res.ok && myMember) {
+      if (phase === 'focus' && myMember.status !== 'studying') {
+        await setTimerStatus('studying');
+      } else if (phase === 'break' && myMember.status === 'studying') {
+        await setTimerStatus('break');
       }
-      render();
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `studyRooms/${updated.id}`);
     }
+    render();
   };
 
   const sendRoomCheer = async (emoji: string, text = '') => {
     const session = getSession();
-    if (!activeRoom || !session?.hash || !db || isFirebaseWriteQuotaExceeded()) return;
+    if (!activeRoom || !session?.hash) return;
     const cleanEmoji = emoji.trim().slice(0, 12);
     const cleanText = text.trim().slice(0, 120);
     if (!cleanEmoji) return;
@@ -757,39 +745,49 @@ export function initStudyRooms(): void {
       createdAtMs: Date.now(),
     };
     seenReactionIds.add(id);
+    roomReactions = [payload, ...roomReactions].slice(0, 12);
     spawnEmojiBurst(cleanEmoji);
     getBridge()?.triggerHaptic('selection');
-    try {
-      await setDoc(doc(db, 'studyRooms', activeRoom.id, 'reactions', id), payload);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `studyRooms/${activeRoom.id}/reactions/${id}`);
+    if (modalOpen && activeRoom) render();
+    await cfStoreRequest(`study-rooms/${encodeURIComponent(activeRoom.id)}/reactions`, {
+      method: 'POST',
+      body: payload,
+    });
+  };
+
+  const fetchPublicRoomsOnce = async () => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    const res = await cfStoreRequest<{ ok?: boolean; rooms?: Record<string, unknown>[] }>(
+      'study-rooms',
+      { method: 'GET' },
+    );
+    if (!res.ok || !Array.isArray(res.data?.rooms)) return;
+    const list: StudyRoomDoc[] = [];
+    const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+    for (const raw of res.data.rooms) {
+      if (!raw || typeof raw !== 'object') continue;
+      const parsed = normalizeRoomDoc(String(raw.id || ''), raw);
+      if (parsed && (parsed.updatedAtMs >= cutoff || parsed.activeCount > 0)) {
+        list.push(parsed);
+      }
     }
+    list.sort((a, b) => b.activeCount - a.activeCount || b.updatedAtMs - a.updatedAtMs);
+    publicRooms = list;
+    if (modalOpen && !activeRoom) render();
   };
 
   const ensurePublicRoomsListener = () => {
-    if (unsubPublicRooms || !db || isFirebaseReadQuotaExceeded()) return;
-    try {
-      const q = query(collection(db, 'studyRooms'), where('isPublic', '==', true), limit(30));
-      unsubPublicRooms = onSnapshot(
-        q,
-        (snap) => {
-          const list: StudyRoomDoc[] = [];
-          const cutoff = Date.now() - 24 * 60 * 60 * 1000;
-          snap.forEach((d) => {
-            const parsed = normalizeRoomDoc(d.id, d.data() as Record<string, unknown>);
-            if (parsed && (parsed.updatedAtMs >= cutoff || parsed.activeCount > 0)) {
-              list.push(parsed);
-            }
-          });
-          list.sort((a, b) => b.activeCount - a.activeCount || b.updatedAtMs - a.updatedAtMs);
-          publicRooms = list;
-          if (modalOpen && !activeRoom) render();
-        },
-        (err) => handleFirestoreError(err, OperationType.LIST, 'studyRooms')
-      );
-    } catch (err) {
-      handleFirestoreError(err, OperationType.LIST, 'studyRooms');
+    if (unsubPublicRooms) {
+      void fetchPublicRoomsOnce();
+      return;
     }
+    void fetchPublicRoomsOnce();
+    const timer = window.setInterval(() => {
+      if (!modalOpen || activeRoom) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void fetchPublicRoomsOnce();
+    }, 15_000);
+    unsubPublicRooms = () => window.clearInterval(timer);
   };
 
   const subscribeToRoom = (room: StudyRoomDoc) => {
@@ -798,89 +796,92 @@ export function initStudyRooms(): void {
     persistActiveRoomId(room.id);
     syncStaticLabels();
 
-    if (!db || isFirebaseReadQuotaExceeded()) return;
+    let cancelled = false;
+    const pollRoomState = async () => {
+      if (cancelled) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      const res = await cfStoreRequest<{
+        ok?: boolean;
+        exists?: boolean;
+        room?: Record<string, unknown> | null;
+        members?: Record<string, unknown>[];
+        reactions?: Record<string, unknown>[];
+      }>(`study-rooms/${encodeURIComponent(room.id)}`, { method: 'GET' });
+      if (cancelled || !res.ok || !res.data) return;
 
-    unsubActiveRoom = onSnapshot(
-      doc(db, 'studyRooms', room.id),
-      (snap) => {
-        if (!snap.exists()) {
-          const en = isEn();
-          stopActiveRoomListeners();
-          activeRoom = null;
-          myMember = null;
-          roomMembers = [];
-          persistActiveRoomId(null);
-          syncStaticLabels();
-          getBridge()?.showToast(en ? 'Study room was closed' : 'Çalışma odası kapatıldı');
-          if (modalOpen) render();
-          return;
-        }
-        const parsed = normalizeRoomDoc(snap.id, snap.data() as Record<string, unknown>);
-        if (parsed) {
-          const prevPhase = activeRoom?.sharedPhase;
-          activeRoom = parsed;
-          if (prevPhase === 'focus' && parsed.sharedPhase === 'break') {
-            playGentleChime();
-            getBridge()?.triggerHaptic('success');
-            getBridge()?.showToast(
-              isEn() ? 'Shared break started.' : 'Ortak mola başladı.'
-            );
-          }
-          syncStaticLabels();
-          if (modalOpen) render();
-        }
-      },
-      (err) => handleFirestoreError(err, OperationType.GET, `studyRooms/${room.id}`)
-    );
-
-    unsubRoomMembers = onSnapshot(
-      collection(db, 'studyRooms', room.id, 'members'),
-      (snap) => {
-        const list: StudyRoomMemberDoc[] = [];
-        const session = getSession();
-        snap.forEach((d) => {
-          const m = normalizeMemberDoc(d.id, d.data() as Record<string, unknown>);
-          if (m) list.push(m);
-        });
-        roomMembers = list;
-        if (session?.hash) {
-          const mine = list.find((m) => m.memberKey === session.hash) || null;
-          if (mine) myMember = mine;
-        }
+      if (res.data.exists === false || !res.data.room) {
+        const en = isEn();
+        stopActiveRoomListeners();
+        activeRoom = null;
+        myMember = null;
+        roomMembers = [];
+        persistActiveRoomId(null);
         syncStaticLabels();
+        getBridge()?.showToast(en ? 'Study room was closed' : 'Çalışma odası kapatıldı');
         if (modalOpen) render();
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, `studyRooms/${room.id}/members`)
-    );
+        return;
+      }
 
-    unsubRoomReactions = onSnapshot(
-      collection(db, 'studyRooms', room.id, 'reactions'),
-      (snap) => {
-        const list: StudyRoomReactionDoc[] = [];
-        snap.forEach((d) => {
-          const rx = normalizeReactionDoc(d.id, d.data() as Record<string, unknown>);
-          if (rx) list.push(rx);
-        });
-        list.sort((a, b) => b.createdAtMs - a.createdAtMs);
-        const recent = list.slice(0, 12);
-        if (reactionsInitialized) {
-          for (const rx of recent) {
-            if (!seenReactionIds.has(rx.id)) {
-              seenReactionIds.add(rx.id);
-              if (modalOpen && Date.now() - rx.createdAtMs < 15_000) {
-                spawnEmojiBurst(rx.emoji);
-              }
+      const parsedRoom = normalizeRoomDoc(room.id, res.data.room);
+      if (parsedRoom) {
+        const prevPhase = activeRoom?.sharedPhase;
+        activeRoom = parsedRoom;
+        if (prevPhase === 'focus' && parsedRoom.sharedPhase === 'break') {
+          playGentleChime();
+          getBridge()?.triggerHaptic('success');
+          getBridge()?.showToast(isEn() ? 'Shared break started.' : 'Ortak mola başladı.');
+        }
+      }
+
+      const session = getSession();
+      const memList: StudyRoomMemberDoc[] = [];
+      for (const rawM of res.data.members || []) {
+        if (!rawM || typeof rawM !== 'object') continue;
+        const m = normalizeMemberDoc(String(rawM.memberKey || ''), rawM);
+        if (m) memList.push(m);
+      }
+      roomMembers = memList;
+      if (session?.hash) {
+        const mine = memList.find((m) => m.memberKey === session.hash) || null;
+        if (mine) myMember = mine;
+      }
+
+      const rxList: StudyRoomReactionDoc[] = [];
+      for (const rawR of res.data.reactions || []) {
+        if (!rawR || typeof rawR !== 'object') continue;
+        const rx = normalizeReactionDoc(String(rawR.id || ''), rawR);
+        if (rx) rxList.push(rx);
+      }
+      rxList.sort((a, b) => b.createdAtMs - a.createdAtMs);
+      const recent = rxList.slice(0, 12);
+      if (reactionsInitialized) {
+        for (const rx of recent) {
+          if (!seenReactionIds.has(rx.id)) {
+            seenReactionIds.add(rx.id);
+            if (modalOpen && Date.now() - rx.createdAtMs < 15_000) {
+              spawnEmojiBurst(rx.emoji);
             }
           }
-        } else {
-          recent.forEach((rx) => seenReactionIds.add(rx.id));
-          reactionsInitialized = true;
         }
-        roomReactions = recent;
-        if (modalOpen && activeRoom) render();
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, `studyRooms/${room.id}/reactions`)
-    );
+      } else {
+        recent.forEach((rx) => seenReactionIds.add(rx.id));
+        reactionsInitialized = true;
+      }
+      roomReactions = recent;
+
+      syncStaticLabels();
+      if (modalOpen) render();
+    };
+
+    void pollRoomState();
+    const roomPollTimer = window.setInterval(() => {
+      void pollRoomState();
+    }, 5_000);
+    unsubActiveRoom = () => {
+      cancelled = true;
+      window.clearInterval(roomPollTimer);
+    };
 
     heartbeatIntervalId = window.setInterval(() => {
       if (!activeRoom || !myMember || myMember.status !== 'studying') return;
@@ -898,16 +899,22 @@ export function initStudyRooms(): void {
   const joinRoomDoc = async (room: StudyRoomDoc) => {
     const session = getSession();
     const bridge = getBridge();
-    if (!session || !session.hash || !db || isFirebaseWriteQuotaExceeded()) return;
+    if (!session || !session.hash) return;
 
     const st = bridge?.getState();
     const now = Date.now();
-    const memberRef = doc(db, 'studyRooms', room.id, 'members', session.hash);
     let existing: StudyRoomMemberDoc | null = null;
     try {
-      const snap = await getDoc(memberRef);
-      if (snap.exists()) {
-        existing = normalizeMemberDoc(session.hash, snap.data() as Record<string, unknown>);
+      const stateRes = await cfStoreRequest<{
+        ok?: boolean;
+        exists?: boolean;
+        members?: Record<string, unknown>[];
+      }>(`study-rooms/${encodeURIComponent(room.id)}`, { method: 'GET' });
+      if (stateRes.ok && Array.isArray(stateRes.data?.members)) {
+        const found = stateRes.data.members.find(
+          (m) => String(m?.memberKey || '').toLowerCase() === session.hash.toLowerCase(),
+        );
+        if (found) existing = normalizeMemberDoc(session.hash, found);
       }
     } catch {
       // proceed with fresh member doc
@@ -941,15 +948,14 @@ export function initStudyRooms(): void {
           updatedAtMs: now,
         };
 
-    try {
-      await setDoc(memberRef, memberPayload);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `studyRooms/${room.id}/members/${session.hash}`);
-      return;
-    }
+    const putRes = await cfStoreRequest<{ ok?: boolean; room?: Record<string, unknown> }>(
+      `study-rooms/${encodeURIComponent(room.id)}/members/${encodeURIComponent(session.hash)}`,
+      { method: 'PUT', body: memberPayload },
+    );
+    if (!putRes.ok) return;
+    const syncedRoom = (putRes.data?.room && normalizeRoomDoc(room.id, putRes.data.room)) || room;
     myMember = memberPayload;
-    subscribeToRoom(room);
-    await updateRoomActiveCount(room, Math.max(1, room.activeCount + (existing ? 0 : 1)));
+    subscribeToRoom(syncedRoom);
     lobbyError = '';
     lobbyTab = 'join';
     if (modalOpen) render();
@@ -957,7 +963,7 @@ export function initStudyRooms(): void {
 
   const createRoom = async (name: string, topic: string, isPublic: boolean) => {
     const session = getSession();
-    if (!session || !session.hash || !db || isFirebaseWriteQuotaExceeded()) return;
+    if (!session || !session.hash) return;
     const cleanName = name.trim().slice(0, 60);
     if (!cleanName) {
       lobbyError = isEn() ? 'Please enter a room name.' : 'Lütfen oda adı girin.';
@@ -989,14 +995,19 @@ export function initStudyRooms(): void {
         createdAtMs: now,
         updatedAtMs: now,
       };
-      await setDoc(doc(db, 'studyRooms', id), room);
+      const putRes = await cfStoreRequest(`study-rooms/${encodeURIComponent(id)}`, {
+        method: 'PUT',
+        body: room,
+      });
+      if (!putRes.ok) {
+        throw new Error('ROOM_CREATE_FAILED');
+      }
       await joinRoomDoc(room);
       getBridge()?.triggerHaptic('success');
       getBridge()?.showToast(
         isEn() ? `Room created (#${room.code})` : `Oda oluşturuldu (#${room.code})`
       );
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, 'studyRooms');
+    } catch {
       lobbyError = isEn()
         ? 'Could not create room. Please try again.'
         : 'Oda oluşturulamadı. Lütfen tekrar deneyin.';
@@ -1015,28 +1026,27 @@ export function initStudyRooms(): void {
       render();
       return;
     }
-    if (!db || isFirebaseReadQuotaExceeded()) return;
 
     busyAction = true;
     lobbyError = '';
     render();
     try {
-      const q = query(collection(db, 'studyRooms'), where('code', '==', code), limit(1));
-      const snap = await getDocs(q);
-      if (snap.empty) {
+      const res = await cfStoreRequest<{ ok?: boolean; room?: Record<string, unknown> | null }>(
+        `study-rooms?code=${encodeURIComponent(code)}`,
+        { method: 'GET' },
+      );
+      if (!res.ok || !res.data?.room) {
         lobbyError = isEn()
           ? `No room found with code #${code}.`
           : `#${code} kodlu aktif bir oda bulunamadı.`;
       } else {
-        const d = snap.docs[0];
-        const room = normalizeRoomDoc(d.id, d.data() as Record<string, unknown>);
+        const room = normalizeRoomDoc(String(res.data.room.id || ''), res.data.room);
         if (room) {
           await joinRoomDoc(room);
           getBridge()?.triggerHaptic('success');
         }
       }
-    } catch (err) {
-      handleFirestoreError(err, OperationType.LIST, 'studyRooms');
+    } catch {
       lobbyError = isEn() ? 'Could not join room.' : 'Odaya katılınamadı.';
     } finally {
       busyAction = false;
@@ -1050,19 +1060,17 @@ export function initStudyRooms(): void {
     stopActiveRoomListeners();
     activeRoom = null;
     myMember = null;
-    const remainingCount = Math.max(0, roomMembers.length - 1);
     roomMembers = [];
     persistActiveRoomId(null);
     syncStaticLabels();
 
-    if (room && session?.hash && db && !isFirebaseWriteQuotaExceeded()) {
-      try {
-        await deleteDoc(doc(db, 'studyRooms', room.id, 'members', session.hash));
-        await updateRoomActiveCount(room, remainingCount);
-      } catch (err) {
-        handleFirestoreError(err, OperationType.DELETE, `studyRooms/${room.id}/members/${session.hash}`);
-      }
+    if (room && session?.hash) {
+      await cfStoreRequest(
+        `study-rooms/${encodeURIComponent(room.id)}/members/${encodeURIComponent(session.hash)}`,
+        { method: 'DELETE' },
+      );
     }
+    void fetchPublicRoomsOnce();
     render();
   };
 
@@ -1072,7 +1080,6 @@ export function initStudyRooms(): void {
     if (!room || !session) return;
     if (session.hash !== room.creatorKey && !session.isAdmin) return;
 
-    const membersSnapshot = roomMembers.slice();
     stopActiveRoomListeners();
     activeRoom = null;
     myMember = null;
@@ -1080,19 +1087,14 @@ export function initStudyRooms(): void {
     persistActiveRoomId(null);
     syncStaticLabels();
 
-    if (db && !isFirebaseWriteQuotaExceeded()) {
-      const firestore = db;
-      try {
-        await Promise.all(
-          membersSnapshot.map((m) =>
-            deleteDoc(doc(firestore, 'studyRooms', room.id, 'members', m.memberKey)).catch(() => {})
-          )
-        );
-        await deleteDoc(doc(firestore, 'studyRooms', room.id));
-      } catch (err) {
-        handleFirestoreError(err, OperationType.DELETE, `studyRooms/${room.id}`);
-      }
-    }
+    await cfStoreRequest(
+      `study-rooms/${encodeURIComponent(room.id)}?creatorKey=${encodeURIComponent(session.hash)}`,
+      {
+        method: 'DELETE',
+        admin: Boolean(session.isAdmin),
+      },
+    );
+    void fetchPublicRoomsOnce();
     getBridge()?.showToast(isEn() ? 'Room closed' : 'Oda kapatıldı');
     render();
   };
@@ -2175,7 +2177,7 @@ export function initStudyRooms(): void {
   };
 
   const tryRestoreSavedRoom = async () => {
-    if (activeRoom || !db || isFirebaseReadQuotaExceeded()) return;
+    if (activeRoom) return;
     const session = getSession();
     if (!session || !session.hash) return;
     let savedId = '';
@@ -2186,12 +2188,18 @@ export function initStudyRooms(): void {
     }
     if (!savedId || !/^[a-zA-Z0-9_-]{1,128}$/.test(savedId)) return;
     try {
-      const snap = await getDoc(doc(db, 'studyRooms', savedId));
-      if (!snap.exists()) {
-        persistActiveRoomId(null);
+      const res = await cfStoreRequest<{
+        ok?: boolean;
+        exists?: boolean;
+        room?: Record<string, unknown> | null;
+      }>(`study-rooms/${encodeURIComponent(savedId)}`, { method: 'GET' });
+      if (!res.ok || !res.data?.exists || !res.data.room) {
+        if (res.ok && res.data?.exists === false) {
+          persistActiveRoomId(null);
+        }
         return;
       }
-      const room = normalizeRoomDoc(snap.id, snap.data() as Record<string, unknown>);
+      const room = normalizeRoomDoc(savedId, res.data.room);
       if (room) {
         await joinRoomDoc(room);
         startTickInterval();

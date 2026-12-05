@@ -1,18 +1,9 @@
 import {
-  collection,
-  deleteDoc,
-  doc,
-  onSnapshot,
-  runTransaction,
-  setDoc,
+  cfStoreRequest,
+  mutateCachedCloudSnapshot,
+  subscribeCloudSnapshot,
+  type CloudStoreSnapshot,
   type Unsubscribe,
-} from 'firebase/firestore';
-import {
-  db,
-  handleFirestoreError,
-  isFirebaseReadQuotaExceeded,
-  isFirebaseWriteQuotaExceeded,
-  OperationType,
 } from '../firebaseSync.ts';
 
 export type BannerTone = 'urgent' | 'warn' | 'info';
@@ -402,6 +393,184 @@ function setLocalVotedPollIndex(pollId: string, idx: number): void {
   }
 }
 
+function applyCloudSnapshotToLiveStore(snap: CloudStoreSnapshot): void {
+  const b = snap.bundle;
+  const prevOverridesSig = JSON.stringify(state.overrides);
+  const prevExtraSig = JSON.stringify(state.extraLessons);
+
+  const rawBanner = b.config.emergencyBanner;
+  const banner: EmergencyBanner = rawBanner
+    ? {
+        active: Boolean(rawBanner.active),
+        text: String(rawBanner.text || '').slice(0, 280),
+        tone: normalizeTone(rawBanner.tone),
+        updatedAtMs: Number(rawBanner.updatedAtMs) || 0,
+      }
+    : { active: false, text: '', tone: 'urgent', updatedAtMs: 0 };
+
+  const maintenance = b.config.maintenance
+    ? normalizeMaintenance(b.config.maintenance)
+    : { ...DEFAULT_MAINTENANCE, allowedHashes: [], allowedLabels: [] };
+
+  const polls: LivePoll[] = [];
+  for (const [id, raw] of Object.entries(b.livePolls || {})) {
+    if (!raw || typeof raw !== 'object') continue;
+    const options = Array.isArray(raw.options)
+      ? raw.options.map((x) => String(x || '').trim()).filter(Boolean).slice(0, 6)
+      : [];
+    if (options.length < 2) continue;
+    const rawCounts = Array.isArray(raw.counts) ? raw.counts : [];
+    const counts = options.map((_, i) => Math.max(0, Math.floor(Number(rawCounts[i]) || 0)));
+    polls.push({
+      id,
+      question: String(raw.question || '').trim().slice(0, 200),
+      options,
+      counts,
+      targetProg: normalizeProg(raw.targetProg),
+      active: Boolean(raw.active),
+      createdAtMs: Number(raw.createdAtMs) || 0,
+      updatedAtMs: Number(raw.updatedAtMs) || 0,
+    });
+  }
+  polls.sort((a, bItem) => (bItem.createdAtMs || bItem.updatedAtMs) - (a.createdAtMs || a.updatedAtMs));
+
+  const overrides: LessonOverride[] = [];
+  for (const [id, raw] of Object.entries(b.lessonOverrides || {})) {
+    if (!raw || typeof raw !== 'object') continue;
+    const slotNo = Math.floor(Number(raw.slotNo) || 0);
+    const date = String(raw.date || '').trim();
+    if (!date || slotNo < 1 || slotNo > 20) continue;
+    overrides.push({
+      id,
+      date,
+      slotNo,
+      targetProg: normalizeStrictProg(raw.targetProg),
+      newTime: String(raw.newTime || '').trim().slice(0, 32),
+      newLocation: String(raw.newLocation || '').trim().slice(0, 120),
+      newInstructor: String(raw.newInstructor || '').trim().slice(0, 140),
+      note: String(raw.note || '').trim().slice(0, 200),
+      updatedAtMs: Number(raw.updatedAtMs) || 0,
+    });
+  }
+  overrides.sort((a, bItem) => bItem.updatedAtMs - a.updatedAtMs);
+
+  const extraLessons: ExtraLesson[] = [];
+  for (const [id, raw] of Object.entries(b.extraLessons || {})) {
+    if (!raw || typeof raw !== 'object') continue;
+    const date = String(raw.date || '').trim();
+    const title = String(raw.title || '').trim();
+    const time = String(raw.time || '').trim();
+    if (!date || !title || !time) continue;
+    extraLessons.push({
+      id,
+      date,
+      targetProg: normalizeStrictProg(raw.targetProg),
+      title: title.slice(0, 160),
+      time: time.slice(0, 32),
+      location: String(raw.location || '').trim().slice(0, 120),
+      instructor: String(raw.instructor || '').trim().slice(0, 140),
+      note: String(raw.note || '').trim().slice(0, 200),
+      updatedAtMs: Number(raw.updatedAtMs) || 0,
+    });
+  }
+  extraLessons.sort((a, bItem) => bItem.updatedAtMs - a.updatedAtMs);
+
+  const quickLinks: QuickLink[] = [];
+  for (const [id, raw] of Object.entries(b.quickLinks || {})) {
+    if (!raw || typeof raw !== 'object') continue;
+    const title = String(raw.title || '').trim();
+    const url = String(raw.url || '').trim();
+    if (!title || !/^https?:\/\//i.test(url)) continue;
+    quickLinks.push({
+      id,
+      title: title.slice(0, 80),
+      url: url.slice(0, 500),
+      category: String(raw.category || '').trim().slice(0, 32),
+      targetProg: normalizeProg(raw.targetProg),
+      order: Math.max(0, Math.min(9999, Math.floor(Number(raw.order) || 0))),
+      updatedAtMs: Number(raw.updatedAtMs) || 0,
+    });
+  }
+  quickLinks.sort((a, bItem) => (a.order - bItem.order) || (bItem.updatedAtMs - a.updatedAtMs));
+
+  const feedbacks: StudentFeedback[] = [];
+  for (const [id, raw] of Object.entries(b.studentFeedback || {})) {
+    if (!raw || typeof raw !== 'object') continue;
+    const msg = String(raw.message || '').trim();
+    if (!msg) continue;
+    feedbacks.push({
+      id,
+      category: String(raw.category || 'Genel').trim().slice(0, 40),
+      message: msg.slice(0, 600),
+      status: raw.status === 'resolved' ? 'resolved' : 'pending',
+      adminNote: String(raw.adminNote || '').trim().slice(0, 240),
+      senderKey: String(raw.senderKey || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80),
+      createdAtMs: Number(raw.createdAtMs) || 0,
+      updatedAtMs: Number(raw.updatedAtMs) || 0,
+    });
+  }
+  feedbacks.sort((a, bItem) => (bItem.createdAtMs || bItem.updatedAtMs) - (a.createdAtMs || a.updatedAtMs));
+
+  const foodRatings: Record<string, FoodRatingDoc> = {};
+  for (const [id, raw] of Object.entries(b.foodRatings || {})) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(id) || !raw || typeof raw !== 'object') continue;
+    const rawTags = Array.isArray(raw.tagCounts) ? raw.tagCounts : [];
+    const tagCounts = Array.from({ length: 6 }, (_, i) => Math.max(0, Math.floor(Number(rawTags[i]) || 0)));
+    foodRatings[id] = {
+      id,
+      ratingCount: Math.max(0, Math.floor(Number(raw.ratingCount) || 0)),
+      ratingSum: Math.max(0, Number(raw.ratingSum) || 0),
+      tagCounts,
+      updatedAtMs: Number(raw.updatedAtMs) || 0,
+    };
+  }
+
+  const readStats: Record<string, ReadStatDoc> = {};
+  for (const [id, raw] of Object.entries(b.readStats || {})) {
+    if (!raw || typeof raw !== 'object') continue;
+    readStats[id] = {
+      id,
+      kind: raw.kind === 'banner' ? 'banner' : 'announcement',
+      count: Math.max(0, Math.floor(Number(raw.count) || 0)),
+      revision: Math.max(0, Math.floor(Number(raw.revision) || 0)),
+      updatedAtMs: Number(raw.updatedAtMs) || 0,
+    };
+  }
+
+  const scheduleChanged =
+    JSON.stringify(overrides) !== prevOverridesSig ||
+    JSON.stringify(extraLessons) !== prevExtraSig;
+
+  state = {
+    banner,
+    maintenance,
+    polls,
+    overrides,
+    extraLessons,
+    quickLinks,
+    quickLinksFromCloud: true,
+    feedbacks,
+    foodRatings,
+    readStats,
+  };
+
+  try {
+    if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+      localStorage.setItem(LAST_SYNC_LS_KEY, String(Date.now()));
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('inonu-cloud-synced'));
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  notify(scheduleChanged);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('inonu-read-stats-changed'));
+  }
+}
+
 export function initLiveStore(): void {
   if (typeof window !== 'undefined') {
     (window as unknown as Record<string, unknown>).__INONU_LIVE_EXTRAS__ = {
@@ -416,293 +585,7 @@ export function initLiveStore(): void {
   if (started) return;
   started = true;
 
-  if (!db || isFirebaseReadQuotaExceeded()) return;
-
-  try {
-    unsubs.push(
-      onSnapshot(
-        doc(db, 'config', 'emergencyBanner'),
-        (snap) => {
-          if (snap.exists()) {
-            const d = snap.data() as Record<string, unknown>;
-            state = {
-              ...state,
-              banner: {
-                active: Boolean(d.active),
-                text: String(d.text || '').slice(0, 280),
-                tone: normalizeTone(d.tone),
-                updatedAtMs: Number(d.updatedAtMs) || 0,
-              },
-            };
-          } else {
-            state = {
-              ...state,
-              banner: { active: false, text: '', tone: 'urgent', updatedAtMs: 0 },
-            };
-          }
-          notify(false);
-        },
-        (err) => handleFirestoreError(err, OperationType.GET, 'config/emergencyBanner')
-      )
-    );
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, 'config/emergencyBanner');
-  }
-
-  try {
-    unsubs.push(
-      onSnapshot(
-        doc(db, 'config', 'maintenance'),
-        (snap) => {
-          state = {
-            ...state,
-            maintenance: snap.exists()
-              ? normalizeMaintenance(snap.data())
-              : { ...DEFAULT_MAINTENANCE, allowedHashes: [], allowedLabels: [] },
-          };
-          notify(false);
-        },
-        (err) => handleFirestoreError(err, OperationType.GET, 'config/maintenance')
-      )
-    );
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, 'config/maintenance');
-  }
-
-  try {
-    unsubs.push(
-      onSnapshot(
-        collection(db, 'livePolls'),
-        (snap) => {
-          const list: LivePoll[] = [];
-          snap.forEach((d) => {
-            const raw = d.data() as Record<string, unknown>;
-            const options = Array.isArray(raw.options)
-              ? raw.options.map((x) => String(x || '').trim()).filter(Boolean).slice(0, 6)
-              : [];
-            if (options.length < 2) return;
-            const rawCounts = Array.isArray(raw.counts) ? raw.counts : [];
-            const counts = options.map((_, i) => Math.max(0, Math.floor(Number(rawCounts[i]) || 0)));
-            list.push({
-              id: d.id,
-              question: String(raw.question || '').trim().slice(0, 200),
-              options,
-              counts,
-              targetProg: normalizeProg(raw.targetProg),
-              active: Boolean(raw.active),
-              createdAtMs: Number(raw.createdAtMs) || 0,
-              updatedAtMs: Number(raw.updatedAtMs) || 0,
-            });
-          });
-          list.sort((a, b) => (b.createdAtMs || b.updatedAtMs) - (a.createdAtMs || a.updatedAtMs));
-          state = { ...state, polls: list };
-          notify(false);
-        },
-        (err) => handleFirestoreError(err, OperationType.LIST, 'livePolls')
-      )
-    );
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'livePolls');
-  }
-
-  try {
-    unsubs.push(
-      onSnapshot(
-        collection(db, 'lessonOverrides'),
-        (snap) => {
-          const list: LessonOverride[] = [];
-          snap.forEach((d) => {
-            const raw = d.data() as Record<string, unknown>;
-            const slotNo = Math.floor(Number(raw.slotNo) || 0);
-            const date = String(raw.date || '').trim();
-            if (!date || slotNo < 1 || slotNo > 20) return;
-            list.push({
-              id: d.id,
-              date,
-              slotNo,
-              targetProg: normalizeStrictProg(raw.targetProg),
-              newTime: String(raw.newTime || '').trim().slice(0, 32),
-              newLocation: String(raw.newLocation || '').trim().slice(0, 120),
-              newInstructor: String(raw.newInstructor || '').trim().slice(0, 140),
-              note: String(raw.note || '').trim().slice(0, 200),
-              updatedAtMs: Number(raw.updatedAtMs) || 0,
-            });
-          });
-          list.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
-          state = { ...state, overrides: list };
-          notify(true);
-        },
-        (err) => handleFirestoreError(err, OperationType.LIST, 'lessonOverrides')
-      )
-    );
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'lessonOverrides');
-  }
-
-  try {
-    unsubs.push(
-      onSnapshot(
-        collection(db, 'extraLessons'),
-        (snap) => {
-          const list: ExtraLesson[] = [];
-          snap.forEach((d) => {
-            const raw = d.data() as Record<string, unknown>;
-            const date = String(raw.date || '').trim();
-            const title = String(raw.title || '').trim();
-            const time = String(raw.time || '').trim();
-            if (!date || !title || !time) return;
-            list.push({
-              id: d.id,
-              date,
-              targetProg: normalizeStrictProg(raw.targetProg),
-              title: title.slice(0, 160),
-              time: time.slice(0, 32),
-              location: String(raw.location || '').trim().slice(0, 120),
-              instructor: String(raw.instructor || '').trim().slice(0, 140),
-              note: String(raw.note || '').trim().slice(0, 200),
-              updatedAtMs: Number(raw.updatedAtMs) || 0,
-            });
-          });
-          list.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
-          state = { ...state, extraLessons: list };
-          notify(true);
-        },
-        (err) => handleFirestoreError(err, OperationType.LIST, 'extraLessons')
-      )
-    );
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'extraLessons');
-  }
-
-  try {
-    unsubs.push(
-      onSnapshot(
-        collection(db, 'quickLinks'),
-        (snap) => {
-          const list: QuickLink[] = [];
-          snap.forEach((d) => {
-            const raw = d.data() as Record<string, unknown>;
-            const title = String(raw.title || '').trim();
-            const url = String(raw.url || '').trim();
-            if (!title || !/^https?:\/\//i.test(url)) return;
-            list.push({
-              id: d.id,
-              title: title.slice(0, 80),
-              url: url.slice(0, 500),
-              category: String(raw.category || '').trim().slice(0, 32),
-              targetProg: normalizeProg(raw.targetProg),
-              order: Math.max(0, Math.min(9999, Math.floor(Number(raw.order) || 0))),
-              updatedAtMs: Number(raw.updatedAtMs) || 0,
-            });
-          });
-          list.sort((a, b) => (a.order - b.order) || (b.updatedAtMs - a.updatedAtMs));
-          state = { ...state, quickLinks: list, quickLinksFromCloud: true };
-          notify(false);
-        },
-        (err) => handleFirestoreError(err, OperationType.LIST, 'quickLinks')
-      )
-    );
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'quickLinks');
-  }
-
-  try {
-    unsubs.push(
-      onSnapshot(
-        collection(db, 'studentFeedback'),
-        (snap) => {
-          const list: StudentFeedback[] = [];
-          snap.forEach((d) => {
-            const raw = d.data() as Record<string, unknown>;
-            const msg = String(raw.message || '').trim();
-            if (!msg) return;
-            list.push({
-              id: d.id,
-              category: String(raw.category || 'Genel').trim().slice(0, 40),
-              message: msg.slice(0, 600),
-              status: raw.status === 'resolved' ? 'resolved' : 'pending',
-              adminNote: String(raw.adminNote || '').trim().slice(0, 240),
-              senderKey: String(raw.senderKey || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80),
-              createdAtMs: Number(raw.createdAtMs) || 0,
-              updatedAtMs: Number(raw.updatedAtMs) || 0,
-            });
-          });
-          list.sort((a, b) => (b.createdAtMs || b.updatedAtMs) - (a.createdAtMs || a.updatedAtMs));
-          state = { ...state, feedbacks: list };
-          notify(false);
-        },
-        (err) => handleFirestoreError(err, OperationType.LIST, 'studentFeedback')
-      )
-    );
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'studentFeedback');
-  }
-
-  try {
-    unsubs.push(
-      onSnapshot(
-        collection(db, 'foodRatings'),
-        (snap) => {
-          const map: Record<string, FoodRatingDoc> = {};
-          snap.forEach((d) => {
-            if (!/^\d{4}-\d{2}-\d{2}$/.test(d.id)) return;
-            const raw = d.data() as Record<string, unknown>;
-            const rawTags = Array.isArray(raw.tagCounts) ? raw.tagCounts : [];
-            const tagCounts = Array.from({ length: 6 }, (_, i) => Math.max(0, Math.floor(Number(rawTags[i]) || 0)));
-            map[d.id] = {
-              id: d.id,
-              ratingCount: Math.max(0, Math.floor(Number(raw.ratingCount) || 0)),
-              ratingSum: Math.max(0, Number(raw.ratingSum) || 0),
-              tagCounts,
-              updatedAtMs: Number(raw.updatedAtMs) || 0,
-            };
-          });
-          state = { ...state, foodRatings: map };
-          notify(false);
-        },
-        (err) => handleFirestoreError(err, OperationType.LIST, 'foodRatings')
-      )
-    );
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'foodRatings');
-  }
-
-  try {
-    unsubs.push(
-      onSnapshot(
-        collection(db, 'readStats'),
-        (snap) => {
-          const map: Record<string, ReadStatDoc> = {};
-          snap.forEach((d) => {
-            const raw = d.data() as Record<string, unknown>;
-            map[d.id] = {
-              id: d.id,
-              kind: raw.kind === 'banner' ? 'banner' : 'announcement',
-              count: Math.max(0, Math.floor(Number(raw.count) || 0)),
-              revision: Math.max(0, Math.floor(Number(raw.revision) || 0)),
-              updatedAtMs: Number(raw.updatedAtMs) || 0,
-            };
-          });
-          try {
-            if (typeof navigator === 'undefined' || navigator.onLine !== false) {
-              localStorage.setItem(LAST_SYNC_LS_KEY, String(Date.now()));
-              window.dispatchEvent(new CustomEvent('inonu-cloud-synced'));
-            }
-          } catch {
-            // ignore
-          }
-          state = { ...state, readStats: map };
-          notify(false);
-          if (typeof window !== 'undefined') {
-            window.dispatchEvent(new CustomEvent('inonu-read-stats-changed'));
-          }
-        },
-        (err) => handleFirestoreError(err, OperationType.LIST, 'readStats')
-      )
-    );
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'readStats');
-  }
+  unsubs.push(subscribeCloudSnapshot(applyCloudSnapshotToLiveStore));
 }
 
 // ==================== MUTATIONS ====================
@@ -720,13 +603,14 @@ export async function saveEmergencyBanner(input: {
   };
   state = { ...state, banner: payload };
   notify(false);
-  if (db && !isFirebaseWriteQuotaExceeded()) {
-    try {
-      await setDoc(doc(db, 'config', 'emergencyBanner'), payload);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, 'config/emergencyBanner');
-    }
-  }
+  mutateCachedCloudSnapshot((draft) => {
+    draft.bundle.config.emergencyBanner = payload as unknown as Record<string, unknown>;
+  });
+  await cfStoreRequest('config/emergencyBanner', {
+    method: 'PUT',
+    body: payload,
+    admin: true,
+  });
   return payload;
 }
 
@@ -747,13 +631,14 @@ export async function saveMaintenanceConfig(input: {
   });
   state = { ...state, maintenance: payload };
   notify(false);
-  if (db && !isFirebaseWriteQuotaExceeded()) {
-    try {
-      await setDoc(doc(db, 'config', 'maintenance'), payload);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, 'config/maintenance');
-    }
-  }
+  mutateCachedCloudSnapshot((draft) => {
+    draft.bundle.config.maintenance = payload as unknown as Record<string, unknown>;
+  });
+  await cfStoreRequest('config/maintenance', {
+    method: 'PUT',
+    body: payload,
+    admin: true,
+  });
   return payload;
 }
 
@@ -790,26 +675,27 @@ export async function saveLivePoll(input: {
   next.unshift(payload);
   state = { ...state, polls: next };
   notify(false);
-  if (db && !isFirebaseWriteQuotaExceeded()) {
-    try {
-      await setDoc(doc(db, 'livePolls', id), payload);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `livePolls/${id}`);
-    }
-  }
+  mutateCachedCloudSnapshot((draft) => {
+    draft.bundle.livePolls[id] = payload as unknown as Record<string, unknown>;
+  });
+  await cfStoreRequest(`collection/livePolls/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: payload,
+    admin: true,
+  });
   return payload;
 }
 
 export async function deleteLivePoll(id: string): Promise<void> {
   state = { ...state, polls: state.polls.filter((p) => p.id !== id) };
   notify(false);
-  if (db && !isFirebaseWriteQuotaExceeded()) {
-    try {
-      await deleteDoc(doc(db, 'livePolls', id));
-    } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `livePolls/${id}`);
-    }
-  }
+  mutateCachedCloudSnapshot((draft) => {
+    delete draft.bundle.livePolls[id];
+  });
+  await cfStoreRequest(`collection/livePolls/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    admin: true,
+  });
 }
 
 export async function voteLivePoll(pollId: string, optionIndex: number): Promise<boolean> {
@@ -822,7 +708,6 @@ export async function voteLivePoll(pollId: string, optionIndex: number): Promise
 
   setLocalVotedPollIndex(pollId, optionIndex);
 
-  // Optimistic local update
   const updatedCounts = poll.counts.slice();
   if (prevChoice !== null && prevChoice >= 0 && prevChoice < updatedCounts.length) {
     updatedCounts[prevChoice] = Math.max(0, (updatedCounts[prevChoice] || 0) - 1);
@@ -835,35 +720,18 @@ export async function voteLivePoll(pollId: string, optionIndex: number): Promise
   };
   notify(false);
 
-  if (db && !isFirebaseWriteQuotaExceeded()) {
-    const ref = doc(db, 'livePolls', pollId);
-    try {
-      await runTransaction(db, async (tx) => {
-        const snap = await tx.get(ref);
-        if (!snap.exists()) return;
-        const d = snap.data() as LivePoll;
-        const opts = Array.isArray(d.options) ? d.options : poll.options;
-        const counts = opts.map((_, i) => Math.max(0, Math.floor(Number(d.counts?.[i]) || 0)));
-        if (prevChoice !== null && prevChoice >= 0 && prevChoice < counts.length) {
-          counts[prevChoice] = Math.max(0, counts[prevChoice] - 1);
-        }
-        if (optionIndex >= 0 && optionIndex < counts.length) {
-          counts[optionIndex] += 1;
-        }
-        tx.set(ref, {
-          id: pollId,
-          question: String(d.question || poll.question),
-          options: opts,
-          counts,
-          targetProg: normalizeProg(d.targetProg),
-          active: Boolean(d.active),
-          createdAtMs: Number(d.createdAtMs) || poll.createdAtMs,
-          updatedAtMs: Date.now(),
-        });
-      });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `livePolls/${pollId}`);
-    }
+  const res = await cfStoreRequest<{ ok?: boolean; data?: LivePoll }>(
+    `poll-vote/${encodeURIComponent(pollId)}`,
+    {
+      method: 'POST',
+      body: { optionIndex, prevChoice },
+    },
+  );
+  if (res.ok && res.data?.data) {
+    const serverPoll = res.data.data;
+    mutateCachedCloudSnapshot((draft) => {
+      draft.bundle.livePolls[pollId] = serverPoll as unknown as Record<string, unknown>;
+    });
   }
   return true;
 }
@@ -896,26 +764,27 @@ export async function saveLessonOverride(input: {
   next.unshift(payload);
   state = { ...state, overrides: next };
   notify(true);
-  if (db && !isFirebaseWriteQuotaExceeded()) {
-    try {
-      await setDoc(doc(db, 'lessonOverrides', id), payload);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `lessonOverrides/${id}`);
-    }
-  }
+  mutateCachedCloudSnapshot((draft) => {
+    draft.bundle.lessonOverrides[id] = payload as unknown as Record<string, unknown>;
+  });
+  await cfStoreRequest(`collection/lessonOverrides/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: payload,
+    admin: true,
+  });
   return payload;
 }
 
 export async function deleteLessonOverride(id: string): Promise<void> {
   state = { ...state, overrides: state.overrides.filter((o) => o.id !== id) };
   notify(true);
-  if (db && !isFirebaseWriteQuotaExceeded()) {
-    try {
-      await deleteDoc(doc(db, 'lessonOverrides', id));
-    } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `lessonOverrides/${id}`);
-    }
-  }
+  mutateCachedCloudSnapshot((draft) => {
+    delete draft.bundle.lessonOverrides[id];
+  });
+  await cfStoreRequest(`collection/lessonOverrides/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    admin: true,
+  });
 }
 
 export async function saveExtraLesson(input: {
@@ -944,26 +813,27 @@ export async function saveExtraLesson(input: {
   next.unshift(payload);
   state = { ...state, extraLessons: next };
   notify(true);
-  if (db && !isFirebaseWriteQuotaExceeded()) {
-    try {
-      await setDoc(doc(db, 'extraLessons', id), payload);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `extraLessons/${id}`);
-    }
-  }
+  mutateCachedCloudSnapshot((draft) => {
+    draft.bundle.extraLessons[id] = payload as unknown as Record<string, unknown>;
+  });
+  await cfStoreRequest(`collection/extraLessons/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: payload,
+    admin: true,
+  });
   return payload;
 }
 
 export async function deleteExtraLesson(id: string): Promise<void> {
   state = { ...state, extraLessons: state.extraLessons.filter((e) => e.id !== id) };
   notify(true);
-  if (db && !isFirebaseWriteQuotaExceeded()) {
-    try {
-      await deleteDoc(doc(db, 'extraLessons', id));
-    } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `extraLessons/${id}`);
-    }
-  }
+  mutateCachedCloudSnapshot((draft) => {
+    delete draft.bundle.extraLessons[id];
+  });
+  await cfStoreRequest(`collection/extraLessons/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    admin: true,
+  });
 }
 
 export async function saveQuickLink(input: {
@@ -993,26 +863,27 @@ export async function saveQuickLink(input: {
   next.sort((a, b) => (a.order - b.order) || (b.updatedAtMs - a.updatedAtMs));
   state = { ...state, quickLinks: next, quickLinksFromCloud: true };
   notify(false);
-  if (db && !isFirebaseWriteQuotaExceeded()) {
-    try {
-      await setDoc(doc(db, 'quickLinks', id), payload);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `quickLinks/${id}`);
-    }
-  }
+  mutateCachedCloudSnapshot((draft) => {
+    draft.bundle.quickLinks[id] = payload as unknown as Record<string, unknown>;
+  });
+  await cfStoreRequest(`collection/quickLinks/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: payload,
+    admin: true,
+  });
   return payload;
 }
 
 export async function deleteQuickLink(id: string): Promise<void> {
   state = { ...state, quickLinks: state.quickLinks.filter((l) => l.id !== id) };
   notify(false);
-  if (db && !isFirebaseWriteQuotaExceeded()) {
-    try {
-      await deleteDoc(doc(db, 'quickLinks', id));
-    } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `quickLinks/${id}`);
-    }
-  }
+  mutateCachedCloudSnapshot((draft) => {
+    delete draft.bundle.quickLinks[id];
+  });
+  await cfStoreRequest(`collection/quickLinks/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    admin: true,
+  });
 }
 
 // ==================== ANONYMOUS STUDENT FEEDBACK (#1) ====================
@@ -1038,13 +909,13 @@ export async function submitStudentFeedback(input: {
   if (!payload.message) throw new Error('Message required');
   state = { ...state, feedbacks: [payload, ...state.feedbacks] };
   notify(false);
-  if (db && !isFirebaseWriteQuotaExceeded()) {
-    try {
-      await setDoc(doc(db, 'studentFeedback', id), payload);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `studentFeedback/${id}`);
-    }
-  }
+  mutateCachedCloudSnapshot((draft) => {
+    draft.bundle.studentFeedback[id] = payload as unknown as Record<string, unknown>;
+  });
+  await cfStoreRequest('studentFeedback', {
+    method: 'POST',
+    body: payload,
+  });
   return payload;
 }
 
@@ -1065,25 +936,26 @@ export async function updateStudentFeedback(
     feedbacks: state.feedbacks.map((f) => (f.id === id ? updated : f)),
   };
   notify(false);
-  if (db && !isFirebaseWriteQuotaExceeded()) {
-    try {
-      await setDoc(doc(db, 'studentFeedback', id), updated);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `studentFeedback/${id}`);
-    }
-  }
+  mutateCachedCloudSnapshot((draft) => {
+    draft.bundle.studentFeedback[id] = updated as unknown as Record<string, unknown>;
+  });
+  await cfStoreRequest(`collection/studentFeedback/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: updated,
+    admin: true,
+  });
 }
 
 export async function deleteStudentFeedback(id: string): Promise<void> {
   state = { ...state, feedbacks: state.feedbacks.filter((f) => f.id !== id) };
   notify(false);
-  if (db && !isFirebaseWriteQuotaExceeded()) {
-    try {
-      await deleteDoc(doc(db, 'studentFeedback', id));
-    } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `studentFeedback/${id}`);
-    }
-  }
+  mutateCachedCloudSnapshot((draft) => {
+    delete draft.bundle.studentFeedback[id];
+  });
+  await cfStoreRequest(`collection/studentFeedback/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    admin: true,
+  });
 }
 
 // ==================== CAFETERIA LIVE RATING (#3) ====================
@@ -1174,19 +1046,23 @@ export async function submitFoodRating(
   };
   notify(false);
 
-  if (db && !isFirebaseWriteQuotaExceeded()) {
-    const ref = doc(db, 'foodRatings', dateIso);
-    try {
-      await runTransaction(db, async (tx) => {
-        const snap = await tx.get(ref);
-        const base: FoodRatingDoc = snap.exists()
-          ? (snap.data() as FoodRatingDoc)
-          : { id: dateIso, ratingCount: 0, ratingSum: 0, tagCounts: [0, 0, 0, 0, 0, 0], updatedAtMs: 0 };
-        tx.set(ref, applyDelta(base));
-      });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `foodRatings/${dateIso}`);
-    }
+  const res = await cfStoreRequest<{ ok?: boolean; data?: FoodRatingDoc }>(
+    `food-rate/${encodeURIComponent(dateIso)}`,
+    {
+      method: 'POST',
+      body: {
+        stars: cleanStars,
+        tags: cleanTags,
+        prevStars: prev?.stars ?? null,
+        prevTags: prev?.tags ?? [],
+      },
+    },
+  );
+  if (res.ok && res.data?.data) {
+    const serverDoc = res.data.data;
+    mutateCachedCloudSnapshot((draft) => {
+      draft.bundle.foodRatings[dateIso] = serverDoc as unknown as Record<string, unknown>;
+    });
   }
   return true;
 }
@@ -1291,45 +1167,18 @@ export async function trackContentRead(
     },
   };
 
-  if (db && !isFirebaseWriteQuotaExceeded()) {
-    const ref = doc(db, 'readStats', statId);
-    try {
-      await runTransaction(db, async (tx) => {
-        const snap = await tx.get(ref);
-        if (!snap.exists()) {
-          tx.set(ref, {
-            id: statId,
-            kind,
-            count: 1,
-            revision: rev,
-            updatedAtMs: Date.now(),
-          });
-          return;
-        }
-        const cur = snap.data() as Partial<ReadStatDoc>;
-        const curRev = Math.max(0, Math.floor(Number(cur.revision) || 0));
-        const curCount = Math.max(0, Math.floor(Number(cur.count) || 0));
-        if (rev > curRev) {
-          tx.set(ref, {
-            id: statId,
-            kind,
-            count: 1,
-            revision: rev,
-            updatedAtMs: Date.now(),
-          });
-        } else {
-          tx.set(ref, {
-            id: statId,
-            kind,
-            count: curCount + 1,
-            revision: curRev || rev,
-            updatedAtMs: Date.now(),
-          });
-        }
-      });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `readStats/${statId}`);
-    }
+  const res = await cfStoreRequest<{ ok?: boolean; data?: ReadStatDoc }>(
+    `read-stat/${encodeURIComponent(statId)}`,
+    {
+      method: 'POST',
+      body: { kind, revision: rev },
+    },
+  );
+  if (res.ok && res.data?.data) {
+    const serverStat = res.data.data;
+    mutateCachedCloudSnapshot((draft) => {
+      draft.bundle.readStats[statId] = serverStat as unknown as Record<string, unknown>;
+    });
   }
 }
 
@@ -1340,11 +1189,11 @@ export async function deleteAnnouncementReadStat(annId: string): Promise<void> {
   delete next[statId];
   state = { ...state, readStats: next };
   notify(false);
-  if (db && !isFirebaseWriteQuotaExceeded()) {
-    try {
-      await deleteDoc(doc(db, 'readStats', statId));
-    } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `readStats/${statId}`);
-    }
-  }
+  mutateCachedCloudSnapshot((draft) => {
+    delete draft.bundle.readStats[statId];
+  });
+  await cfStoreRequest(`collection/readStats/${encodeURIComponent(statId)}`, {
+    method: 'DELETE',
+    admin: true,
+  });
 }
