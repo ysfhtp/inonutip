@@ -17,6 +17,7 @@ import {
   deleteCustomStudent,
   deleteLessonMaterial,
   deleteServerPdfByUrl,
+  isR2ManagedPdfUrl,
   flushPendingStudentPrefsSync,
   getAppVersion,
   bumpAppVersion,
@@ -141,6 +142,7 @@ declare global {
       clearLessonPdfCache: typeof clearLessonPdfCache;
       generateLessonMaterialId: typeof generateLessonMaterialId;
       deleteServerPdfByUrl: typeof deleteServerPdfByUrl;
+      isR2ManagedPdfUrl: typeof isR2ManagedPdfUrl;
       addOrUpdateCustomStudent: typeof addOrUpdateCustomStudent;
       deleteCustomStudent: typeof deleteCustomStudent;
       loadAllAdminStudents: typeof loadAllAdminStudents;
@@ -219,6 +221,7 @@ window.__INONU_AUTH__ = {
   clearLessonPdfCache,
   generateLessonMaterialId,
   deleteServerPdfByUrl,
+  isR2ManagedPdfUrl,
   addOrUpdateCustomStudent,
   deleteCustomStudent,
   loadAllAdminStudents,

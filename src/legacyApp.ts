@@ -8008,6 +8008,36 @@ export function initInonuApp() {
       if (driveDl) {
         return openOrDownloadLessonMaterial(mat);
       }
+      if (/\.pdf(\?|$)/i.test(safeUrl)) {
+        try {
+          showPdfDownloadProgressBanner(displayTitle, state.lang === 'en' ? 'Preparing preview...' : 'Önizleme hazırlanıyor...', 12);
+          const resp = await fetch(safeUrl, { mode: 'cors' });
+          if (resp.ok) {
+            const ct = (resp.headers.get('content-type') || '').toLowerCase();
+            if (ct.includes('pdf') || ct.includes('octet-stream')) {
+              const blob = await readResponseBlobWithProgress(resp, 'application/pdf', (pct, received, total) => {
+                const sizeTxt = total > 0
+                  ? `${formatPdfBytesLabel(received)} / ${formatPdfBytesLabel(total)}`
+                  : formatPdfBytesLabel(received);
+                showPdfDownloadProgressBanner(
+                  displayTitle,
+                  state.lang === 'en' ? `Loading preview... %${pct} (${sizeTxt})` : `Önizleme yükleniyor... %${pct} (${sizeTxt})`,
+                  pct
+                );
+              });
+              closePdfDownloadBanner(true);
+              if (mat.id && authApi && typeof authApi.cacheLessonPdfBlob === 'function') {
+                void authApi.cacheLessonPdfBlob(mat.id, fileName, blob).then(() => refreshPdfCacheStatsUI(true));
+              }
+              await viewer.open({ blob, title: displayTitle, fileName, onDownload });
+              return;
+            }
+          }
+        } catch {
+          // Fall back to direct URL in viewer
+        }
+        closePdfDownloadBanner(true);
+      }
       await viewer.open({ url: safeUrl, title: displayTitle, fileName, onDownload });
       return;
     }
@@ -10627,7 +10657,7 @@ export function initInonuApp() {
         const sizeTxt = adminState.matFileSize > 0 ? ` (${formatPdfBytesLabel(adminState.matFileSize)})` : '';
         fileLabel.textContent = `Seçili PDF: ${adminState.matFileName}${sizeTxt}`;
       } else {
-        fileLabel.textContent = 'Cihazdan PDF dosyası seç (maks. 25 MB)...';
+        fileLabel.textContent = 'Cihazdan PDF dosyası seç (maks. 50 MB)...';
       }
     }
     if (heading) {
@@ -10752,7 +10782,7 @@ export function initInonuApp() {
         }, 200);
         showToast('Ders PDF\'i silindi');
         try {
-          await api.deleteLessonMaterial(mat.id, secret === 'active' ? undefined : secret);
+          await api.deleteLessonMaterial(mat.id, secret === 'active' ? undefined : secret, mat.pdfUrl || '');
           void refreshAdminCloudData('materials');
           void refreshLessonMaterials(true);
         } catch (err) {
@@ -13188,8 +13218,8 @@ export function initInonuApp() {
           adminMatFileInput.value = '';
           return;
         }
-        if (file.size > 25 * 1024 * 1024) {
-          showToast('Dosya boyutu en fazla 25 MB olabilir. Daha büyük PDF\'ler için URL modunu kullanın.');
+        if (file.size > 50 * 1024 * 1024) {
+          showToast('Dosya boyutu en fazla 50 MB olabilir. Daha büyük PDF\'ler için URL modunu kullanın.');
           adminMatFileInput.value = '';
           return;
         }
@@ -13335,39 +13365,31 @@ export function initInonuApp() {
           };
 
           if (isFile && adminState.matFileObj) {
-            setAdminMatUploadProgress(true, 1, 0, adminState.matFileObj.size, 'Buluta yükleniyor...');
+            setAdminMatUploadProgress(true, 1, 0, adminState.matFileObj.size, 'Cloudflare R2\'ye yükleniyor...');
             await new Promise((r) => requestAnimationFrame(() => r()));
             const uploaded = await api.uploadLessonPdfFile(
               adminState.matFileObj,
               targetMatId,
               explicitSecret,
-              (pct, loaded, total) => setAdminMatUploadProgress(true, pct, loaded, total, pct >= 95 ? 'Kaydediliyor...' : 'Buluta yükleniyor...')
+              (pct, loaded, total) => setAdminMatUploadProgress(true, pct, loaded, total, pct >= 95 ? 'Kaydediliyor...' : 'Cloudflare R2\'ye yükleniyor...')
             );
             savePayload.id = uploaded.materialId || targetMatId;
-            if (adminState.matExistingUrl && adminState.matExistingUrl.startsWith('/api/lesson-pdf/')) {
+            if (
+              adminState.matExistingUrl &&
+              (adminState.matExistingUrl.startsWith('/api/lesson-pdf/') ||
+                (typeof api.isR2ManagedPdfUrl === 'function' && api.isR2ManagedPdfUrl(adminState.matExistingUrl)))
+            ) {
               void api.deleteServerPdfByUrl(adminState.matExistingUrl, explicitSecret);
             }
-            if (uploaded.fallbackBase64) {
-              savePayload.sourceType = 'file';
-              savePayload.chunkCount = 0;
-              savePayload.pdfUrl = '';
-              savePayload.pdfData = uploaded.fallbackBase64;
-              savePayload.pdfName = uploaded.fileName;
-              savePayload.fileSize = uploaded.size;
-            } else if (uploaded.sourceType === 'server' && uploaded.url) {
-              savePayload.sourceType = 'server';
+            if (uploaded.url) {
+              savePayload.sourceType = uploaded.sourceType === 'server' ? 'server' : 'url';
               savePayload.chunkCount = 0;
               savePayload.pdfUrl = uploaded.url;
               savePayload.pdfData = '';
               savePayload.pdfName = uploaded.fileName;
               savePayload.fileSize = uploaded.size;
             } else {
-              savePayload.sourceType = 'chunks';
-              savePayload.chunkCount = uploaded.chunkCount;
-              savePayload.pdfUrl = '';
-              savePayload.pdfData = '';
-              savePayload.pdfName = uploaded.fileName;
-              savePayload.fileSize = uploaded.size;
+              throw new Error('CLOUDFLARE_UPLOAD_FAILED');
             }
             setAdminMatUploadProgress(true, 100, uploaded.size, uploaded.size, 'Veritabanına kaydediliyor...');
           } else if (isFile && adminState.matExistingChunkCount > 0) {
@@ -13415,15 +13437,21 @@ export function initInonuApp() {
           setAdminMatUploadProgress(false);
           const rawErr = err instanceof Error ? err.message : String(err || '');
           if (rawErr === 'FILE_TOO_LARGE' || rawErr === 'PDF_TOO_LARGE' || rawErr === 'FILE_TOO_LARGE_STATIC') {
-            showToast('PDF dosyası en fazla 25 MB olabilir. Daha büyük dosyalar için URL modunu kullanın.');
+            showToast('PDF dosyası en fazla 50 MB olabilir. Daha büyük dosyalar için URL modunu kullanın.');
           } else if (rawErr === 'INVALID_PDF_FILE' || rawErr === 'INVALID_PDF_SIGNATURE') {
             showToast('Lütfen geçerli bir PDF dosyası seçin.');
+          } else if (rawErr === 'CLOUDFLARE_WORKER_NOT_DEPLOYED') {
+            showToast('Cloudflare Worker kodu henüz yüklenmemiş (varsayılan Hello World dönüyor).');
+          } else if (rawErr === 'CLOUDFLARE_AUTH_FAILED') {
+            showToast('Cloudflare ADMIN_SECRET eşleşmiyor. Worker gizli anahtarını kontrol edin.');
+          } else if (rawErr === 'CLOUDFLARE_BUCKET_NOT_BOUND') {
+            showToast('Cloudflare R2 bağlantısı (MY_BUCKET) tanımlı değil.');
+          } else if (rawErr === 'CLOUDFLARE_UPLOAD_FAILED') {
+            showToast('Cloudflare R2 yüklemesi başarısız oldu. Worker ayarlarını ve bağlantınızı kontrol edin.');
           } else if (rawErr === 'FIREBASE_QUOTA_EXCEEDED') {
-            showToast('Günlük bulut kotası doldu. Daha sonra tekrar deneyin veya URL modunu kullanın.');
+            showToast('Günlük veritabanı kotası doldu. Daha sonra tekrar deneyin.');
           } else if (rawErr === 'ADMIN_AUTH_FAILED') {
             showToast('Yönetici oturumu doğrulanamadı.');
-          } else if (rawErr === 'BACKEND_OFFLINE' || rawErr === 'FIREBASE_UPLOAD_FAILED') {
-            showToast('Bulut bağlantısı kurulamadı. İnternetinizi kontrol edip tekrar deneyin.');
           } else {
             showToast('PDF yüklenemedi. Lütfen tekrar deneyin.');
           }

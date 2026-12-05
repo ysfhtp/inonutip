@@ -47,9 +47,7 @@ import {
   fetchFirebaseLessonMaterials,
   saveFirebaseLessonMaterial,
   deleteFirebaseLessonMaterial,
-  uploadFirebasePdfChunks,
   downloadFirebasePdfChunks,
-  MAX_FIREBASE_PDF_BYTES,
   subscribeFirebaseStudentDirectory,
   saveFirebaseStudentDirectory,
   fetchFirebaseStudentDirectory,
@@ -156,8 +154,7 @@ const VALID_NONEMPTY_MBU_GROUPS = new Set(['I', 'II', 'III', 'IV', 'V']);
 const VALID_LAB_GROUPS = new Set(['', '1', '2']);
 const VALID_TONES = new Set<AnnouncementTone>(['info', 'warn', 'urgent']);
 const ADMIN_SECRET_RE = /^[a-f0-9]{64}$/;
-const MAX_SERVER_PDF_BYTES = 250 * 1024 * 1024;
-const SERVER_UPLOAD_CHUNK_BYTES = 2 * 1024 * 1024;
+const MAX_CLOUDFLARE_PDF_BYTES = 50 * 1024 * 1024; // 50 MB max per PDF (Cloudflare R2 Worker)
 
 interface DecryptedRosterEntry {
   sid: string;
@@ -3238,6 +3235,80 @@ async function hasPdfMagicHeader(file: File): Promise<boolean> {
   }
 }
 
+function uploadPdfToCloudflareWorker(
+  file: File,
+  cleanFileName: string,
+  secret: string,
+  onProgress: (percent: number, loadedBytes: number) => void,
+): Promise<{ key: string; url: string }> {
+  return new Promise((resolve, reject) => {
+    const uploadUrl = `${CLOUDFLARE_PDF_WORKER_URL}?name=${encodeURIComponent(cleanFileName)}`;
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', uploadUrl, true);
+    xhr.timeout = 180_000;
+    xhr.setRequestHeader('Content-Type', 'application/pdf');
+    if (secret) {
+      xhr.setRequestHeader('X-Admin-Secret', secret);
+    }
+
+    xhr.upload.onprogress = (ev) => {
+      if (ev.lengthComputable && ev.total > 0) {
+        const pct = Math.min(94, Math.max(6, Math.round((ev.loaded / ev.total) * 90) + 4));
+        onProgress(pct, ev.loaded);
+      }
+    };
+
+    xhr.onerror = () => {
+      reject(new Error('CLOUDFLARE_UPLOAD_FAILED'));
+    };
+    xhr.ontimeout = () => {
+      reject(new Error('CLOUDFLARE_UPLOAD_FAILED'));
+    };
+
+    xhr.onload = () => {
+      const rawText = String(xhr.responseText || '').trim();
+      let parsed: { ok?: boolean; key?: string; url?: string; error?: string } | null = null;
+      try {
+        parsed = rawText ? (JSON.parse(rawText) as { ok?: boolean; key?: string; url?: string; error?: string }) : null;
+      } catch {
+        parsed = null;
+      }
+
+      if (xhr.status >= 200 && xhr.status < 300) {
+        if (!parsed || !parsed.ok || !parsed.url) {
+          // Cloudflare's default starter worker returns plain text "Hello World!"
+          if (!parsed && /hello world/i.test(rawText)) {
+            reject(new Error('CLOUDFLARE_WORKER_NOT_DEPLOYED'));
+            return;
+          }
+          reject(new Error(parsed?.error || 'CLOUDFLARE_WORKER_NOT_DEPLOYED'));
+          return;
+        }
+        resolve({
+          key: String(parsed.key || ''),
+          url: String(parsed.url),
+        });
+        return;
+      }
+
+      const workerErr = String(parsed?.error || '').toUpperCase();
+      if (xhr.status === 401 || xhr.status === 403 || workerErr === 'UNAUTHORIZED') {
+        reject(new Error('CLOUDFLARE_AUTH_FAILED'));
+      } else if (workerErr === 'BUCKET_NOT_BOUND') {
+        reject(new Error('CLOUDFLARE_BUCKET_NOT_BOUND'));
+      } else if (xhr.status === 413 || workerErr === 'FILE_TOO_LARGE') {
+        reject(new Error('FILE_TOO_LARGE'));
+      } else if (xhr.status === 415 || workerErr === 'INVALID_PDF_SIGNATURE' || workerErr === 'INVALID_CONTENT_TYPE') {
+        reject(new Error('INVALID_PDF_FILE'));
+      } else {
+        reject(new Error(workerErr || 'CLOUDFLARE_UPLOAD_FAILED'));
+      }
+    };
+
+    xhr.send(file);
+  });
+}
+
 export async function uploadLessonPdfFile(
   file: File,
   materialId?: string,
@@ -3256,7 +3327,7 @@ export async function uploadLessonPdfFile(
   if (!(file instanceof File) || file.size < 1) {
     throw new Error('INVALID_PDF_FILE');
   }
-  if (file.size > MAX_SERVER_PDF_BYTES) {
+  if (file.size > MAX_CLOUDFLARE_PDF_BYTES) {
     throw new Error('FILE_TOO_LARGE');
   }
   const mimeLower = String(file.type || '').toLowerCase();
@@ -3300,131 +3371,21 @@ export async function uploadLessonPdfFile(
   // Cache full PDF locally in IndexedDB so admin preview needs zero re-fetch
   void saveStaticPdfBlob(cleanMatId, cleanFileName, file).catch(() => {});
 
-  // 1) Primary Cloud PDF Storage: Firestore chunked upload (works natively on GitHub Pages & all devices, up to 25 MB)
-  let firebaseErrCode = '';
-  if (file.size <= MAX_FIREBASE_PDF_BYTES && !isFirebaseQuotaExceeded()) {
-    try {
-      reportProgress(6, 0);
-      const { chunkCount } = await uploadFirebasePdfChunks(cleanMatId, file, (pct, loaded) => {
-        reportProgress(pct, loaded);
-      });
-      reportProgress(100, file.size);
-      return {
-        sourceType: 'chunks',
-        materialId: cleanMatId,
-        url: '',
-        fileId: cleanMatId,
-        fileName: cleanFileName,
-        size: file.size,
-        chunkCount,
-      };
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : '';
-      firebaseErrCode = msg || 'FIREBASE_UPLOAD_FAILED';
-      console.warn('Firestore chunk PDF upload failed, trying fallback:', firebaseErrCode, err);
-    }
-  } else if (file.size > MAX_FIREBASE_PDF_BYTES) {
-    firebaseErrCode = 'FILE_TOO_LARGE_STATIC';
-  }
+  // Strictly upload PDF binary to Cloudflare R2 Worker (zero Firebase Firestore quota usage)
+  const uploaded = await uploadPdfToCloudflareWorker(file, cleanFileName, secret, (pct, loaded) => {
+    reportProgress(pct, loaded);
+  });
 
-  // 2) Express Chunked Server Upload fallback (supports up to 250 MB when full-stack server is running)
-  if (await isApiBackendOnline()) {
-    const totalChunks = Math.max(1, Math.ceil(file.size / SERVER_UPLOAD_CHUNK_BYTES));
-    const initResp = await fetch('/api/lesson-pdf/init', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Admin-Secret': secret,
-      },
-      body: JSON.stringify({
-        fileName: cleanFileName,
-        fileSize: file.size,
-        totalChunks,
-      }),
-    });
-    const initJson = (await initResp.json().catch(() => ({}))) as {
-      ok?: boolean;
-      uploadId?: string;
-      fileId?: string;
-      error?: string;
-    };
-    if (!initResp.ok || !initJson.ok || !initJson.uploadId) {
-      throw new Error(initJson.error || (initResp.status === 403 ? 'ADMIN_AUTH_FAILED' : 'BACKEND_OFFLINE'));
-    }
-
-    const uploadId = initJson.uploadId;
-    let uploadedBytes = 0;
-    for (let idx = 0; idx < totalChunks; idx += 1) {
-      const start = idx * SERVER_UPLOAD_CHUNK_BYTES;
-      const end = Math.min(file.size, start + SERVER_UPLOAD_CHUNK_BYTES);
-      const slice = file.slice(start, end);
-      const chunkResp = await fetch('/api/lesson-pdf/chunk', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/octet-stream',
-          'X-Admin-Secret': secret,
-          'X-Upload-Id': uploadId,
-          'X-Chunk-Index': String(idx),
-        },
-        body: slice,
-      });
-      const chunkJson = (await chunkResp.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-      if (!chunkResp.ok || !chunkJson.ok) {
-        throw new Error(chunkJson.error || 'CHUNK_UPLOAD_FAILED');
-      }
-      uploadedBytes = end;
-      const pct = Math.min(95, 10 + Math.round((uploadedBytes / Math.max(1, file.size)) * 85));
-      reportProgress(pct, uploadedBytes);
-    }
-
-    const completeResp = await fetch('/api/lesson-pdf/complete', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Admin-Secret': secret,
-      },
-      body: JSON.stringify({ uploadId }),
-    });
-    const completeJson = (await completeResp.json().catch(() => ({}))) as {
-      ok?: boolean;
-      url?: string;
-      fileId?: string;
-      error?: string;
-    };
-    if (!completeResp.ok || !completeJson.ok || !completeJson.url) {
-      throw new Error(completeJson.error || 'ASSEMBLE_FAILED');
-    }
-
-    reportProgress(100, file.size);
-    return {
-      sourceType: 'server',
-      materialId: cleanMatId,
-      url: completeJson.url,
-      fileId: completeJson.fileId || cleanMatId,
-      fileName: cleanFileName,
-      size: file.size,
-      chunkCount: 0,
-    };
-  }
-
-  // 3) Small-file inline fallback (<= 550 KB) if Firestore chunks were unavailable
-  if (file.size <= 550_000) {
-    const arrBuf = await file.arrayBuffer();
-    const b64 = bytesToB64(new Uint8Array(arrBuf));
-    reportProgress(100, file.size);
-    return {
-      sourceType: 'file',
-      materialId: cleanMatId,
-      url: '',
-      fileId: cleanMatId,
-      fileName: cleanFileName,
-      size: file.size,
-      chunkCount: 0,
-      fallbackBase64: b64,
-    };
-  }
-
-  throw new Error(firebaseErrCode || 'BACKEND_OFFLINE');
+  reportProgress(100, file.size);
+  return {
+    sourceType: 'url',
+    materialId: cleanMatId,
+    url: uploaded.url,
+    fileId: uploaded.key || cleanMatId,
+    fileName: cleanFileName,
+    size: file.size,
+    chunkCount: 0,
+  };
 }
 
 export async function downloadLessonMaterialChunks(
@@ -3744,13 +3705,15 @@ export async function saveLessonMaterial(
   return saved;
 }
 
-export async function deleteLessonMaterial(id: string, adminSecret?: string): Promise<void> {
+export async function deleteLessonMaterial(id: string, adminSecret?: string, existingPdfUrl?: string): Promise<void> {
   const cleanId = String(id || '').trim();
   if (!cleanId) return;
   const secret = resolveAdminWriteSecret(adminSecret);
 
   const map = readStaticJson<Record<string, Record<string, unknown>>>('materials', {});
-  const existingUrl = typeof map[cleanId]?.pdfUrl === 'string' ? String(map[cleanId].pdfUrl) : '';
+  const existingUrl =
+    (typeof existingPdfUrl === 'string' && existingPdfUrl.trim()) ||
+    (typeof map[cleanId]?.pdfUrl === 'string' ? String(map[cleanId].pdfUrl) : '');
   if (map[cleanId]) {
     delete map[cleanId];
     writeStaticJson('materials', map);

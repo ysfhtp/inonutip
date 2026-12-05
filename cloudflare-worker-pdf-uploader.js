@@ -2,7 +2,7 @@
 // Cloudflare Worker for R2 PDF uploads, streaming (GET), & deletes (https://inonu-pdf-uploader.icinvpn81.workers.dev/)
 // Bindings required in Cloudflare Dashboard -> Workers & Pages -> Settings -> Variables and Secrets:
 // 1. R2 Bucket binding: MY_BUCKET
-// 2. Secret environment variable: ADMIN_SECRET (SHA-256 hex write secret, e.g. matching app admin secret)
+// 2. Secret environment variable: ADMIN_SECRET (uygulamadaki admin şifreniz veya 64 karakterlik hex write secret)
 // 3. Optional env variable: R2_PUBLIC_BASE_URL (e.g. "https://pub-xxxx.r2.dev" - if omitted, streams via Worker GET)
 
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024; // 50 MB max per PDF
@@ -12,6 +12,7 @@ function corsHeaders() {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, HEAD, POST, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, X-Admin-Secret, Range',
+    'Access-Control-Expose-Headers': 'Content-Length, Content-Disposition, ETag',
   };
 }
 
@@ -35,11 +36,23 @@ function timingSafeEqualStr(a, b) {
   return diff === 0;
 }
 
-function verifySecret(request, env) {
+async function deriveWriteSecretHex(password) {
+  const bytes = new TextEncoder().encode(`inonu-tip-admin-write-v1|${password}`);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+async function verifySecret(request, env) {
   const expected = String(env.ADMIN_SECRET || '').trim();
   const provided = String(request.headers.get('X-Admin-Secret') || '').trim();
-  if (!expected) return false;
-  return timingSafeEqualStr(provided.toLowerCase(), expected.toLowerCase());
+  if (!expected || !provided) return false;
+  if (timingSafeEqualStr(provided.toLowerCase(), expected.toLowerCase())) {
+    return true;
+  }
+  const derivedExpected = await deriveWriteSecretHex(expected);
+  return timingSafeEqualStr(provided.toLowerCase(), derivedExpected);
 }
 
 function sanitizeFileName(raw) {
@@ -97,6 +110,7 @@ export default {
       const headers = new Headers(corsHeaders());
       object.writeHttpMetadata(headers);
       headers.set('Content-Type', 'application/pdf');
+      headers.set('Content-Length', String(object.size));
       headers.set('Cache-Control', 'public, max-age=31536000, immutable');
       headers.set('etag', object.httpEtag);
       return new Response(request.method === 'HEAD' ? null : object.body, {
@@ -105,7 +119,7 @@ export default {
       });
     }
 
-    if (!verifySecret(request, env)) {
+    if (!(await verifySecret(request, env))) {
       return jsonResponse({ ok: false, error: 'UNAUTHORIZED' }, 401);
     }
 
