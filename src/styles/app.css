@@ -362,75 +362,75 @@ body[data-active-tab="food"] .ios-ambient-bg {
   --amb-info-bottom-b: 244, 63, 94;
 }
 
-/* Tab colors: Her tema ve sekme için özgün ambiyans renkleri, tüm sekmelerde eş oranlı yumuşak eliptik ışık alanı */
+/* Tab colors: Her tema ve sekme için özgün ambiyans renkleri, tüm sekmelerde dengeli ve rafine eliptik ışık alanı */
 /* Daily / Bugün */
 body[data-active-tab="daily"] .ambient-top {
-  background: radial-gradient(ellipse 72% 54% at 50% 10%, rgba(var(--amb-daily-top-a), 0.26) 0%, rgba(var(--amb-daily-top-b), 0.15) 44%, rgba(var(--amb-daily-top-a), 0.05) 68%, transparent 90%);
+  background: radial-gradient(ellipse 56% 40% at 50% 8%, rgba(var(--amb-daily-top-a), 0.26) 0%, rgba(var(--amb-daily-top-b), 0.15) 42%, rgba(var(--amb-daily-top-a), 0.05) 65%, transparent 86%);
 }
 body[data-active-tab="daily"] .ambient-bottom {
-  background: radial-gradient(ellipse 72% 55% at 50% 92%, rgba(var(--amb-daily-bottom-a), 0.25) 0%, rgba(var(--amb-daily-bottom-a), 0.14) 44%, rgba(var(--amb-daily-bottom-b), 0.05) 68%, transparent 90%);
+  background: radial-gradient(ellipse 56% 41% at 50% 94%, rgba(var(--amb-daily-bottom-a), 0.25) 0%, rgba(var(--amb-daily-bottom-a), 0.14) 42%, rgba(var(--amb-daily-bottom-b), 0.05) 65%, transparent 86%);
 }
 .dark body[data-active-tab="daily"] .ambient-top {
-  background: radial-gradient(ellipse 72% 54% at 50% 10%, rgba(var(--amb-daily-top-a), 0.34) 0%, rgba(var(--amb-daily-top-b), 0.19) 44%, rgba(var(--amb-daily-top-a), 0.07) 68%, transparent 90%);
+  background: radial-gradient(ellipse 56% 40% at 50% 8%, rgba(var(--amb-daily-top-a), 0.34) 0%, rgba(var(--amb-daily-top-b), 0.19) 42%, rgba(var(--amb-daily-top-a), 0.07) 65%, transparent 86%);
 }
 .dark body[data-active-tab="daily"] .ambient-bottom {
-  background: radial-gradient(ellipse 72% 55% at 50% 92%, rgba(var(--amb-daily-bottom-a), 0.32) 0%, rgba(var(--amb-daily-bottom-a), 0.18) 44%, rgba(var(--amb-daily-bottom-b), 0.07) 68%, transparent 90%);
+  background: radial-gradient(ellipse 56% 41% at 50% 94%, rgba(var(--amb-daily-bottom-a), 0.32) 0%, rgba(var(--amb-daily-bottom-a), 0.18) 42%, rgba(var(--amb-daily-bottom-b), 0.07) 65%, transparent 86%);
 }
 
 /* Weekly / Haftalık */
 body[data-active-tab="weekly"] .ambient-top {
-  background: radial-gradient(ellipse 72% 54% at 50% 10%, rgba(var(--amb-weekly-top-a), 0.26) 0%, rgba(var(--amb-weekly-top-b), 0.16) 44%, rgba(var(--amb-weekly-top-a), 0.05) 68%, transparent 90%);
+  background: radial-gradient(ellipse 56% 40% at 50% 8%, rgba(var(--amb-weekly-top-a), 0.26) 0%, rgba(var(--amb-weekly-top-b), 0.16) 42%, rgba(var(--amb-weekly-top-a), 0.05) 65%, transparent 86%);
 }
 body[data-active-tab="weekly"] .ambient-bottom {
-  background: radial-gradient(ellipse 72% 55% at 50% 92%, rgba(var(--amb-weekly-bottom-a), 0.25) 0%, rgba(var(--amb-weekly-bottom-b), 0.15) 44%, rgba(var(--amb-weekly-bottom-a), 0.05) 68%, transparent 90%);
+  background: radial-gradient(ellipse 56% 41% at 50% 94%, rgba(var(--amb-weekly-bottom-a), 0.25) 0%, rgba(var(--amb-weekly-bottom-b), 0.15) 42%, rgba(var(--amb-weekly-bottom-a), 0.05) 65%, transparent 86%);
 }
 .dark body[data-active-tab="weekly"] .ambient-top {
-  background: radial-gradient(ellipse 72% 54% at 50% 10%, rgba(var(--amb-weekly-top-a), 0.35) 0%, rgba(var(--amb-weekly-top-b), 0.20) 44%, rgba(var(--amb-weekly-top-a), 0.07) 68%, transparent 90%);
+  background: radial-gradient(ellipse 56% 40% at 50% 8%, rgba(var(--amb-weekly-top-a), 0.35) 0%, rgba(var(--amb-weekly-top-b), 0.20) 42%, rgba(var(--amb-weekly-top-a), 0.07) 65%, transparent 86%);
 }
 .dark body[data-active-tab="weekly"] .ambient-bottom {
-  background: radial-gradient(ellipse 72% 55% at 50% 92%, rgba(var(--amb-weekly-bottom-a), 0.33) 0%, rgba(var(--amb-weekly-bottom-b), 0.19) 44%, rgba(var(--amb-weekly-bottom-a), 0.07) 68%, transparent 90%);
+  background: radial-gradient(ellipse 56% 41% at 50% 94%, rgba(var(--amb-weekly-bottom-a), 0.33) 0%, rgba(var(--amb-weekly-bottom-b), 0.19) 42%, rgba(var(--amb-weekly-bottom-a), 0.07) 65%, transparent 86%);
 }
 
 /* Search / Ara */
 body[data-active-tab="search"] .ambient-top {
-  background: radial-gradient(ellipse 72% 54% at 50% 10%, rgba(var(--amb-search-top-a), 0.26) 0%, rgba(var(--amb-search-top-b), 0.15) 44%, rgba(var(--amb-search-top-a), 0.05) 68%, transparent 90%);
+  background: radial-gradient(ellipse 56% 40% at 50% 8%, rgba(var(--amb-search-top-a), 0.26) 0%, rgba(var(--amb-search-top-b), 0.15) 42%, rgba(var(--amb-search-top-a), 0.05) 65%, transparent 86%);
 }
 body[data-active-tab="search"] .ambient-bottom {
-  background: radial-gradient(ellipse 72% 55% at 50% 92%, rgba(var(--amb-search-bottom-a), 0.23) 0%, rgba(var(--amb-search-bottom-b), 0.14) 44%, rgba(var(--amb-search-bottom-a), 0.05) 68%, transparent 90%);
+  background: radial-gradient(ellipse 56% 41% at 50% 94%, rgba(var(--amb-search-bottom-a), 0.23) 0%, rgba(var(--amb-search-bottom-b), 0.14) 42%, rgba(var(--amb-search-bottom-a), 0.05) 65%, transparent 86%);
 }
 .dark body[data-active-tab="search"] .ambient-top {
-  background: radial-gradient(ellipse 72% 54% at 50% 10%, rgba(var(--amb-search-top-a), 0.34) 0%, rgba(var(--amb-search-top-b), 0.20) 44%, rgba(var(--amb-search-top-a), 0.07) 68%, transparent 90%);
+  background: radial-gradient(ellipse 56% 40% at 50% 8%, rgba(var(--amb-search-top-a), 0.34) 0%, rgba(var(--amb-search-top-b), 0.20) 42%, rgba(var(--amb-search-top-a), 0.07) 65%, transparent 86%);
 }
 .dark body[data-active-tab="search"] .ambient-bottom {
-  background: radial-gradient(ellipse 72% 55% at 50% 92%, rgba(var(--amb-search-bottom-a), 0.30) 0%, rgba(var(--amb-search-bottom-b), 0.18) 44%, rgba(var(--amb-search-bottom-a), 0.07) 68%, transparent 90%);
+  background: radial-gradient(ellipse 56% 41% at 50% 94%, rgba(var(--amb-search-bottom-a), 0.30) 0%, rgba(var(--amb-search-bottom-b), 0.18) 42%, rgba(var(--amb-search-bottom-a), 0.07) 65%, transparent 86%);
 }
 
 /* Info / Sınav & Bilgi (Üst: mavi-mor geçişi, Alt: temaya uyumlu vurgu) */
 body[data-active-tab="info"] .ambient-top {
-  background: radial-gradient(ellipse 72% 54% at 50% 10%, rgba(var(--amb-info-top-a), 0.26) 0%, rgba(var(--amb-info-top-b), 0.16) 44%, rgba(var(--amb-info-top-a), 0.05) 68%, transparent 90%);
+  background: radial-gradient(ellipse 56% 40% at 50% 8%, rgba(var(--amb-info-top-a), 0.26) 0%, rgba(var(--amb-info-top-b), 0.16) 42%, rgba(var(--amb-info-top-a), 0.05) 65%, transparent 86%);
 }
 body[data-active-tab="info"] .ambient-bottom {
-  background: radial-gradient(ellipse 72% 55% at 50% 92%, rgba(var(--amb-info-bottom-a), 0.24) 0%, rgba(var(--amb-info-bottom-b), 0.14) 44%, rgba(var(--amb-info-bottom-a), 0.05) 68%, transparent 90%);
+  background: radial-gradient(ellipse 56% 41% at 50% 94%, rgba(var(--amb-info-bottom-a), 0.24) 0%, rgba(var(--amb-info-bottom-b), 0.14) 42%, rgba(var(--amb-info-bottom-a), 0.05) 65%, transparent 86%);
 }
 .dark body[data-active-tab="info"] .ambient-top {
-  background: radial-gradient(ellipse 72% 54% at 50% 10%, rgba(var(--amb-info-top-a), 0.35) 0%, rgba(var(--amb-info-top-b), 0.20) 44%, rgba(var(--amb-info-top-a), 0.07) 68%, transparent 90%);
+  background: radial-gradient(ellipse 56% 40% at 50% 8%, rgba(var(--amb-info-top-a), 0.35) 0%, rgba(var(--amb-info-top-b), 0.20) 42%, rgba(var(--amb-info-top-a), 0.07) 65%, transparent 86%);
 }
 .dark body[data-active-tab="info"] .ambient-bottom {
-  background: radial-gradient(ellipse 72% 55% at 50% 92%, rgba(var(--amb-info-bottom-a), 0.32) 0%, rgba(var(--amb-info-bottom-b), 0.18) 44%, rgba(var(--amb-info-bottom-a), 0.07) 68%, transparent 90%);
+  background: radial-gradient(ellipse 56% 41% at 50% 94%, rgba(var(--amb-info-bottom-a), 0.32) 0%, rgba(var(--amb-info-bottom-b), 0.18) 42%, rgba(var(--amb-info-bottom-a), 0.07) 65%, transparent 86%);
 }
 
 /* Food / Yemekhane (Tüm temalarda sabit Amber + sıcak turuncu) */
 body[data-active-tab="food"] .ambient-top {
-  background: radial-gradient(ellipse 72% 54% at 50% 10%, rgba(245, 158, 11, 0.26) 0%, rgba(251, 191, 36, 0.16) 44%, rgba(251, 146, 60, 0.05) 68%, transparent 90%);
+  background: radial-gradient(ellipse 56% 40% at 50% 8%, rgba(245, 158, 11, 0.26) 0%, rgba(251, 191, 36, 0.16) 42%, rgba(251, 146, 60, 0.05) 65%, transparent 86%);
 }
 body[data-active-tab="food"] .ambient-bottom {
-  background: radial-gradient(ellipse 72% 55% at 50% 92%, rgba(249, 115, 22, 0.25) 0%, rgba(245, 158, 11, 0.15) 44%, rgba(251, 191, 36, 0.05) 68%, transparent 90%);
+  background: radial-gradient(ellipse 56% 41% at 50% 94%, rgba(249, 115, 22, 0.25) 0%, rgba(245, 158, 11, 0.15) 42%, rgba(251, 191, 36, 0.05) 65%, transparent 86%);
 }
 .dark body[data-active-tab="food"] .ambient-top {
-  background: radial-gradient(ellipse 72% 54% at 50% 10%, rgba(245, 158, 11, 0.34) 0%, rgba(251, 191, 36, 0.20) 44%, rgba(249, 115, 22, 0.07) 68%, transparent 90%);
+  background: radial-gradient(ellipse 56% 40% at 50% 8%, rgba(245, 158, 11, 0.34) 0%, rgba(251, 191, 36, 0.20) 42%, rgba(249, 115, 22, 0.07) 65%, transparent 86%);
 }
 .dark body[data-active-tab="food"] .ambient-bottom {
-  background: radial-gradient(ellipse 72% 55% at 50% 92%, rgba(249, 115, 22, 0.32) 0%, rgba(245, 158, 11, 0.19) 44%, rgba(217, 119, 6, 0.07) 68%, transparent 90%);
+  background: radial-gradient(ellipse 56% 41% at 50% 94%, rgba(249, 115, 22, 0.32) 0%, rgba(245, 158, 11, 0.19) 42%, rgba(217, 119, 6, 0.07) 65%, transparent 86%);
 }
 
 /* ==================== UNIFIED iOS 18 LIQUID GLASS & SPRING SYSTEM ==================== */
