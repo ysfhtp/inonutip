@@ -128,8 +128,53 @@ let tickIntervalId: number | null = null;
 let heartbeatIntervalId: number | null = null;
 let pomodoroNotifiedEndMs = 0;
 let sharedPhaseNotifiedEndMs = 0;
+type SegRect = { left: number; top: number; width: number; height: number };
+const LOBBY_TAB_ORDER: LobbyTab[] = ['join', 'create', 'spots'];
+
 let lastRenderKey = '';
+let lastLobbyTabIdx = 0;
+let lastLobbySegRect: SegRect | null = null;
+let lastTimerSegRect: SegRect | null = null;
 let closeAnimTimer: number | null = null;
+
+function syncSegIndicator(
+  barEl: HTMLElement | null,
+  indicatorEl: HTMLElement | null,
+  activeBtn: HTMLElement | null,
+  prevRect: SegRect | null,
+  animate: boolean
+): SegRect | null {
+  if (!barEl || !indicatorEl || !activeBtn || activeBtn.offsetWidth === 0 || activeBtn.offsetHeight === 0) {
+    if (indicatorEl) indicatorEl.style.opacity = '0';
+    return prevRect;
+  }
+  const left = activeBtn.offsetLeft;
+  const top = activeBtn.offsetTop;
+  const width = activeBtn.offsetWidth;
+  const height = activeBtn.offsetHeight;
+  indicatorEl.style.opacity = '1';
+  if (animate && prevRect && (prevRect.left !== left || prevRect.width !== width)) {
+    indicatorEl.style.transition = 'none';
+    indicatorEl.style.width = `${prevRect.width}px`;
+    indicatorEl.style.height = `${prevRect.height}px`;
+    indicatorEl.style.transform = `translate3d(${prevRect.left}px, ${prevRect.top}px, 0)`;
+    void indicatorEl.offsetWidth;
+    indicatorEl.style.transition = '';
+    requestAnimationFrame(() => {
+      indicatorEl.style.width = `${width}px`;
+      indicatorEl.style.height = `${height}px`;
+      indicatorEl.style.transform = `translate3d(${left}px, ${top}px, 0)`;
+    });
+  } else {
+    indicatorEl.style.transition = 'none';
+    indicatorEl.style.width = `${width}px`;
+    indicatorEl.style.height = `${height}px`;
+    indicatorEl.style.transform = `translate3d(${left}px, ${top}px, 0)`;
+    void indicatorEl.offsetWidth;
+    indicatorEl.style.transition = '';
+  }
+  return { left, top, width, height };
+}
 
 function rollTextSafe(el: HTMLElement | null, val: string): void {
   if (!el) return;
@@ -421,7 +466,7 @@ export function initStudyRooms(): void {
   overlay.setAttribute('aria-hidden', 'true');
   overlay.innerHTML = `
     <div id="studyRoomsCard" class="sr-card ios-glass" role="dialog" aria-modal="true" aria-labelledby="srModalTitle">
-      <div class="ai-sheet-grabber-wrap" aria-hidden="true">
+      <div class="sheet-grabber-wrap" aria-hidden="true">
         <div class="bs-grabber"></div>
       </div>
 
@@ -1382,7 +1427,7 @@ export function initStudyRooms(): void {
                   <span class="text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                     ${en ? 'Shared Pomodoro' : 'Ortak Pomodoro'}
                   </span>
-                  <span class="text-[10.5px] font-bold ${sharedPhase === 'break' ? 'text-emerald-600 dark:text-emerald-400' : 'text-blue-600 dark:text-sky-400'}">
+                  <span class="text-[10.5px] font-bold ${sharedPhase === 'break' ? 'text-emerald-600 dark:text-emerald-400' : 'sr-accent-text'}">
                     · ${sharedPhaseLabel}
                   </span>
                 </div>
@@ -1396,8 +1441,8 @@ export function initStudyRooms(): void {
                 </div>
               </div>
               <div class="flex items-center gap-1 shrink-0">
-                <button type="button" data-sr-shared-mode="25_5" class="ios-press px-2 py-1 rounded-full text-[10.5px] font-bold ${sharedMode === '25_5' ? 'bg-blue-600 text-white' : 'ios-pill-control text-slate-600 dark:text-slate-300'}">25/5</button>
-                <button type="button" data-sr-shared-mode="50_10" class="ios-press px-2 py-1 rounded-full text-[10.5px] font-bold ${sharedMode === '50_10' ? 'bg-blue-600 text-white' : 'ios-pill-control text-slate-600 dark:text-slate-300'}">50/10</button>
+                <button type="button" data-sr-shared-mode="25_5" class="ios-press px-2 py-1 rounded-full text-[10.5px] font-bold ${sharedMode === '25_5' ? 'sr-chip-active' : 'ios-pill-control text-slate-600 dark:text-slate-300'}">25/5</button>
+                <button type="button" data-sr-shared-mode="50_10" class="ios-press px-2 py-1 rounded-full text-[10.5px] font-bold ${sharedMode === '50_10' ? 'sr-chip-active' : 'ios-pill-control text-slate-600 dark:text-slate-300'}">50/10</button>
               </div>
             </div>
 
@@ -1429,7 +1474,7 @@ export function initStudyRooms(): void {
                   type="text"
                   maxlength="100"
                   placeholder="${sharedPhase === 'break' ? (en ? 'Send a break cheer...' : 'Mola tebriği veya kısa mesaj...') : (en ? 'Quick motivation note...' : 'Kısa motivasyon mesajı...')}"
-                  class="flex-1 min-w-0 ios-pill-control rounded-full px-3 py-1.5 text-[11.5px] text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/35"
+                  class="flex-1 min-w-0 ios-pill-control sr-focus-input rounded-full px-3 py-1.5 text-[11.5px] text-slate-900 dark:text-white placeholder:text-slate-400"
                 />
                 <button type="submit" class="ios-press sr-subtle-action px-3 min-h-[30px] rounded-full text-[11px] font-bold shrink-0">
                   ${en ? 'Send' : 'Gönder'}
@@ -1457,7 +1502,8 @@ export function initStudyRooms(): void {
 
           <!-- Personal Timer Section -->
           <div class="sr-timer-section">
-            <div class="admin-seg-group w-full grid grid-cols-3" role="group" aria-label="${en ? 'Timer Mode' : 'Zamanlayıcı Modu'}">
+            <div id="srTimerSegBar" class="admin-seg-group sr-seg-bar w-full grid grid-cols-3" role="group" aria-label="${en ? 'Timer Mode' : 'Zamanlayıcı Modu'}">
+              <div id="srTimerSegIndicator" class="segmented-pill-indicator segmented-pill-indicator-blue"></div>
               <button type="button" data-sr-mode="stopwatch" class="admin-seg-chip ios-press text-center ${myMember.mode === 'stopwatch' ? 'is-active' : ''}">${en ? 'Stopwatch' : 'Kronometre'}</button>
               <button type="button" data-sr-mode="pomodoro25" class="admin-seg-chip ios-press text-center ${myMember.mode === 'pomodoro25' ? 'is-active' : ''}">25 / 5</button>
               <button type="button" data-sr-mode="pomodoro50" class="admin-seg-chip ios-press text-center ${myMember.mode === 'pomodoro50' ? 'is-active' : ''}">50 / 10</button>
@@ -1507,7 +1553,7 @@ export function initStudyRooms(): void {
                   maxlength="80"
                   value="${escapeHtml(myMember.subject)}"
                   placeholder="${en ? 'What are you studying? (e.g. Histology)' : 'Ne çalışıyorsun? (ör. Histoloji)'}"
-                  class="flex-1 min-w-0 ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/35"
+                  class="flex-1 min-w-0 ios-pill-control sr-focus-input rounded-2xl px-3.5 py-2.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400"
                 />
                 <button id="btnSrSaveSubject" type="button" class="ios-press sr-subtle-action px-3.5 min-h-[38px] rounded-2xl text-xs font-bold shrink-0">
                   ${en ? 'Set' : 'Kaydet'}
@@ -1605,6 +1651,11 @@ export function initStudyRooms(): void {
           </div>
         </div>
       `;
+
+      const timerSegBar = document.getElementById('srTimerSegBar');
+      const timerSegInd = document.getElementById('srTimerSegIndicator');
+      const activeTimerBtn = timerSegBar?.querySelector<HTMLElement>('[data-sr-mode].is-active') || null;
+      lastTimerSegRect = syncSegIndicator(timerSegBar, timerSegInd, activeTimerBtn, lastTimerSegRect, !animateRoom);
 
       document.getElementById('btnSrCopyCode')?.addEventListener('click', async () => {
         if (!activeRoom) return;
@@ -1706,15 +1757,25 @@ export function initStudyRooms(): void {
     }
 
     // 3) Lobby View — Native iOS Segmented Tabs (Join | Create | Campus Spots)
+    const prevRenderKey = lastRenderKey;
     const lobbyRenderKey = `lobby:${lobbyTab}`;
-    const animateLobby = lastRenderKey !== lobbyRenderKey;
+    const animateLobby = prevRenderKey !== lobbyRenderKey;
+    const nextTabIdx = Math.max(0, LOBBY_TAB_ORDER.indexOf(lobbyTab));
+    const paneAnimClass = animateLobby
+      ? prevRenderKey.startsWith('lobby:')
+        ? nextTabIdx >= lastLobbyTabIdx
+          ? 'sr-pane-enter-right'
+          : 'sr-pane-enter-left'
+        : 'sr-pane-enter'
+      : '';
+    lastLobbyTabIdx = nextTabIdx;
     lastRenderKey = lobbyRenderKey;
     const quickTopics = getTodayQuickSubjects();
     const personalStreak = computeCurrentStreakDays();
     const emptySpotsCount = CAMPUS_SPOTS.filter((s) => campusSpotsMap.get(s.id)?.level === 'empty').length;
 
     const renderSpotsHtml = () =>
-      `<div class="space-y-2.5 ${animateLobby ? 'sr-pane-enter' : ''}">
+      `<div class="space-y-2.5 ${paneAnimClass}">
         <div class="flex items-center justify-between px-0.5">
           <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
             ${en ? 'Live Library & Hall Barometer' : 'Canlı Kütüphane & Amfi Barometresi'}
@@ -1789,7 +1850,7 @@ export function initStudyRooms(): void {
                 <button type="button" data-sr-spot-id="${spot.id}" data-sr-spot-level="full" class="sr-spot-level-btn ${level === 'full' ? 'is-active-full' : ''}">${en ? 'Full' : 'Dolu'}</button>
               </div>
               <div class="flex items-center gap-1.5 flex-wrap">
-                <button type="button" data-sr-spot-id="${spot.id}" data-sr-spot-tag="quiet" class="ios-press px-2.5 py-1 rounded-full text-[10.5px] font-bold ${quietTag === 'quiet' ? 'bg-blue-600 text-white' : 'ios-pill-control text-slate-600 dark:text-slate-300'}">${en ? 'Quiet' : 'Sessiz'}</button>
+                <button type="button" data-sr-spot-id="${spot.id}" data-sr-spot-tag="quiet" class="ios-press px-2.5 py-1 rounded-full text-[10.5px] font-bold ${quietTag === 'quiet' ? 'sr-chip-active' : 'ios-pill-control text-slate-600 dark:text-slate-300'}">${en ? 'Quiet' : 'Sessiz'}</button>
                 <button type="button" data-sr-spot-id="${spot.id}" data-sr-spot-tag="seats" class="ios-press px-2.5 py-1 rounded-full text-[10.5px] font-bold ${quietTag === 'seats' ? 'bg-emerald-600 text-white' : 'ios-pill-control text-slate-600 dark:text-slate-300'}">${en ? 'Seats open' : 'Yer var'}</button>
                 ${
                   canWithdraw
@@ -1829,7 +1890,8 @@ export function initStudyRooms(): void {
           }
         </div>
 
-        <div class="admin-seg-group w-full grid grid-cols-3" role="tablist">
+        <div id="srLobbySegBar" class="admin-seg-group sr-seg-bar w-full grid grid-cols-3" role="tablist">
+          <div id="srLobbySegIndicator" class="segmented-pill-indicator segmented-pill-indicator-blue"></div>
           <button type="button" data-sr-tab="join" role="tab" aria-selected="${lobbyTab === 'join'}" class="admin-seg-chip ios-press text-center ${lobbyTab === 'join' ? 'is-active' : ''}">
             ${en ? 'Rooms' : 'Odalar'}
           </button>
@@ -1850,9 +1912,9 @@ export function initStudyRooms(): void {
         ${
           lobbyTab === 'join'
             ? `
-          <div class="space-y-4 ${animateLobby ? 'sr-pane-enter' : ''}">
+          <div class="space-y-4 ${paneAnimClass}">
           <!-- Join by Code -->
-          <form id="srJoinCodeForm" class="space-y-1.5" novalidate>
+          <form id="srJoinCodeForm" class="space-y-1.5 sr-stagger-item" novalidate>
             <label for="srCodeInput" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 px-0.5">
               ${en ? 'Invite Code' : 'Davet Kodu'}
             </label>
@@ -1863,7 +1925,7 @@ export function initStudyRooms(): void {
                 maxlength="6"
                 autocomplete="off"
                 placeholder="${en ? 'E.G. TIP482' : 'ÖRN: TIP482'}"
-                class="flex-1 min-w-0 ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-mono uppercase tracking-widest text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/35"
+                class="flex-1 min-w-0 ios-pill-control sr-focus-input rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-mono uppercase tracking-widest text-slate-900 dark:text-white placeholder:text-slate-400"
               />
               <button type="submit" ${busyAction ? 'disabled' : ''} class="ios-press sr-primary-btn !w-auto px-5 shrink-0">
                 ${en ? 'Join' : 'Katıl'}
@@ -1923,8 +1985,8 @@ export function initStudyRooms(): void {
               ? renderSpotsHtml()
               : `
           <!-- Create Room Form -->
-          <form id="srCreateRoomForm" class="space-y-3 ${animateLobby ? 'sr-pane-enter' : ''}" novalidate>
-            <div class="space-y-1.5">
+          <form id="srCreateRoomForm" class="space-y-3 ${paneAnimClass}" novalidate>
+            <div class="space-y-1.5 sr-stagger-item">
               <label for="srRoomNameInput" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 px-0.5">
                 ${en ? 'Room Name' : 'Oda Adı'}
               </label>
@@ -1933,11 +1995,11 @@ export function initStudyRooms(): void {
                 type="text"
                 maxlength="60"
                 placeholder="${en ? 'e.g. Committee 2 Biochem Sprint' : 'ör. Kurul 2 Biyokimya Kampı'}"
-                class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/35"
+                class="w-full ios-pill-control sr-focus-input rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400"
               />
             </div>
 
-            <div class="space-y-1.5">
+            <div class="space-y-1.5 sr-stagger-item">
               <label for="srRoomTopicInput" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 px-0.5">
                 ${en ? 'Topic (Optional)' : 'Konu / Ders (İsteğe Bağlı)'}
               </label>
@@ -1946,7 +2008,7 @@ export function initStudyRooms(): void {
                 type="text"
                 maxlength="80"
                 placeholder="${en ? 'e.g. Histology & Anatomy' : 'ör. Histoloji ve Anatomi'}"
-                class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/35"
+                class="w-full ios-pill-control sr-focus-input rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400"
               />
               ${
                 quickTopics.length > 0
@@ -1965,7 +2027,7 @@ export function initStudyRooms(): void {
               }
             </div>
 
-            <div class="pt-2 border-t border-slate-200/60 dark:border-slate-800/80 flex items-center justify-between gap-3">
+            <div class="pt-2 border-t border-slate-200/60 dark:border-slate-800/80 flex items-center justify-between gap-3 sr-stagger-item">
               <div class="min-w-0">
                 <p class="text-xs font-semibold text-slate-900 dark:text-white">
                   ${en ? 'Public Room' : 'Açık Oda'}
@@ -1985,7 +2047,7 @@ export function initStudyRooms(): void {
               </button>
             </div>
 
-            <button type="submit" ${busyAction ? 'disabled' : ''} class="ios-press sr-primary-btn">
+            <button type="submit" ${busyAction ? 'disabled' : ''} class="ios-press sr-primary-btn sr-stagger-item">
               ${busyAction ? (en ? 'Creating...' : 'Oluşturuluyor...') : en ? 'Create & Enter Room' : 'Odayı Kur ve Gir'}
             </button>
           </form>
@@ -1993,6 +2055,17 @@ export function initStudyRooms(): void {
         }
       </div>
     `;
+
+    const lobbySegBar = document.getElementById('srLobbySegBar');
+    const lobbySegInd = document.getElementById('srLobbySegIndicator');
+    const activeLobbyBtn = lobbySegBar?.querySelector<HTMLElement>('[data-sr-tab].is-active') || null;
+    lastLobbySegRect = syncSegIndicator(
+      lobbySegBar,
+      lobbySegInd,
+      activeLobbyBtn,
+      lastLobbySegRect,
+      prevRenderKey.startsWith('lobby:') && prevRenderKey !== lobbyRenderKey
+    );
 
     bodyEl.querySelectorAll<HTMLButtonElement>('[data-sr-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -2132,9 +2205,20 @@ export function initStudyRooms(): void {
       window.clearTimeout(closeAnimTimer);
       closeAnimTimer = null;
     }
+    const cardEl = document.getElementById('studyRoomsCard');
+    overlay.style.removeProperty('opacity');
+    overlay.style.removeProperty('transition');
+    if (cardEl) {
+      cardEl.style.removeProperty('animation');
+      cardEl.style.removeProperty('transition');
+      cardEl.style.removeProperty('transform');
+      cardEl.classList.remove('is-sheet-dragging', 'is-sheet-snapping', 'is-sheet-dismissing');
+    }
     modalOpen = true;
     lobbyError = '';
     lastRenderKey = '';
+    lastLobbySegRect = null;
+    lastTimerSegRect = null;
     ensurePublicRoomsListener();
     ensureCampusSpotsListener();
     startTickInterval();
@@ -2142,9 +2226,7 @@ export function initStudyRooms(): void {
     overlay.setAttribute('aria-hidden', 'false');
     void overlay.offsetWidth;
     requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        if (modalOpen) overlay.classList.add('is-open');
-      });
+      if (modalOpen) overlay.classList.add('is-open');
     });
     bridge?.syncModalScrollLock();
     window.__INONU_BACK_NAV__?.sync('open');
@@ -2169,7 +2251,7 @@ export function initStudyRooms(): void {
         overlay.classList.add('hidden');
         getBridge()?.syncModalScrollLock();
       }
-    }, 340);
+    }, 280);
   };
 
   closeBtn.addEventListener('click', () => {

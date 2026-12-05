@@ -70,8 +70,7 @@ import {
   subscribeFirebaseStudentDirectory,
   initFirebaseDirectorySync,
 } from './cloudApi.ts';
-import { initInonuApp } from './legacyApp.ts';
-import { initModularMenus } from './modules/index.ts';
+import { loadSchedulesDataset } from './data/schedules.ts';
 import {
   deriveAdminWriteSecret,
   deriveCloudDocId,
@@ -240,8 +239,7 @@ window.__INONU_AUTH__ = {
   initFirebaseDirectorySync,
 };
 window.dispatchEvent(new Event('inonu-auth-ready'));
-initInonuApp();
-initModularMenus();
+void loadSchedulesDataset();
 
 if (import.meta.env.DEV) {
   const hasStaleDom = Boolean(document.getElementById('adminCloudAuthBar'));

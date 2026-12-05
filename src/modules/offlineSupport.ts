@@ -44,7 +44,7 @@ export function initOfflineSupport(): void {
           <span id="pwaOfflineSyncMeta" class="block text-[10.5px] text-slate-500 dark:text-slate-400 truncate tabular-nums mt-0.5"></span>
         </div>
       </div>
-      <span id="pwaPlatformHintChip" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-500/12 text-blue-600 dark:text-blue-300 shrink-0">PWA</span>
+      <span id="pwaPlatformHintChip" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-500/15 text-blue-600 dark:text-blue-400 shrink-0">PWA</span>
     `;
     const stepsEl = document.getElementById('installStepsList');
     if (stepsEl && stepsEl.parentElement === installCard) {

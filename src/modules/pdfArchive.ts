@@ -38,7 +38,7 @@ export function initPdfArchive(): void {
   overlay.setAttribute('aria-hidden', 'true');
   overlay.innerHTML = `
     <div id="pdfArchiveCard" class="pdf-arch-card ios-glass" role="dialog" aria-modal="true" aria-labelledby="pdfArchTitle">
-      <div class="ai-sheet-grabber-wrap sm:hidden"><span class="bs-grabber"></span></div>
+      <div class="sheet-grabber-wrap sm:hidden"><span class="bs-grabber"></span></div>
       <div class="pdf-arch-header">
         <div class="flex items-center gap-2.5 min-w-0">
           <span class="w-9 h-9 rounded-2xl vibrant-icon-badge vibrant-tone-palette shrink-0">
@@ -93,6 +93,7 @@ export function initPdfArchive(): void {
     });
 
     const all = bridge ? bridge.getAllMaterials() : [];
+    const isMaterialsLoading = Boolean((window as unknown as Record<string, unknown>).__INONU_MATERIALS_LOADING__);
     const q = searchQuery.trim().toLowerCase();
 
     currentItems = all
@@ -104,6 +105,27 @@ export function initPdfArchive(): void {
         return hay.includes(q);
       })
       .sort((a, b) => parseDmyScore(b.date) - parseDmyScore(a.date) || a.slotNo - b.slotNo);
+
+    if (all.length === 0 && isMaterialsLoading) {
+      subEl.textContent = isEn ? 'Loading archive...' : 'Arşiv yükleniyor...';
+      listEl.innerHTML = [1, 2, 3]
+        .map(
+          () => `
+          <div class="pdf-arch-item pointer-events-none">
+            <div class="skeleton-shimmer w-9 h-9 rounded-xl shrink-0"></div>
+            <div class="min-w-0 flex-1 space-y-2">
+              <div class="flex items-center gap-1.5">
+                <div class="skeleton-shimmer h-3.5 w-16 rounded-full"></div>
+                <div class="skeleton-shimmer h-3.5 w-8 rounded-full"></div>
+              </div>
+              <div class="skeleton-shimmer h-4 w-3/4 rounded-lg"></div>
+              <div class="skeleton-shimmer h-3 w-1/2 rounded-lg"></div>
+            </div>
+          </div>`
+        )
+        .join('');
+      return;
+    }
 
     subEl.textContent = isEn
       ? `${currentItems.length} of ${all.length} PDFs`
@@ -124,40 +146,58 @@ export function initPdfArchive(): void {
         const sizeLabel = formatSize(mat.fileSize);
         const progTag = mat.targetProg === 'en' ? 'EN' : 'TR';
         return `
-          <button type="button" data-arch-open-idx="${idx}" class="pdf-arch-item ios-press w-full text-left">
-            <span class="w-9 h-9 rounded-xl vibrant-icon-badge vibrant-tone-rose shrink-0">
-              <svg class="w-4.5 h-4.5" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
-            </span>
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-1.5 flex-wrap">
-                <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-slate-500/12 text-slate-600 dark:text-slate-300 tabular-nums">${escapeHtml(mat.date)}</span>
-                <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-blue-500/12 text-blue-600 dark:text-blue-300">${progTag}</span>
+          <div class="pdf-arch-item flex items-center gap-2">
+            <button type="button" data-arch-open-idx="${idx}" class="ios-press flex-1 min-w-0 flex items-center gap-2.5 text-left">
+              <span class="w-9 h-9 rounded-xl vibrant-icon-badge vibrant-tone-rose shrink-0">
+                <svg class="w-4.5 h-4.5" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
+              </span>
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-slate-500/12 text-slate-600 dark:text-slate-300 tabular-nums">${escapeHtml(mat.date)}</span>
+                  <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-blue-500/15 text-blue-600 dark:text-blue-400">${progTag}</span>
+                  ${
+                    mat.cached
+                      ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">✓ ${isEn ? 'Saved' : 'Kayıtlı'}</span>`
+                      : ''
+                  }
+                  ${sizeLabel ? `<span class="text-[10px] font-medium text-slate-400 tabular-nums">${sizeLabel}</span>` : ''}
+                </div>
+                <p class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white leading-snug truncate mt-0.5">${escapeHtml(mat.title || mat.pdfName || 'PDF')}</p>
                 ${
-                  mat.cached
-                    ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">✓ ${isEn ? 'Saved' : 'Kayıtlı'}</span>`
+                  mat.lessonTitle || mat.instructor
+                    ? `<p class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">${escapeHtml([mat.lessonTitle, mat.instructor].filter(Boolean).join(' · '))}</p>`
                     : ''
                 }
-                ${sizeLabel ? `<span class="text-[10px] font-medium text-slate-400 tabular-nums">${sizeLabel}</span>` : ''}
               </div>
-              <p class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white leading-snug truncate mt-0.5">${escapeHtml(mat.title || mat.pdfName || 'PDF')}</p>
-              ${
-                mat.lessonTitle || mat.instructor
-                  ? `<p class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">${escapeHtml([mat.lessonTitle, mat.instructor].filter(Boolean).join(' · '))}</p>`
-                  : ''
-              }
-            </div>
-            <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
-          </button>
+            </button>
+            <button type="button" data-arch-dl-idx="${idx}" class="ios-press min-w-[40px] min-h-[40px] rounded-xl ios-pill-control text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0" aria-label="${isEn ? 'Download' : 'İndir'}" title="${isEn ? 'Download' : 'İndir'}">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+            </button>
+          </div>
         `;
       })
       .join('');
   };
 
   const cardEl = document.getElementById('pdfArchiveCard');
+  let closeAnimTimer: number | null = null;
 
   const openModal = (originEl?: HTMLElement | null) => {
     const bridge = getBridge();
     if (bridge?.isSiteLocked()) return;
+    if (closeAnimTimer !== null) {
+      window.clearTimeout(closeAnimTimer);
+      closeAnimTimer = null;
+    }
+    overlay.style.removeProperty('opacity');
+    overlay.style.removeProperty('transition');
+    if (cardEl) {
+      cardEl.style.removeProperty('animation');
+      cardEl.style.removeProperty('transition');
+      cardEl.style.removeProperty('transform');
+      cardEl.style.removeProperty('opacity');
+      cardEl.classList.remove('is-sheet-dragging', 'is-sheet-snapping', 'is-sheet-dismissing');
+    }
     modalOpen = true;
     renderList();
     const usedShared = Boolean(
@@ -168,9 +208,12 @@ export function initPdfArchive(): void {
         })
     );
     if (!usedShared) {
-      overlay.classList.remove('hidden');
+      overlay.classList.remove('hidden', 'is-open');
       overlay.setAttribute('aria-hidden', 'false');
-      requestAnimationFrame(() => overlay.classList.add('is-open'));
+      void overlay.offsetWidth;
+      requestAnimationFrame(() => {
+        if (modalOpen) overlay.classList.add('is-open');
+      });
     }
     bridge?.syncModalScrollLock();
     bridge?.triggerHaptic('light');
@@ -183,17 +226,21 @@ export function initPdfArchive(): void {
     window.__INONU_BACK_NAV__?.sync('close');
     const usedShared = Boolean(
       window.__INONU_FX__?.closeSharedElement(overlay, cardEl, () => {
-        getBridge()?.syncModalScrollLock();
+        if (!modalOpen) getBridge()?.syncModalScrollLock();
       })
     );
     if (usedShared) return;
 
     overlay.classList.remove('is-open');
     overlay.setAttribute('aria-hidden', 'true');
-    window.setTimeout(() => {
-      overlay.classList.add('hidden');
-      getBridge()?.syncModalScrollLock();
-    }, 220);
+    if (closeAnimTimer !== null) window.clearTimeout(closeAnimTimer);
+    closeAnimTimer = window.setTimeout(() => {
+      closeAnimTimer = null;
+      if (!modalOpen) {
+        overlay.classList.add('hidden');
+        getBridge()?.syncModalScrollLock();
+      }
+    }, 280);
   };
 
   closeBtn.addEventListener('click', closeModal);
@@ -221,14 +268,33 @@ export function initPdfArchive(): void {
   });
 
   listEl.addEventListener('click', (e) => {
-    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-arch-open-idx]');
+    const targetEl = e.target as HTMLElement;
+    const dlBtn = targetEl.closest<HTMLButtonElement>('[data-arch-dl-idx]');
+    if (dlBtn) {
+      const idx = Number(dlBtn.getAttribute('data-arch-dl-idx'));
+      const mat = currentItems[idx];
+      if (!mat) return;
+      const bridge = getBridge();
+      bridge?.triggerHaptic('selection');
+      bridge?.openMaterial(mat);
+      return;
+    }
+    const btn = targetEl.closest<HTMLButtonElement>('[data-arch-open-idx]');
     if (!btn) return;
     const idx = Number(btn.getAttribute('data-arch-open-idx'));
     const mat = currentItems[idx];
     if (!mat) return;
     const bridge = getBridge();
     bridge?.triggerHaptic('selection');
-    bridge?.openMaterial(mat);
+    if (typeof bridge?.previewMaterial === 'function') {
+      bridge.previewMaterial(mat);
+    } else {
+      bridge?.openMaterial(mat);
+    }
+  });
+
+  window.addEventListener('inonu-materials-updated', () => {
+    if (modalOpen) renderList();
   });
 
   window.__INONU_PDF_ARCHIVE__ = {

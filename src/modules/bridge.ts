@@ -87,6 +87,7 @@ export interface InonuBridge {
   getScheduleDays: (prog?: 'tr' | 'en') => BridgeScheduleDay[];
   getAllMaterials: () => BridgeMaterialItem[];
   openMaterial: (mat: BridgeMaterialItem) => void;
+  previewMaterial?: (mat: BridgeMaterialItem) => void;
   openNoteModalForSlot: (slot: BridgeScheduleSlot, originEl?: HTMLElement | null) => void;
   openInstructorModalByName: (name: string, originEl?: HTMLElement | null) => void;
   openLessonPdfsForSlot: (slot: BridgeScheduleSlot, originEl?: HTMLElement | null) => boolean;
@@ -137,6 +138,7 @@ declare global {
       openFoodDishMenu: (dish: BridgeFoodDish, originEl?: HTMLElement | null) => void;
       closeStudentSlotMenu: () => void;
       syncSheetStackDepth: () => void;
+      refreshSheetBindings?: () => void;
     };
     __INONU_BOTTOM_SHEET__?: {
       open: () => void;
@@ -162,22 +164,22 @@ declare global {
         title?: string;
       }) => void;
     };
-    __INONU_ANATOMY_3D__?: {
-      open: (opts?: Record<string, unknown> & { originEl?: HTMLElement | null }) => void;
-      close: () => void;
-      matchLesson: (slot: { title?: string; code?: string }) => unknown;
-    };
-    __INONU_AI_ASSISTANT__?: {
-      open: (prefillPrompt?: string) => void;
-      close: () => void;
-      ask: (prompt: string) => void;
-    };
     __INONU_STUDY_ROOMS__?: {
       open: () => void;
       close: () => void;
     };
     __INONU_WIDGETS__?: {
       open: () => void;
+      close: () => void;
+    };
+    __INONU_PDF_VIEWER__?: {
+      open: (opts: {
+        blob?: Blob;
+        url?: string;
+        title?: string;
+        fileName?: string;
+        onDownload?: () => void;
+      }) => Promise<void>;
       close: () => void;
     };
   }

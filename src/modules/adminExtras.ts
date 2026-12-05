@@ -57,9 +57,9 @@ function formatFeedbackTime(ms: number): string {
 }
 
 const FEEDBACK_CAT_STYLES: Record<string, string> = {
-  'Ders / Program': 'bg-blue-500/15 text-blue-600 dark:text-blue-300',
+  'Ders / Program': 'bg-blue-500/15 text-blue-600 dark:text-blue-400',
   'Amfi / Lab': 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
-  'Sınav': 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-300',
+  'Sınav': 'bg-blue-500/15 text-blue-600 dark:text-blue-400',
   'Öneri': 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
   'Diğer': 'bg-slate-500/15 text-slate-600 dark:text-slate-300',
 };
@@ -105,19 +105,19 @@ export function initAdminExtras(): void {
             <span id="lblHubExtrasFeedback" class="block text-sm font-bold text-slate-900 dark:text-white leading-tight">Temsilciye İlet Kutusu</span>
             <span id="subHubExtrasFeedback" class="block text-[11.5px] text-slate-500 dark:text-slate-400 truncate mt-0.5">Anonim öğrenci istek ve şikayetleri</span>
           </div>
-          <span id="countHubFeedback" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-500/12 text-blue-600 dark:text-blue-300 tabular-nums shrink-0">0</span>
+          <span id="countHubFeedback" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-500/15 text-blue-600 dark:text-blue-400 tabular-nums shrink-0">0</span>
           <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
         </button>
 
         <button type="button" data-admin-hub-open="extras-polls" class="admin-hub-row w-full px-3.5 py-3 flex items-center gap-3 text-left">
-          <span class="w-9 h-9 rounded-xl bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+          <span class="w-9 h-9 rounded-xl bg-blue-500/15 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
             <svg class="w-4.5 h-4.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
           </span>
           <div class="min-w-0 flex-1">
             <span id="lblHubExtrasPolls" class="block text-sm font-bold text-slate-900 dark:text-white leading-tight">Canlı Anketler</span>
             <span id="subHubExtrasPolls" class="block text-[11.5px] text-slate-500 dark:text-slate-400 truncate mt-0.5">Sınıf içi hızlı oylama başlat</span>
           </div>
-          <span id="countHubPolls" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-500/12 text-indigo-600 dark:text-indigo-300 tabular-nums shrink-0">0</span>
+          <span id="countHubPolls" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-500/15 text-blue-600 dark:text-blue-400 tabular-nums shrink-0">0</span>
           <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
         </button>
 
@@ -736,7 +736,7 @@ export function initAdminExtras(): void {
         maintStatusBadge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-700 dark:text-amber-300 shrink-0';
       } else if (status === 'scheduled') {
         maintStatusBadge.textContent = 'Planlı';
-        maintStatusBadge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-500/15 text-blue-700 dark:text-blue-300 shrink-0';
+        maintStatusBadge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-500/15 text-blue-600 dark:text-blue-400 shrink-0';
       } else if (status === 'expired') {
         maintStatusBadge.textContent = 'Süresi Doldu';
         maintStatusBadge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 shrink-0';
@@ -931,7 +931,7 @@ export function initAdminExtras(): void {
     inp.maxLength = 80;
     inp.setAttribute('data-poll-opt-inp', '');
     inp.placeholder = `Seçenek ${existingCount + 1}`;
-    inp.className = 'w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 admin-card-reveal';
+    inp.className = 'w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40 admin-card-reveal';
     pollOptsWrap.appendChild(inp);
     inp.focus();
   });
@@ -1047,7 +1047,7 @@ export function initAdminExtras(): void {
         sMaint.className = 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/20 text-amber-700 dark:text-amber-300 shrink-0';
       } else if (mStatus === 'scheduled') {
         sMaint.textContent = 'Planlı';
-        sMaint.className = 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-500/15 text-blue-700 dark:text-blue-300 shrink-0';
+        sMaint.className = 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-500/15 text-blue-600 dark:text-blue-400 shrink-0';
       } else {
         sMaint.textContent = 'Kapalı';
         sMaint.className = 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-500/12 text-slate-500 dark:text-slate-300 shrink-0';

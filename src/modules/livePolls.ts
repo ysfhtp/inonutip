@@ -90,7 +90,7 @@ export function initLivePolls(): void {
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0 flex-1">
                 <div class="flex items-center gap-1.5 mb-1">
-                  <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/15 text-indigo-600 dark:text-indigo-300">
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-500/15 text-blue-600 dark:text-blue-400">
                     ${isEn ? 'LIVE POLL' : 'CANLI ANKET'}
                   </span>
                   <span class="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 tabular-nums">

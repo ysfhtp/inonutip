@@ -68,6 +68,7 @@ export function initInonuApp() {
     foodViewMode: 'daily',
     weeklyFilterKurul: 'all',
     weeklySelectedWeekKey: null,
+    weeklyDisplayMode: loadStore('weeklyDisplayMode', 'cards') === 'compact' ? 'compact' : 'cards',
     modalSlotKey: null,
     darkMode: loadStore('darkMode', true),
     palette: loadStore('palette', 'medical-blue'),
@@ -167,11 +168,12 @@ export function initInonuApp() {
     const days = getScheduleDays();
     const today = getTodayDateObj();
     const todayStr = formatDMY(today);
+    if (!Array.isArray(days) || days.length === 0) return todayStr;
     if (days.some((d) => d.date === todayStr)) return todayStr;
     for (const day of days) {
       if (parseDMY(day.date) >= today) return day.date;
     }
-    return days[0].date;
+    return days[0] ? days[0].date : todayStr;
   }
 
   function getTomorrowTargetDate() {
@@ -180,11 +182,13 @@ export function initInonuApp() {
     const tom = new Date(today);
     tom.setDate(tom.getDate() + 1);
     const tomStr = formatDMY(tom);
+    if (!Array.isArray(days) || days.length === 0) return tomStr;
     if (days.some((d) => d.date === tomStr)) return tomStr;
     for (const day of days) {
       if (parseDMY(day.date) > today) return day.date;
     }
-    return days[days.length - 1].date;
+    const lastDay = days[days.length - 1];
+    return lastDay ? lastDay.date : tomStr;
   }
 
   function formatRelativeDay(dateStr) {
@@ -211,6 +215,43 @@ export function initInonuApp() {
     const nowStr = getCurrentActiveTimeString();
     const [start, end] = slot.time.split('-');
     return nowStr >= start && nowStr <= end;
+  }
+
+  function computeLiveSlotProgress(slotTime) {
+    const parts = String(slotTime || '').split('-');
+    if (parts.length !== 2) return null;
+    const [sh, sm] = parts[0].trim().split('.').map(Number);
+    const [eh, em] = parts[1].trim().split('.').map(Number);
+    if (!Number.isFinite(sh) || !Number.isFinite(sm) || !Number.isFinite(eh) || !Number.isFinite(em)) {
+      return null;
+    }
+    const startMin = sh * 60 + sm;
+    const endMin = eh * 60 + em;
+    const totalMin = Math.max(1, endMin - startMin);
+    const now = new Date();
+    const nowMin = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
+    const clampedElapsed = Math.max(0, Math.min(totalMin, nowMin - startMin));
+    const pct = Math.max(3, Math.min(100, Math.round((clampedElapsed / totalMin) * 100)));
+    const remainingMin = Math.max(0, Math.ceil(endMin - nowMin));
+    return { pct, remainingMin, totalMin };
+  }
+
+  function buildLiveProgressElement(slotTime) {
+    const prog = computeLiveSlotProgress(slotTime);
+    if (!prog) return null;
+    const isEn = state.lang === 'en';
+    const wrap = document.createElement('div');
+    wrap.className = 'live-progress-wrap';
+    wrap.innerHTML = `
+      <div class="live-progress-meta">
+        <span>${isEn ? 'In progress' : 'Ders işleniyor'}</span>
+        <span data-live-progress-label class="tabular-nums">${isEn ? `${prog.remainingMin} min left` : `${prog.remainingMin} dk kaldı`}</span>
+      </div>
+      <div class="live-progress-track">
+        <div class="live-progress-fill" data-live-progress-fill style="width:${prog.pct}%"></div>
+      </div>
+    `;
+    return wrap;
   }
 
   function isActualLabSlot(codeUpper, titleUpper) {
@@ -279,8 +320,8 @@ export function initInonuApp() {
     }
     if (category === 'orientation') {
       return {
-        barBg: 'bg-indigo-500',
-        slotText: 'text-indigo-600 dark:text-indigo-400',
+        barBg: 'bg-blue-500',
+        slotText: 'text-blue-600 dark:text-blue-400',
         groupBadge: ''
       };
     }
@@ -483,7 +524,7 @@ export function initInonuApp() {
   }
 
   function syncModalScrollLock() {
-    const hasOpenModal = Boolean(document.querySelector('.ios-safe-modal:not(.hidden), .ios-popover-backdrop:not(.hidden), #adminModal:not(.hidden), #adminSlotQuickModal:not(.hidden), #adminDateTimeModal:not(.hidden), #studentFeedbackModal.is-open, #pdfArchiveModal.is-open, #aiAssistantModal.is-open, #studyRoomsModal.is-open, #studentSlotContextModal:not(.hidden), #maintenanceGateOverlay:not(.hidden)'));
+    const hasOpenModal = Boolean(document.querySelector('.ios-safe-modal:not(.hidden), .ios-popover-backdrop:not(.hidden), #adminModal:not(.hidden), #adminSlotQuickModal:not(.hidden), #adminDateTimeModal:not(.hidden), #studentFeedbackModal.is-open, #pdfArchiveModal.is-open, #studyRoomsModal.is-open, #studentSlotContextModal:not(.hidden), #maintenanceGateOverlay:not(.hidden)'));
     document.documentElement.classList.toggle('modal-open', hasOpenModal);
     window.__INONU_IOS__?.syncSheetStackDepth();
   }
@@ -846,7 +887,7 @@ export function initInonuApp() {
       const choice = btn.getAttribute('data-palette-choice');
       const active = choice === key;
       btn.classList.toggle('border-blue-500/60', active);
-      btn.classList.toggle('bg-blue-500/10', active);
+      btn.classList.toggle('bg-blue-500/15', active);
       btn.classList.toggle('border-transparent', !active);
       const chk = btn.querySelector('.palette-check');
       if (chk) chk.style.opacity = active ? '1' : '0';
@@ -872,7 +913,7 @@ export function initInonuApp() {
         sunIcon.classList.toggle('text-amber-500', !state.darkMode);
       }
       if (moonIcon) {
-        moonIcon.classList.toggle('text-sky-400', Boolean(state.darkMode));
+        moonIcon.classList.toggle('text-blue-400', Boolean(state.darkMode));
       }
       updateSegmentedIndicator(bar, ind, state.darkMode ? btnDark : btnLight, animate, '!rounded-xl');
     }
@@ -1047,6 +1088,7 @@ export function initInonuApp() {
   }
 
   function syncLiveSlotHighlightsInPlace() {
+    const isEn = state.lang === 'en';
     const cards = document.querySelectorAll('[data-slot-key]');
     cards.forEach((card) => {
       const slotDate = card.getAttribute('data-slot-date') || '';
@@ -1054,6 +1096,22 @@ export function initInonuApp() {
       if (!slotDate || !slotTime) return;
       const nowLive = isSlotCurrentlyLive({ date: slotDate, time: slotTime });
       const wasLive = card.getAttribute('data-slot-live') === '1';
+
+      if (nowLive) {
+        const prog = computeLiveSlotProgress(slotTime);
+        const existingWrap = card.querySelector('.live-progress-wrap');
+        if (prog && existingWrap) {
+          const fill = existingWrap.querySelector<HTMLElement>('[data-live-progress-fill]');
+          const lbl = existingWrap.querySelector<HTMLElement>('[data-live-progress-label]');
+          if (fill) fill.style.width = `${prog.pct}%`;
+          if (lbl) lbl.textContent = isEn ? `${prog.remainingMin} min left` : `${prog.remainingMin} dk kaldı`;
+        } else if (prog && !existingWrap) {
+          const rightColEl = card.querySelector('.flex-1.min-w-0');
+          const built = buildLiveProgressElement(slotTime);
+          if (rightColEl && built) rightColEl.appendChild(built);
+        }
+      }
+
       if (nowLive === wasLive) return;
       card.setAttribute('data-slot-live', nowLive ? '1' : '0');
       card.classList.toggle('ring-2', nowLive);
@@ -1066,8 +1124,9 @@ export function initInonuApp() {
           liveDot.className = 'live-slot-dot w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse shrink-0';
           metaRow.appendChild(liveDot);
         }
-      } else if (!nowLive && existingDot) {
-        existingDot.remove();
+      } else if (!nowLive) {
+        if (existingDot) existingDot.remove();
+        card.querySelector('.live-progress-wrap')?.remove();
       }
     });
   }
@@ -1159,6 +1218,10 @@ export function initInonuApp() {
     if (btnFK4) btnFK4.textContent = loc.filterK4Short || loc.filterK4;
     const btnFK5 = document.getElementById('btnFilterKurul5');
     if (btnFK5) btnFK5.textContent = loc.filterK5Short || loc.filterK5;
+    const btnWeeklyCards = document.getElementById('btnWeeklyModeCards');
+    if (btnWeeklyCards) btnWeeklyCards.textContent = state.lang === 'en' ? 'Cards' : 'Kartlar';
+    const btnWeeklyCompact = document.getElementById('btnWeeklyModeCompact');
+    if (btnWeeklyCompact) btnWeeklyCompact.textContent = state.lang === 'en' ? 'Week Grid' : 'Özet Izgara';
 
     document.getElementById('inputSearchQuery').placeholder = loc.searchPlaceholder;
     document.getElementById('btnClearSearch')?.setAttribute('aria-label', loc.clearSearch);
@@ -1999,7 +2062,7 @@ export function initInonuApp() {
             <div class="text-[10px] font-bold text-slate-500 dark:text-slate-400 mt-0.5">${isEn ? 'Total Hours' : 'Toplam Saat'}</div>
           </div>
           <div class="inst-stat-card">
-            <div class="text-base font-extrabold tabular-nums text-blue-600 dark:text-sky-400 leading-tight">${sortedCommittees.length}</div>
+            <div class="text-base font-extrabold tabular-nums text-blue-600 dark:text-blue-400 leading-tight">${sortedCommittees.length}</div>
             <div class="text-[10px] font-bold text-slate-500 dark:text-slate-400 mt-0.5">${isEn ? 'Committees' : 'Kurul'}</div>
           </div>
           <div class="inst-stat-card">
@@ -2019,7 +2082,7 @@ export function initInonuApp() {
             <span class="text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">${isEn ? 'Hours by Committee' : 'Kurullara Göre Ders Dağılımı'}</span>
             ${
               activeInstructorCommitteeFilter !== null
-                ? `<button type="button" id="btnClearInstCommFilter" class="text-[10.5px] font-bold text-blue-600 dark:text-sky-400">${isEn ? 'All' : 'Tümünü Gör'}</button>`
+                ? `<button type="button" id="btnClearInstCommFilter" class="text-[10.5px] font-bold text-blue-600 dark:text-blue-400">${isEn ? 'All' : 'Tümünü Gör'}</button>`
                 : `<span class="text-[10px] font-medium text-slate-400 dark:text-slate-500">${isEn ? 'Tap to filter' : 'Filtrelemek için bas'}</span>`
             }
           `;
@@ -2480,6 +2543,11 @@ export function initInonuApp() {
       rightCol.appendChild(notePreview);
     }
 
+    if (isLive && !isCancelled) {
+      const liveProgEl = buildLiveProgressElement(slot.time);
+      if (liveProgEl) rightCol.appendChild(liveProgEl);
+    }
+
     if (options.showDayFooter) {
       const footerBtn = document.createElement('button');
       footerBtn.type = 'button';
@@ -2699,7 +2767,7 @@ export function initInonuApp() {
       if (isSelected) {
         btn.className = 'week-day-btn rounded-2xl py-1.5 px-1 flex flex-col items-center justify-center select-none bg-blue-600 text-white shadow-sm';
       } else if (isToday) {
-        btn.className = 'week-day-btn rounded-2xl py-1.5 px-1 flex flex-col items-center justify-center select-none bg-blue-500/15 text-blue-600 dark:text-blue-300 border border-blue-500/35';
+        btn.className = 'week-day-btn rounded-2xl py-1.5 px-1 flex flex-col items-center justify-center select-none bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/35';
       } else {
         btn.className = 'week-day-btn rounded-2xl py-1.5 px-1 flex flex-col items-center justify-center select-none ios-pill-control text-slate-700 dark:text-slate-200 hover:bg-slate-500/15';
       }
@@ -2766,6 +2834,7 @@ export function initInonuApp() {
     const loc = I18N[state.lang];
     const idx = days.findIndex((d) => d.date === state.selectedDate);
     const dayObj = idx >= 0 ? days[idx] : days[0];
+    if (!dayObj) return;
     const prevDate = lastDailyRenderedDate;
     let dailyDir = 0;
     if (prevDate && prevDate !== dayObj.date && !suppressEntryStagger && !isTabSwitchRender) {
@@ -2936,7 +3005,7 @@ export function initInonuApp() {
       if (!btn) return;
       const isActive = dailyCalActiveKurulNo === kNo;
       btn.className = isActive
-        ? 'ios-press px-2.5 py-1 rounded-full bg-blue-500/20 text-blue-600 dark:text-blue-300 ring-1 ring-blue-500/45 text-[11px] font-bold transition'
+        ? 'ios-press px-2.5 py-1 rounded-full bg-blue-500/20 text-blue-600 dark:text-blue-400 ring-1 ring-blue-500/45 text-[11px] font-bold transition'
         : 'ios-press px-2.5 py-1 rounded-full ios-pill-control text-slate-700 dark:text-slate-200 text-[11px] font-semibold transition';
     });
   }
@@ -2948,9 +3017,9 @@ export function initInonuApp() {
         ? 'bg-blue-600 text-white shadow-sm ring-2 ring-blue-300 dark:ring-blue-400/90'
         : 'bg-blue-600 text-white shadow-sm';
     } else if (isFocused) {
-      cls += 'bg-blue-500/20 text-blue-700 dark:text-blue-200 ring-2 ring-blue-500/80 font-bold shadow-sm';
+      cls += 'bg-blue-500/20 text-blue-600 dark:text-blue-400 ring-2 ring-blue-500/80 font-bold shadow-sm';
     } else if (isToday) {
-      cls += 'bg-blue-500/15 text-blue-600 dark:text-blue-300 border border-blue-500/35';
+      cls += 'bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/35';
     } else if (isClassDay) {
       cls += 'text-slate-800 dark:text-slate-100 hover:bg-slate-500/15';
     } else {
@@ -3335,7 +3404,21 @@ export function initInonuApp() {
       if (el) el.className = state.weeklyFilterKurul === k ? activeBtnCls : inactBtnCls;
     });
 
+    const modeActiveCls = 'px-2.5 py-1 rounded-full font-semibold text-slate-900 dark:text-white transition-colors shrink-0';
+    const modeInactCls = 'px-2.5 py-1 rounded-full font-medium text-slate-600 dark:text-slate-300 transition-colors shrink-0';
+    const btnModeCards = document.getElementById('btnWeeklyModeCards');
+    const btnModeCompact = document.getElementById('btnWeeklyModeCompact');
+    const isCompactWeek = state.weeklyDisplayMode === 'compact';
+    if (btnModeCards) btnModeCards.className = isCompactWeek ? modeInactCls : modeActiveCls;
+    if (btnModeCompact) btnModeCompact.className = isCompactWeek ? modeActiveCls : modeInactCls;
+
     const animateWeeklyControls = !suppressEntryStagger && !isTabSwitchRender;
+    updateSegmentedIndicator(
+      document.getElementById('weeklyViewModeBar'),
+      document.getElementById('weeklyViewModeIndicator'),
+      isCompactWeek ? btnModeCompact : btnModeCards,
+      animateWeeklyControls
+    );
     updateSegmentedIndicator(
       document.getElementById('weeklyKurulSegmentedBar'),
       document.getElementById('weeklyKurulSegmentedIndicator'),
@@ -3359,7 +3442,7 @@ export function initInonuApp() {
 
     const weekDays = days.filter((d) => `${d.kurulNo}-${d.haftaNo}` === state.weeklySelectedWeekKey);
     const container = document.getElementById('weeklyDaysContainer');
-    const nextWeeklySig = `${state.weeklySelectedWeekKey}::${weekDays.map((d) => buildDaySlotsRenderSignature(d)).join('||')}`;
+    const nextWeeklySig = `${state.weeklyDisplayMode}::${state.weeklySelectedWeekKey}::${weekDays.map((d) => buildDaySlotsRenderSignature(d)).join('||')}`;
     if (container.children.length > 0 && lastWeeklyRenderSig === nextWeeklySig) {
       syncLiveSlotHighlightsInPlace();
       return;
@@ -3369,6 +3452,82 @@ export function initInonuApp() {
 
     const weekSwitchOffset = isTabSwitchRender ? 45 : 0;
     const frag = document.createDocumentFragment();
+    const todayStr = formatDMY(getTodayDateObj());
+
+    if (isCompactWeek) {
+      const gridWrap = document.createElement('div');
+      gridWrap.className = 'weekly-compact-grid';
+      const isEn = state.lang === 'en';
+      weekDays.forEach((day, dayIdx) => {
+        const { visibleSlots, hiddenCount } = filterSlotsForGroupPreference(day.slots);
+        const dayCard = document.createElement('div');
+        const isToday = day.date === todayStr;
+        dayCard.className = `ios-glass weekly-compact-day${isToday ? ' is-today' : ''}${!suppressEntryStagger && dayIdx < 5 ? ' ios-stagger-item' : ''}`;
+        if (!suppressEntryStagger && dayIdx < 5) {
+          dayCard.style.setProperty('--stagger-delay', `${weekSwitchOffset + dayIdx * 35}ms`);
+        }
+
+        const headBtn = document.createElement('button');
+        headBtn.type = 'button';
+        headBtn.className = 'weekly-compact-day-head';
+        headBtn.innerHTML = `
+          <div class="min-w-0 flex items-center gap-1.5">
+            <h3 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">${escapeHtml(formatDateLong(day.date))}</h3>
+            ${isToday ? `<span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-blue-500/15 text-blue-600 dark:text-blue-400 shrink-0">${escapeHtml(loc.today)}</span>` : ''}
+          </div>
+          <span class="text-[10.5px] font-semibold text-blue-600 dark:text-blue-400 tabular-nums shrink-0">${visibleSlots.length} ${isEn ? 'cls' : 'ders'} →</span>
+        `;
+        headBtn.addEventListener('click', () => {
+          triggerHaptic('selection');
+          state.selectedDate = day.date;
+          switchTab('daily');
+        });
+        dayCard.appendChild(headBtn);
+
+        const slotList = document.createElement('div');
+        slotList.className = 'weekly-compact-slots';
+        visibleSlots.forEach((slot) => {
+          const cancelInfo = getCancelledLessonInfo(slot);
+          const isCancelled = Boolean(cancelInfo);
+          const isLive = !isCancelled && isSlotCurrentlyLive(slot);
+          const cat = getSlotCategory(slot);
+          const rowBtn = document.createElement('button');
+          rowBtn.type = 'button';
+          rowBtn.className = `weekly-compact-slot${isLive ? ' is-live' : ''}${cat === 'exam' ? ' is-exam' : cat === 'mbu' ? ' is-mbu' : ''}${isCancelled ? ' is-cancelled' : ''}`;
+          const startTime = String(slot.time || '').split('-')[0] || '';
+          const codeTag = slot.code ? `<span class="px-1.5 py-0.5 rounded-md bg-slate-500/10 text-[9.5px] font-bold text-slate-600 dark:text-slate-300 shrink-0">${escapeHtml(slot.code)}</span>` : '';
+          rowBtn.innerHTML = `
+            <span class="text-[11px] font-bold tabular-nums text-slate-500 dark:text-slate-400 shrink-0 w-10">${escapeHtml(startTime)}</span>
+            ${codeTag}
+            <span class="text-[11.5px] font-semibold text-slate-800 dark:text-slate-100 truncate min-w-0 flex-1">${escapeHtml(slot.title)}</span>
+          `;
+          rowBtn.addEventListener('click', () => {
+            triggerHaptic('selection');
+            if (window.__INONU_IOS__?.openStudentSlotMenu) {
+              window.__INONU_IOS__.openStudentSlotMenu(slot, rowBtn);
+            } else {
+              state.selectedDate = day.date;
+              switchTab('daily');
+            }
+          });
+          slotList.appendChild(rowBtn);
+        });
+        if (hiddenCount > 0) {
+          const hBtn = document.createElement('button');
+          hBtn.type = 'button';
+          hBtn.className = 'text-[10.5px] font-medium text-slate-400 dark:text-slate-500 hover:text-blue-500 text-left px-1 pt-0.5';
+          hBtn.textContent = `+${hiddenCount} ${isEn ? 'other group slots' : 'diğer grup saati'}`;
+          hBtn.addEventListener('click', openGroupModal);
+          slotList.appendChild(hBtn);
+        }
+        dayCard.appendChild(slotList);
+        gridWrap.appendChild(dayCard);
+      });
+      frag.appendChild(gridWrap);
+      container.appendChild(frag);
+      return;
+    }
+
     weekDays.forEach((day, dayIdx) => {
       const sec = document.createElement('div');
       sec.className = 'space-y-2';
@@ -4323,7 +4482,7 @@ export function initInonuApp() {
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
               <div class="flex items-center gap-1.5 flex-wrap">
-                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 uppercase tracking-wider">${isEn ? 'Next Exam Countdown' : 'Yaklaşan Sınav'}</span>
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-500/15 text-blue-600 dark:text-blue-400 uppercase tracking-wider">${isEn ? 'Next Exam Countdown' : 'Yaklaşan Sınav'}</span>
                 <span id="examUrgentHoursBadge" class="${isUrgentHours ? '' : 'hidden '}exam-urgent-badge inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-500/15 text-rose-600 dark:text-rose-300 uppercase tracking-wider">${isEn ? 'Final Hours' : 'Son Saatler'}</span>
               </div>
               <h3 class="text-sm font-bold text-slate-900 dark:text-white mt-1 leading-snug">${escapeHtml(nextUpcoming.item.title)}</h3>
@@ -4331,7 +4490,7 @@ export function initInonuApp() {
             </div>
             <div class="flex items-center gap-1 shrink-0 tabular-nums">
               <div class="exam-cd-box ios-pill-control rounded-xl px-2 py-1 text-center min-w-[42px]">
-                <div id="examCdDays" class="text-sm font-extrabold text-indigo-600 dark:text-indigo-300 leading-none">${dCount}</div>
+                <div id="examCdDays" class="text-sm font-extrabold text-blue-600 dark:text-blue-400 leading-none">${dCount}</div>
                 <div class="text-[9px] font-bold text-slate-500 dark:text-slate-400 mt-0.5">${isEn ? 'DAY' : 'GÜN'}</div>
               </div>
               <div class="exam-cd-box is-urgent-digit ios-pill-control rounded-xl px-2 py-1 text-center min-w-[42px]">
@@ -4411,7 +4570,7 @@ export function initInonuApp() {
         <div class="min-w-0 flex-1">
           <div class="flex items-center gap-1.5 flex-wrap">
             <p class="text-[11px] font-semibold text-rose-600 dark:text-rose-400 tabular-nums">${escapeHtml(formatDateLong(item.date))}${displayTime ? ` • ${escapeHtml(displayTime)}` : ''}</p>
-            ${countdownTag ? `<span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-indigo-500/12 text-indigo-600 dark:text-indigo-300 tabular-nums">${escapeHtml(countdownTag)}</span>` : ''}
+            ${countdownTag ? `<span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-blue-500/15 text-blue-600 dark:text-blue-400 tabular-nums">${escapeHtml(countdownTag)}</span>` : ''}
           </div>
           <p class="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white truncate">${escapeHtml(item.title)}</p>
           ${item.note ? `<p class="text-[11px] font-medium text-amber-700 dark:text-amber-300 mt-0.5 leading-snug">${escapeHtml(item.note)}</p>` : ''}
@@ -4420,7 +4579,7 @@ export function initInonuApp() {
       if (item.hasScheduleDay) {
         const goBtn = document.createElement('button');
         goBtn.type = 'button';
-        goBtn.className = 'ios-press shrink-0 px-2.5 py-1 rounded-full bg-indigo-500/12 text-indigo-600 dark:text-indigo-300 text-xs font-semibold';
+        goBtn.className = 'ios-press shrink-0 px-2.5 py-1 rounded-full bg-blue-500/15 text-blue-600 dark:text-blue-400 text-xs font-semibold';
         goBtn.textContent = loc.openBtn;
         goBtn.addEventListener('click', () => {
           state.selectedDate = item.date;
@@ -4516,24 +4675,31 @@ export function initInonuApp() {
   }
 
   async function fetchFoodDay(iso) {
+    const authApi = window.__INONU_AUTH__;
+    const isStatic = authApi && typeof authApi.isStaticDeployment === 'function'
+      ? await authApi.isStaticDeployment()
+      : false;
+
     // Tier 1: Same-origin API proxy (bypasses iframe sandboxing, CORS & network adblockers)
-    try {
-      const controller = new AbortController();
-      const tid = setTimeout(() => controller.abort(), 4500);
-      const res = await fetch(`/api/food?type=list&date=${encodeURIComponent(iso)}`, {
-        signal: controller.signal,
-        headers: { Accept: 'application/json' },
-      });
-      clearTimeout(tid);
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data)) {
-          setFoodCacheForDate(iso, data);
-          return data;
+    if (!isStatic) {
+      try {
+        const controller = new AbortController();
+        const tid = setTimeout(() => controller.abort(), 4500);
+        const res = await fetch(`/api/food?type=list&date=${encodeURIComponent(iso)}`, {
+          signal: controller.signal,
+          headers: { Accept: 'application/json' },
+        });
+        clearTimeout(tid);
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data)) {
+            setFoodCacheForDate(iso, data);
+            return data;
+          }
         }
+      } catch (e) {
+        // Fall through to Tier 2
       }
-    } catch (e) {
-      // Fall through to Tier 2
     }
 
     // Tier 2: Direct fetch from Inonu University panel
@@ -4707,7 +4873,7 @@ export function initInonuApp() {
       if (isSel) {
         btn.className = 'food-day-btn rounded-2xl py-1.5 px-1 flex flex-col items-center justify-center select-none bg-blue-600 text-white shadow-sm';
       } else if (isToday) {
-        btn.className = 'food-day-btn rounded-2xl py-1.5 px-1 flex flex-col items-center justify-center select-none bg-blue-500/15 text-blue-600 dark:text-blue-300 border border-blue-500/35';
+        btn.className = 'food-day-btn rounded-2xl py-1.5 px-1 flex flex-col items-center justify-center select-none bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/35';
       } else {
         btn.className = 'food-day-btn rounded-2xl py-1.5 px-1 flex flex-col items-center justify-center select-none ios-pill-control text-slate-700 dark:text-slate-200 hover:bg-slate-500/15';
       }
@@ -4851,7 +5017,14 @@ export function initInonuApp() {
           img.src = `${INONU_PANEL_BASE}servlet/image/${safePath}/${safeName}.${altExt}`;
           return;
         }
-        if (fallbackAttempt === 4) {
+        const isStaticEnv = (() => {
+          try {
+            return sessionStorage.getItem('inonu_api_backend_static') === '1' || /\.(github\.io|pages\.dev|netlify\.app|vercel\.app)$/i.test(window.location.hostname);
+          } catch {
+            return false;
+          }
+        })();
+        if (fallbackAttempt === 4 && !isStaticEnv) {
           // Local same-origin proxy fallback
           img.src = `/api/food/image/${safePath}/${safeName}_960x540.${rawExt}`;
           return;
@@ -5149,7 +5322,7 @@ export function initInonuApp() {
 
       if (isToday) {
         const todayBadge = document.createElement('span');
-        todayBadge.className = 'px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-500/15 text-blue-600 dark:text-blue-300';
+        todayBadge.className = 'px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-500/15 text-blue-600 dark:text-blue-400';
         todayBadge.textContent = loc.today;
         titleWrap.appendChild(todayBadge);
       }
@@ -5228,14 +5401,17 @@ export function initInonuApp() {
     if (isWeekly) {
       for (let d = 0; d < 3; d++) {
         const daySk = document.createElement('div');
-        daySk.className = 'ios-glass rounded-3xl p-3.5 space-y-2.5 animate-pulse';
+        daySk.className = 'ios-glass rounded-3xl p-3.5 space-y-2.5';
         daySk.innerHTML = `
-          <div class="h-4 rounded bg-slate-300/50 dark:bg-slate-700/50 w-44"></div>
+          <div class="flex items-center justify-between gap-2">
+            <div class="skeleton-shimmer h-4 rounded-full w-40"></div>
+            <div class="skeleton-shimmer h-3.5 rounded-full w-16"></div>
+          </div>
           <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            <div class="h-24 rounded-2xl bg-slate-300/40 dark:bg-slate-700/40"></div>
-            <div class="h-24 rounded-2xl bg-slate-300/40 dark:bg-slate-700/40"></div>
-            <div class="h-24 rounded-2xl bg-slate-300/40 dark:bg-slate-700/40"></div>
-            <div class="h-24 rounded-2xl bg-slate-300/40 dark:bg-slate-700/40"></div>
+            <div class="skeleton-shimmer h-24 rounded-2xl"></div>
+            <div class="skeleton-shimmer h-24 rounded-2xl"></div>
+            <div class="skeleton-shimmer h-24 rounded-2xl"></div>
+            <div class="skeleton-shimmer h-24 rounded-2xl"></div>
           </div>
         `;
         container.appendChild(daySk);
@@ -5247,8 +5423,8 @@ export function initInonuApp() {
     grid.className = 'grid grid-cols-2 sm:grid-cols-3 gap-2.5';
     for (let i = 0; i < 4; i++) {
       const sk = document.createElement('div');
-      sk.className = 'ios-glass rounded-2xl overflow-hidden animate-pulse';
-      sk.innerHTML = `<div class="w-full bg-slate-300/40 dark:bg-slate-700/40" style="aspect-ratio: 16 / 10;"></div><div class="p-2.5 space-y-1.5"><div class="h-3.5 rounded bg-slate-300/50 dark:bg-slate-700/50 w-4/5"></div><div class="h-2.5 rounded bg-slate-300/40 dark:bg-slate-700/40 w-1/2"></div></div>`;
+      sk.className = 'ios-glass rounded-2xl overflow-hidden';
+      sk.innerHTML = `<div class="skeleton-shimmer w-full" style="aspect-ratio: 16 / 10;"></div><div class="p-2.5 space-y-2"><div class="skeleton-shimmer h-3.5 rounded-lg w-4/5"></div><div class="skeleton-shimmer h-2.5 rounded-lg w-1/2"></div></div>`;
       grid.appendChild(sk);
     }
     container.appendChild(grid);
@@ -5310,10 +5486,16 @@ export function initInonuApp() {
     foodAnnouncementsLoaded = true;
     try {
       let data = null;
-      try {
-        const res = await fetch('/api/food?type=announcements', { signal: AbortSignal.timeout(3500) });
-        if (res.ok) data = await res.json();
-      } catch (e) {}
+      const authApi = window.__INONU_AUTH__;
+      const isStatic = authApi && typeof authApi.isStaticDeployment === 'function'
+        ? await authApi.isStaticDeployment()
+        : false;
+      if (!isStatic) {
+        try {
+          const res = await fetch('/api/food?type=announcements', { signal: AbortSignal.timeout(3500) });
+          if (res.ok) data = await res.json();
+        } catch (e) {}
+      }
 
       if (!data || !Array.isArray(data)) {
         try {
@@ -5754,7 +5936,7 @@ export function initInonuApp() {
       if (isSelected) {
         cls += 'bg-blue-600 text-white shadow-sm';
       } else if (isToday) {
-        cls += 'bg-blue-500/15 text-blue-600 dark:text-blue-300 border border-blue-500/35';
+        cls += 'bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/35';
       } else if (isWeekend) {
         cls += 'text-slate-400 dark:text-slate-500 hover:bg-slate-500/10';
       } else {
@@ -6033,14 +6215,27 @@ export function initInonuApp() {
         </div>
       `;
 
+      const btnWrap = document.createElement('div');
+      btnWrap.className = 'flex items-center gap-1.5 shrink-0';
+
+      const prevBtn = document.createElement('button');
+      prevBtn.type = 'button';
+      prevBtn.className = 'ios-press min-h-[44px] px-3 py-2 rounded-full ios-pill-control text-slate-700 dark:text-slate-200 text-xs font-semibold transition';
+      prevBtn.textContent = state.lang === 'en' ? 'Preview' : 'Önizle';
+      prevBtn.addEventListener('click', () => {
+        void previewLessonMaterial(material);
+      });
+      btnWrap.appendChild(prevBtn);
+
       const openBtn = document.createElement('button');
       openBtn.type = 'button';
       openBtn.className = 'ios-press min-h-[44px] shrink-0 px-3.5 py-2 rounded-full bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/20 text-rose-600 dark:text-rose-300 text-xs font-bold transition';
-      openBtn.textContent = state.lang === 'en' ? 'Open' : 'Aç';
+      openBtn.textContent = state.lang === 'en' ? 'Download' : 'İndir';
       openBtn.addEventListener('click', () => {
         openOrDownloadLessonMaterial(material);
       });
-      row.appendChild(openBtn);
+      btnWrap.appendChild(openBtn);
+      row.appendChild(btnWrap);
       listEl.appendChild(row);
     });
 
@@ -6220,6 +6415,7 @@ export function initInonuApp() {
     const safeList = Array.isArray(list) ? list : [];
     lessonMaterialsMap = buildLessonMaterialsMap(safeList);
     lessonMaterialsInitialFetchDone = true;
+    (window as any).__INONU_MATERIALS_LOADING__ = false;
     if (lessonMaterialsRetryTimer) {
       clearTimeout(lessonMaterialsRetryTimer);
       lessonMaterialsRetryTimer = null;
@@ -6228,6 +6424,7 @@ export function initInonuApp() {
     try {
       saveStore('lessonMaterialsFullCache', safeList);
     } catch {}
+    window.dispatchEvent(new Event('inonu-materials-updated'));
     runWithStaggerSuppressed(() => {
       renderDailyView();
       renderWeeklyView();
@@ -6237,6 +6434,9 @@ export function initInonuApp() {
 
   async function refreshLessonMaterials(force = false) {
     const api = window.__INONU_AUTH__;
+    if (!lessonMaterialsInitialFetchDone) {
+      (window as any).__INONU_MATERIALS_LOADING__ = true;
+    }
     if (!api || typeof api.loadAllLessonMaterials !== 'function') {
       try {
         const resp = await fetch('/api/materials', { cache: 'no-store' });
@@ -6247,12 +6447,15 @@ export function initInonuApp() {
           }
         }
       } catch {}
+      (window as any).__INONU_MATERIALS_LOADING__ = false;
+      window.dispatchEvent(new Event('inonu-materials-updated'));
       return;
     }
     if (lessonMaterialsInFlightPromise && !force) {
       return lessonMaterialsInFlightPromise;
     }
     if (lessonMaterialsInitialFetchDone && !force) {
+      (window as any).__INONU_MATERIALS_LOADING__ = false;
       runWithStaggerSuppressed(() => {
         renderDailyView();
         renderWeeklyView();
@@ -6266,6 +6469,8 @@ export function initInonuApp() {
         applyLoadedLessonMaterialsList(list);
         return list;
       } catch {
+        (window as any).__INONU_MATERIALS_LOADING__ = false;
+        window.dispatchEvent(new Event('inonu-materials-updated'));
         if (!lessonMaterialsInitialFetchDone && !lessonMaterialsRetryTimer) {
           lessonMaterialsRetryTimer = setTimeout(() => {
             lessonMaterialsRetryTimer = null;
@@ -6302,6 +6507,21 @@ export function initInonuApp() {
       return true;
     });
 
+    if (!announcementsInitialFetchDone && (!Array.isArray(visibleAnns) || visibleAnns.length === 0)) {
+      container.classList.remove('hidden');
+      const skCard = document.createElement('div');
+      skCard.className = 'ios-glass rounded-2xl px-3.5 py-3 space-y-2';
+      skCard.innerHTML = `
+        <div class="flex items-center gap-2">
+          <div class="skeleton-shimmer h-4 w-14 rounded-full"></div>
+          <div class="skeleton-shimmer h-4 w-40 rounded-lg"></div>
+        </div>
+        <div class="skeleton-shimmer h-3 w-4/5 rounded-lg"></div>
+      `;
+      container.appendChild(skCard);
+      return;
+    }
+
     if (!Array.isArray(visibleAnns) || visibleAnns.length === 0) {
       container.classList.add('hidden');
       return;
@@ -6314,7 +6534,7 @@ export function initInonuApp() {
           ? 'bg-rose-500/15 text-rose-600 dark:text-rose-300'
           : tone === 'warn'
             ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-            : 'bg-blue-500/15 text-blue-600 dark:text-blue-300';
+            : 'bg-blue-500/15 text-blue-600 dark:text-blue-400';
       const badgeLabel =
         tone === 'urgent' ? loc.adminAnnBadgeUrgent : tone === 'warn' ? loc.adminAnnBadgeWarn : loc.adminAnnBadgeInfo;
 
@@ -6342,7 +6562,11 @@ export function initInonuApp() {
 
   async function refreshDailyAnnouncements(force = false) {
     const api = window.__INONU_AUTH__;
-    if (!api || typeof api.loadActiveAnnouncements !== 'function') return;
+    if (!api || typeof api.loadActiveAnnouncements !== 'function') {
+      announcementsInitialFetchDone = true;
+      runWithStaggerSuppressed(() => renderDailyAnnouncements());
+      return;
+    }
     void refreshLessonMaterials(force);
     try {
       activeAnnouncementsList = await api.loadActiveAnnouncements();
@@ -6428,7 +6652,7 @@ export function initInonuApp() {
       if (descEl) descEl.textContent = loc.authGuestDesc;
       if (infoBtn) {
         infoBtn.textContent = loc.authLoginShortBtn;
-        infoBtn.className = 'ios-press w-full min-[360px]:w-auto min-h-[44px] justify-center px-3.5 py-2 rounded-full bg-indigo-500/12 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-300 text-xs font-semibold transition text-center';
+        infoBtn.className = 'ios-press w-full min-[360px]:w-auto min-h-[44px] justify-center px-3.5 py-2 rounded-full bg-blue-500/15 hover:bg-blue-500/20 text-blue-600 dark:text-blue-400 text-xs font-semibold transition text-center';
       }
       if (dailyBtn) {
         dailyBtn.className = 'daily-action-pill ios-press rounded-full ios-pill-control hover:bg-blue-500/15 font-semibold text-blue-600 dark:text-blue-400 shadow-2xs transition';
@@ -7469,6 +7693,82 @@ export function initInonuApp() {
     }
   }
 
+  async function previewLessonMaterial(material) {
+    if (!material) return;
+    const viewer = (window as any).__INONU_PDF_VIEWER__;
+    if (!viewer || typeof viewer.open !== 'function') {
+      return openOrDownloadLessonMaterial(material);
+    }
+
+    const rawName = (material.pdfName || material.title || `ders_${material.date}_${material.slotNo}`).trim();
+    const fileName = rawName.toLowerCase().endsWith('.pdf') ? rawName : `${rawName}.pdf`;
+    const displayTitle = material.title || fileName;
+    const onDownload = () => { void openOrDownloadLessonMaterial(material); };
+
+    let mat = material;
+    if (!mat.pdfData && mat.hasInlinePdfData && mat.id) {
+      const api = window.__INONU_AUTH__;
+      if (api && typeof api.loadAllLessonMaterials === 'function') {
+        try {
+          const freshList = await api.loadAllLessonMaterials();
+          applyLoadedLessonMaterialsList(freshList);
+          const found = freshList.find((x) => x.id === mat.id);
+          if (found) mat = found;
+        } catch {}
+      }
+    }
+
+    if (mat.pdfData) {
+      try {
+        const cleanB64 = String(mat.pdfData).replace(/^data:[^;]+;base64,/i, '');
+        const bin = atob(cleanB64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const blob = new Blob([bytes], { type: 'application/pdf' });
+        await viewer.open({ blob, title: displayTitle, fileName, onDownload });
+        return;
+      } catch {}
+    }
+
+    const authApi = window.__INONU_AUTH__;
+    if (mat.id && authApi && typeof authApi.getCachedLessonPdfBlob === 'function') {
+      try {
+        const cachedBlob = await authApi.getCachedLessonPdfBlob(mat.id);
+        if (cachedBlob && cachedBlob.size > 0) {
+          await viewer.open({ blob: cachedBlob, title: displayTitle, fileName, onDownload });
+          return;
+        }
+      } catch {}
+    }
+
+    const chunkTotal = Number(mat.chunkCount) || 0;
+    if (chunkTotal > 0 && mat.id && authApi && typeof authApi.downloadLessonMaterialChunks === 'function') {
+      try {
+        showPdfDownloadProgressBanner(displayTitle, state.lang === 'en' ? 'Preparing preview...' : 'Önizleme hazırlanıyor...', 15);
+        const blob = await authApi.downloadLessonMaterialChunks(mat.id, chunkTotal, (pct) => {
+          showPdfDownloadProgressBanner(displayTitle, `${pct}%`, pct);
+        });
+        closePdfDownloadBanner(true);
+        await viewer.open({ blob, title: displayTitle, fileName, onDownload });
+        return;
+      } catch {
+        closePdfDownloadBanner(true);
+      }
+    }
+
+    if (mat.pdfUrl) {
+      const safeUrl = /^https?:\/\//i.test(mat.pdfUrl) ? mat.pdfUrl : `https://${mat.pdfUrl}`;
+      const driveDl = getGoogleDriveDirectDownloadUrl(safeUrl);
+      if (driveDl) {
+        return openOrDownloadLessonMaterial(mat);
+      }
+      await viewer.open({ url: safeUrl, title: displayTitle, fileName, onDownload });
+      return;
+    }
+
+    return openOrDownloadLessonMaterial(mat);
+  }
+
   let managedExamsList = [];
   let examCountdownsUnsub = null;
   let adminQuickSlotTarget = null;
@@ -8416,7 +8716,7 @@ export function initInonuApp() {
         ? ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
         : ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
       disp.textContent = `${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()} · ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-      disp.className = 'truncate tabular-nums text-indigo-600 dark:text-indigo-300 font-bold';
+      disp.className = 'truncate tabular-nums text-blue-600 dark:text-blue-400 font-bold';
     }
   }
   function syncAdminExamDateDisplay() {
@@ -8505,7 +8805,7 @@ export function initInonuApp() {
         isSelected
           ? 'admin-dt-day-selected font-bold'
           : isToday
-            ? 'admin-dt-day-today bg-blue-500/10'
+            ? 'admin-dt-day-today bg-blue-500/15'
             : 'text-slate-700 dark:text-slate-200 hover:bg-slate-500/12'
       }`;
       btn.textContent = String(d);
@@ -8597,7 +8897,7 @@ export function initInonuApp() {
         ? 'bg-rose-500/15 text-rose-600 dark:text-rose-300'
         : tone === 'warn'
           ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-          : 'bg-blue-500/15 text-blue-600 dark:text-blue-300';
+          : 'bg-blue-500/15 text-blue-600 dark:text-blue-400';
     const badgeLabel =
       tone === 'urgent' ? loc.adminAnnBadgeUrgent : tone === 'warn' ? loc.adminAnnBadgeWarn : loc.adminAnnBadgeInfo;
     const expStr = document.getElementById('adminAnnExpiresInput')?.value || '';
@@ -8669,14 +8969,14 @@ export function initInonuApp() {
       row.innerHTML = `
         <div class="min-w-0 flex-1 space-y-0.5">
           <div class="flex items-center gap-1.5 flex-wrap">
-            <span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-indigo-500/15 text-indigo-600 dark:text-indigo-300">${progLbl}</span>
+            <span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-blue-500/15 text-blue-600 dark:text-blue-400">${progLbl}</span>
             <span class="text-[11px] font-semibold text-rose-600 dark:text-rose-400 tabular-nums">${escapeHtml(ex.date)}${ex.time ? ` · ${escapeHtml(ex.time)}` : ''}</span>
           </div>
           <h5 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white leading-snug">${escapeHtml(ex.title)}</h5>
           ${ex.note ? `<p class="text-[11px] font-medium text-amber-700 dark:text-amber-300 leading-snug">${escapeHtml(ex.note)}</p>` : ''}
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
-          <button type="button" class="btn-edit-exam ios-press min-h-[32px] px-3 py-1 rounded-full bg-blue-500/15 hover:bg-blue-500/25 text-blue-600 dark:text-blue-300 text-xs font-semibold transition">${isEn ? 'Edit' : 'Düzenle'}</button>
+          <button type="button" class="btn-edit-exam ios-press min-h-[32px] px-3 py-1 rounded-full bg-blue-500/15 hover:bg-blue-500/25 text-blue-600 dark:text-blue-400 text-xs font-semibold transition">${isEn ? 'Edit' : 'Düzenle'}</button>
           <button type="button" class="btn-del-exam ios-press min-h-[32px] px-3 py-1 rounded-full bg-rose-500/15 hover:bg-rose-500/25 text-rose-600 dark:text-rose-400 text-xs font-semibold transition">${adminState.deleteConfirmExamId === ex.id ? (isEn ? 'Sure?' : 'Emin misin?') : (isEn ? 'Delete' : 'Sil')}</button>
         </div>
       `;
@@ -8919,7 +9219,7 @@ export function initInonuApp() {
 
     if (metaEl) {
       metaEl.textContent = `${formatDateLong(exam.date)}${dispTime ? ` • ${dispTime}` : ''}`;
-      metaEl.className = 'block text-[10.5px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400 tabular-nums';
+      metaEl.className = 'block text-[10.5px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400 tabular-nums';
     }
     if (titleEl) titleEl.textContent = exam.title || '';
     if (subEl) {
@@ -9039,7 +9339,7 @@ export function initInonuApp() {
           ? 'bg-rose-500/15 text-rose-600 dark:text-rose-300'
           : ann.tone === 'warn'
             ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-            : 'bg-blue-500/15 text-blue-600 dark:text-blue-300';
+            : 'bg-blue-500/15 text-blue-600 dark:text-blue-400';
       const toneLabel =
         ann.tone === 'urgent'
           ? loc.adminAnnBadgeUrgent
@@ -9110,7 +9410,7 @@ export function initInonuApp() {
 
       const editBtn = document.createElement('button');
       editBtn.type = 'button';
-      editBtn.className = 'ios-press min-h-[34px] px-3 py-1 rounded-full bg-blue-500/15 hover:bg-blue-500/25 text-blue-600 dark:text-blue-300 text-xs font-semibold transition';
+      editBtn.className = 'ios-press min-h-[34px] px-3 py-1 rounded-full bg-blue-500/15 hover:bg-blue-500/25 text-blue-600 dark:text-blue-400 text-xs font-semibold transition';
       editBtn.textContent = loc.adminAnnEditAction;
       editBtn.addEventListener('click', () => {
         adminState.editingAnnId = ann.id;
@@ -9389,7 +9689,7 @@ export function initInonuApp() {
 
       const badgeCls = st.source === 'custom'
         ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-        : 'bg-blue-500/12 text-blue-600 dark:text-blue-300';
+        : 'bg-blue-500/15 text-blue-600 dark:text-blue-400';
 
       const left = document.createElement('div');
       left.className = 'min-w-0 flex-1 space-y-0.5';
@@ -9403,7 +9703,7 @@ export function initInonuApp() {
 
       const editBtn = document.createElement('button');
       editBtn.type = 'button';
-      editBtn.className = 'ios-press min-h-[34px] px-3.5 py-1 rounded-full bg-blue-500/15 hover:bg-blue-500/25 text-blue-600 dark:text-blue-300 text-xs font-semibold shrink-0 transition';
+      editBtn.className = 'ios-press min-h-[34px] px-3.5 py-1 rounded-full bg-blue-500/15 hover:bg-blue-500/25 text-blue-600 dark:text-blue-400 text-xs font-semibold shrink-0 transition';
       editBtn.textContent = loc.adminAnnEditAction;
       editBtn.addEventListener('click', () => openStudentEditorInAdmin(st));
 
@@ -9533,7 +9833,7 @@ export function initInonuApp() {
       btn.innerHTML = `
         <span class="truncate tabular-nums flex items-center gap-1.5 min-w-0">
           <span class="truncate">${escapeHtml(d.date)} • ${escapeHtml(d.dayName)}</span>
-          ${isTodayDate ? `<span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-bold shrink-0 ${isSel ? 'bg-white/20 text-white' : 'bg-blue-500/15 text-blue-600 dark:text-blue-300'}">${todayTag}</span>` : ''}
+          ${isTodayDate ? `<span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-bold shrink-0 ${isSel ? 'bg-white/20 text-white' : 'bg-blue-500/15 text-blue-600 dark:text-blue-400'}">${todayTag}</span>` : ''}
           ${cancelCount > 0 ? `<span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-bold shrink-0 ${isSel ? 'bg-white/25 text-white' : 'bg-rose-500/15 text-rose-600 dark:text-rose-300'}">${cancelCount} iptal</span>` : ''}
         </span>
         <span class="text-[10px] font-bold shrink-0 ${isSel ? 'text-white/85' : 'text-slate-400 dark:text-slate-500'}">K${d.kurulNo}•${adminState.cancelProg === 'en' ? 'W' : 'H'}${d.haftaNo}</span>
@@ -9952,7 +10252,7 @@ export function initInonuApp() {
       btn.innerHTML = `
         <span class="truncate tabular-nums flex items-center gap-1.5 min-w-0">
           <span class="truncate">${escapeHtml(d.date)} • ${escapeHtml(d.dayName)}</span>
-          ${isTodayDate ? `<span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-bold shrink-0 ${isSel ? 'bg-white/20 text-white' : 'bg-blue-500/15 text-blue-600 dark:text-blue-300'}">${todayTag}</span>` : ''}
+          ${isTodayDate ? `<span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-bold shrink-0 ${isSel ? 'bg-white/20 text-white' : 'bg-blue-500/15 text-blue-600 dark:text-blue-400'}">${todayTag}</span>` : ''}
         </span>
         <span class="text-[10px] font-bold shrink-0 ${isSel ? 'text-white/85' : 'text-slate-400 dark:text-slate-500'}">K${d.kurulNo}•${adminState.matProg === 'en' ? 'W' : 'H'}${d.haftaNo}</span>
       `;
@@ -10145,7 +10445,7 @@ export function initInonuApp() {
       row.innerHTML = `
         <div class="min-w-0 flex-1 space-y-0.5">
           <div class="flex items-center gap-1.5 flex-wrap">
-            <span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-bold shrink-0 ${isFile ? 'bg-rose-500/15 text-rose-600 dark:text-rose-300' : 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-300'}">${isFile ? 'PDF' : 'URL'}</span>
+            <span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-bold shrink-0 ${isFile ? 'bg-rose-500/15 text-rose-600 dark:text-rose-300' : 'bg-blue-500/15 text-blue-600 dark:text-blue-400'}">${isFile ? 'PDF' : 'URL'}</span>
             <span class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums">${progText} · ${escapeHtml(mat.date)} · ${mat.slotNo}. Ders</span>
           </div>
           <h5 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">${escapeHtml(mat.title)}</h5>
@@ -10154,7 +10454,7 @@ export function initInonuApp() {
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
           <button type="button" class="btn-view-mat ios-press min-h-[34px] px-3 py-1 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-700 dark:text-emerald-300 text-xs font-semibold transition">${isFile ? 'İndir' : 'Aç'}</button>
-          <button type="button" class="btn-edit-mat ios-press min-h-[34px] px-3 py-1 rounded-full bg-blue-500/15 hover:bg-blue-500/25 text-blue-600 dark:text-blue-300 text-xs font-semibold transition">Düzenle</button>
+          <button type="button" class="btn-edit-mat ios-press min-h-[34px] px-3 py-1 rounded-full bg-blue-500/15 hover:bg-blue-500/25 text-blue-600 dark:text-blue-400 text-xs font-semibold transition">Düzenle</button>
           <button type="button" class="btn-del-mat ios-press min-h-[34px] px-3 py-1 rounded-full bg-rose-500/15 hover:bg-rose-500/25 text-rose-600 dark:text-rose-400 text-xs font-semibold transition" data-mat-id="${escapeHtml(mat.id)}">${adminState.deleteConfirmMatId === mat.id ? 'Emin misin?' : 'Sil'}</button>
         </div>
       `;
@@ -11122,6 +11422,26 @@ export function initInonuApp() {
       const btn = document.getElementById(`btnFilterKurul${kVal}`);
       if (btn) btn.addEventListener('click', () => { state.weeklyFilterKurul = kVal; renderWeeklyView(); });
     });
+    const btnWeeklyModeCards = document.getElementById('btnWeeklyModeCards');
+    const btnWeeklyModeCompact = document.getElementById('btnWeeklyModeCompact');
+    if (btnWeeklyModeCards) {
+      btnWeeklyModeCards.addEventListener('click', () => {
+        if (state.weeklyDisplayMode !== 'cards') {
+          state.weeklyDisplayMode = 'cards';
+          saveStore('weeklyDisplayMode', 'cards');
+          renderWeeklyView();
+        }
+      });
+    }
+    if (btnWeeklyModeCompact) {
+      btnWeeklyModeCompact.addEventListener('click', () => {
+        if (state.weeklyDisplayMode !== 'compact') {
+          state.weeklyDisplayMode = 'compact';
+          saveStore('weeklyDisplayMode', 'compact');
+          renderWeeklyView();
+        }
+      });
+    }
 
     document.getElementById('btnFoodModeDaily').addEventListener('click', () => {
       if (state.foodViewMode !== 'daily') {
@@ -12773,9 +13093,9 @@ export function initInonuApp() {
             await new Promise((r) => requestAnimationFrame(() => r()));
             const uploaded = await api.uploadLessonPdfFile(
               adminState.matFileObj,
+              targetMatId,
               explicitSecret,
-              (pct, loaded, total) => setAdminMatUploadProgress(true, pct, loaded, total, pct >= 95 ? 'Kaydediliyor...' : ''),
-              targetMatId
+              (pct, loaded, total) => setAdminMatUploadProgress(true, pct, loaded, total, pct >= 95 ? 'Kaydediliyor...' : '')
             );
             savePayload.id = uploaded.materialId || targetMatId;
             if (adminState.matExistingUrl && adminState.matExistingUrl.startsWith('/api/lesson-pdf/')) {
@@ -12848,8 +13168,18 @@ export function initInonuApp() {
           console.warn('Lesson material save error:', err);
           setAdminMatUploadProgress(false);
           const rawErr = err instanceof Error ? err.message : String(err || '');
-          if (rawErr === 'PDF_TOO_LARGE') {
-            showToast('PDF dosyası en fazla 250 MB olabilir.');
+          if (rawErr === 'FILE_TOO_LARGE' || rawErr === 'PDF_TOO_LARGE') {
+            showToast('PDF dosyası maksimum boyut sınırını aşıyor.');
+          } else if (rawErr === 'INVALID_PDF_FILE' || rawErr === 'INVALID_PDF_SIGNATURE') {
+            showToast('Lütfen geçerli bir PDF dosyası seçin.');
+          } else if (rawErr === 'WORKER_NOT_DEPLOYED') {
+            showToast('Cloudflare Worker henüz güncellenmemiş; sunucu kapalıysa 1.5 MB altı PDF yüklenebilir.');
+          } else if (rawErr === 'WORKER_UNAUTHORIZED' || rawErr === 'ADMIN_AUTH_FAILED') {
+            showToast('Yönetici gizli anahtarı (ADMIN_SECRET) eşleşmedi.');
+          } else if (rawErr === 'WORKER_BUCKET_NOT_BOUND') {
+            showToast('Cloudflare R2 bucket (MY_BUCKET) bağlı değil.');
+          } else if (rawErr === 'BACKEND_OFFLINE' || rawErr === 'WORKER_CORS_OR_OFFLINE') {
+            showToast('Büyük PDF yüklemek için sunucu veya Cloudflare Worker bağlantısı gerekir.');
           } else {
             showToast('PDF yüklenemedi. Lütfen tekrar deneyin.');
           }
@@ -13455,6 +13785,14 @@ export function initInonuApp() {
           ? document.getElementById(`btnFilterKurul${state.weeklyFilterKurul}`)
           : document.getElementById('btnFilterKurulAll');
         updateSegmentedIndicator(
+          document.getElementById('weeklyViewModeBar'),
+          document.getElementById('weeklyViewModeIndicator'),
+          state.weeklyDisplayMode === 'compact'
+            ? document.getElementById('btnWeeklyModeCompact')
+            : document.getElementById('btnWeeklyModeCards'),
+          false
+        );
+        updateSegmentedIndicator(
           document.getElementById('weeklyKurulSegmentedBar'),
           document.getElementById('weeklyKurulSegmentedIndicator'),
           activeKBtn,
@@ -13606,7 +13944,7 @@ export function initInonuApp() {
         if (document.documentElement.classList.contains('modal-open')) return true;
         return Boolean(
           document.querySelector(
-            '.ios-safe-modal:not(.hidden), #adminModal:not(.hidden), .bs-overlay.is-open, .fb-overlay.is-open, .pdf-arch-overlay.is-open, .maint-overlay.is-open, .anat3d-overlay.is-open, .wa-ctx-overlay:not(.hidden), .ios-ctx-overlay:not(.hidden)'
+            '.ios-safe-modal:not(.hidden), #adminModal:not(.hidden), .bs-overlay.is-open, .fb-overlay.is-open, .pdf-arch-overlay.is-open, .maint-overlay.is-open, .wa-ctx-overlay:not(.hidden), .ios-ctx-overlay:not(.hidden)'
           )
         );
       };
@@ -13944,6 +14282,9 @@ export function initInonuApp() {
       },
       openMaterial: (mat: any) => {
         if (mat) openOrDownloadLessonMaterial(mat);
+      },
+      previewMaterial: (mat: any) => {
+        if (mat) void previewLessonMaterial(mat);
       },
       openNoteModalForSlot: (slot: any, originEl?: HTMLElement | null) => {
         if (slot) openNoteModal(slot, originEl || null);

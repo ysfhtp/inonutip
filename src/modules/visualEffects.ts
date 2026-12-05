@@ -571,7 +571,7 @@ function initEdgeSwipePager(): void {
 
 /* ==================== 4. LIQUID SPECULAR SHINE ON CTA BUTTONS ==================== */
 const SPECULAR_SELECTOR =
-  '.ios-specular-cta, .vibrant-cta-btn, .vibrant-cta-emerald, .vibrant-cta-indigo, .vibrant-cta-amber, .vibrant-cta-sky, .sr-primary-btn, .sr-ctrl-btn.is-primary, #btnOpenAnatomy3DInfo, #btnOpenStudyRooms, #btnDailyDatePicker, #btnFoodDatePicker, #btnOpenGroupModal, #btnAuthActionDaily, #csBtnSave, #btnAuthSubmit, #btnOpenAiAssistant';
+  '.ios-specular-cta, .vibrant-cta-btn, .vibrant-cta-emerald, .vibrant-cta-indigo, .vibrant-cta-amber, .vibrant-cta-sky, .sr-primary-btn, .sr-ctrl-btn.is-primary, #btnOpenPdfArchive, #btnOpenStudyRooms, #btnDailyDatePicker, #btnFoodDatePicker, #btnOpenGroupModal, #btnAuthActionDaily, #csBtnSave, #btnAuthSubmit';
 
 export function triggerSpecularSweep(el: HTMLElement | null): void {
   if (!el || prefersReducedMotion()) return;
@@ -655,24 +655,27 @@ let cardRevealObserver: IntersectionObserver | null = null;
 
 export function registerScrollCards(root: ParentNode = document): void {
   if (prefersReducedMotion() || typeof IntersectionObserver === 'undefined') return;
+  const revealEl = (el: HTMLElement) => {
+    el.classList.remove('is-scroll-pending');
+    el.classList.add('is-scroll-visible');
+    cardRevealObserver?.unobserve(el);
+    window.setTimeout(() => {
+      if (!el.classList.contains('is-scroll-pending')) {
+        el.classList.remove('ios-scroll-card', 'is-scroll-visible');
+      }
+    }, 440);
+  };
+
   if (!cardRevealObserver) {
     cardRevealObserver = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
           if (entry.isIntersecting) {
-            const el = entry.target as HTMLElement;
-            el.classList.remove('is-scroll-pending');
-            el.classList.add('is-scroll-visible');
-            cardRevealObserver?.unobserve(el);
-            window.setTimeout(() => {
-              if (!el.classList.contains('is-scroll-pending')) {
-                el.classList.remove('ios-scroll-card', 'is-scroll-visible');
-              }
-            }, 460);
+            revealEl(entry.target as HTMLElement);
           }
         }
       },
-      { rootMargin: '0px 0px -24px 0px', threshold: 0.04 }
+      { rootMargin: '80px 0px 40px 0px', threshold: 0.01 }
     );
   }
 
@@ -682,11 +685,20 @@ export function registerScrollCards(root: ParentNode = document): void {
   );
 
   candidates.forEach((el) => {
+    if (el.closest('section.hidden')) {
+      el.classList.remove('ios-scroll-card', 'is-scroll-pending', 'is-scroll-visible');
+      return;
+    }
+    const rect = el.getBoundingClientRect();
+    if (el.classList.contains('is-scroll-pending')) {
+      if (rect.height > 0 && rect.top <= vh + 40 && rect.bottom >= -40) {
+        revealEl(el);
+      }
+      return;
+    }
     if (el.dataset.fxScrollBound === '1') return;
     el.dataset.fxScrollBound = '1';
-    const rect = el.getBoundingClientRect();
-    // Never delay above-the-fold cards (zero-latency availability)
-    if (rect.top <= vh * 0.96 || rect.height === 0) return;
+    if (rect.top <= vh * 1.05 || rect.height === 0) return;
     el.classList.add('ios-scroll-card', 'is-scroll-pending');
     cardRevealObserver?.observe(el);
   });
@@ -709,6 +721,8 @@ function initScrollCardReveal(): void {
 
   const mo = new MutationObserver(scheduleScan);
   mo.observe(mainEl, { childList: true, subtree: true });
+  window.addEventListener('inonu-ui-sync', scheduleScan);
+  window.addEventListener('scroll', scheduleScan, { passive: true });
   scheduleScan();
 }
 

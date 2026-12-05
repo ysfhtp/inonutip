@@ -210,7 +210,30 @@ let apiProbePromise: Promise<'online' | 'static'> | null = null;
 let crossTabChannel: BroadcastChannel | null = null;
 let crossTabInitialized = false;
 
+const STATIC_HOST_RE = /\.(github\.io|pages\.dev|netlify\.app|vercel\.app)$/i;
+const CLOUDFLARE_PDF_WORKER_URL = 'https://inonu-pdf-uploader.icinvpn81.workers.dev/';
+
+function isKnownStaticEnvironment(): boolean {
+  try {
+    if (import.meta.env.VITE_STATIC_ONLY === 'true') return true;
+    if (typeof window !== 'undefined') {
+      if (STATIC_HOST_RE.test(window.location.hostname)) return true;
+      if (!import.meta.env.DEV && sessionStorage.getItem('inonu_api_backend_static') === '1') {
+        return true;
+      }
+    }
+  } catch {
+    // Ignore storage/env errors in sandboxed frames
+  }
+  return false;
+}
+
 function probeApiBackend(force = false): Promise<'online' | 'static'> {
+  if (!force && isKnownStaticEnvironment()) {
+    apiBackendStatus = 'static';
+    apiBackendCheckedAt = Date.now();
+    return Promise.resolve('static');
+  }
   const now = Date.now();
   if (!force && apiBackendStatus !== 'unknown' && now - apiBackendCheckedAt < 15_000) {
     return Promise.resolve(apiBackendStatus);
@@ -221,9 +244,10 @@ function probeApiBackend(force = false): Promise<'online' | 'static'> {
     try {
       const resp = await fetch('/api/health', {
         cache: 'no-store',
-        signal: AbortSignal.timeout(3000),
+        signal: AbortSignal.timeout(2500),
       });
-      if (resp.ok) {
+      const ct = (resp.headers.get('content-type') || '').toLowerCase();
+      if (resp.ok && ct.includes('application/json')) {
         const json = (await resp.json().catch(() => ({}))) as { ok?: boolean };
         if (json.ok) {
           apiBackendStatus = 'online';
@@ -233,10 +257,20 @@ function probeApiBackend(force = false): Promise<'online' | 'static'> {
       }
       apiBackendStatus = 'static';
       apiBackendCheckedAt = Date.now();
+      if (!import.meta.env.DEV) {
+        try {
+          sessionStorage.setItem('inonu_api_backend_static', '1');
+        } catch {}
+      }
       return 'static';
     } catch {
       apiBackendStatus = 'static';
       apiBackendCheckedAt = Date.now();
+      if (!import.meta.env.DEV) {
+        try {
+          sessionStorage.setItem('inonu_api_backend_static', '1');
+        } catch {}
+      }
       return 'static';
     } finally {
       apiProbePromise = null;
@@ -3135,28 +3169,73 @@ export function generateLessonMaterialId(date: string, slotNo: number): string {
   return `${dateKey}_${cleanSlot}_${uniqueSuffix}`.slice(0, 90);
 }
 
+export function isR2ManagedPdfUrl(pdfUrl: string): boolean {
+  const clean = typeof pdfUrl === 'string' ? pdfUrl.trim() : '';
+  if (!clean) return false;
+  try {
+    const parsed = new URL(clean);
+    return parsed.hostname.endsWith('.r2.dev') || parsed.origin === new URL(CLOUDFLARE_PDF_WORKER_URL).origin;
+  } catch {
+    return false;
+  }
+}
+
 export async function deleteServerPdfByUrl(pdfUrl: string, adminSecret?: string): Promise<void> {
   const clean = typeof pdfUrl === 'string' ? pdfUrl.trim() : '';
-  if (!clean.startsWith('/api/lesson-pdf/')) return;
-  if (!(await isApiBackendOnline())) return;
+  if (!clean) return;
   const secret = resolveAdminWriteSecret(adminSecret);
-  const fileId = clean.slice('/api/lesson-pdf/'.length).split('?')[0].trim();
-  if (!/^[a-zA-Z0-9_-]{8,96}$/.test(fileId)) return;
+
+  if (clean.startsWith('/api/lesson-pdf/')) {
+    if (!(await isApiBackendOnline())) return;
+    const fileId = clean.slice('/api/lesson-pdf/'.length).split('?')[0].trim();
+    if (!/^[a-zA-Z0-9_-]{8,96}$/.test(fileId)) return;
+    try {
+      await fetch(`/api/lesson-pdf/${encodeURIComponent(fileId)}`, {
+        method: 'DELETE',
+        headers: { 'X-Admin-Secret': secret },
+      });
+    } catch {
+      // Best effort
+    }
+    return;
+  }
+
+  if (isR2ManagedPdfUrl(clean) && secret) {
+    try {
+      const parsed = new URL(clean);
+      const objectKey = parsed.pathname.replace(/^\/+/, '');
+      const delUrl = `${CLOUDFLARE_PDF_WORKER_URL}?url=${encodeURIComponent(clean)}&name=${encodeURIComponent(objectKey)}`;
+      await fetch(delUrl, {
+        method: 'DELETE',
+        headers: { 'X-Admin-Secret': secret },
+      });
+    } catch {
+      // Best effort R2 cleanup
+    }
+  }
+}
+
+async function hasPdfMagicHeader(file: File): Promise<boolean> {
   try {
-    await fetch(`/api/lesson-pdf/${encodeURIComponent(fileId)}`, {
-      method: 'DELETE',
-      headers: { 'X-Admin-Secret': secret },
-    });
+    const slice = await file.slice(0, 5).arrayBuffer();
+    const bytes = new Uint8Array(slice);
+    return (
+      bytes.length >= 4 &&
+      bytes[0] === 0x25 && // %
+      bytes[1] === 0x50 && // P
+      bytes[2] === 0x44 && // D
+      bytes[3] === 0x46    // F
+    );
   } catch {
-    // Best effort
+    return true;
   }
 }
 
 export async function uploadLessonPdfFile(
   file: File,
   materialId?: string,
-  adminSecret?: string,
-  onProgress?: (percent: number, loadedBytes: number) => void,
+  adminSecret?: string | ((percent: number, loadedBytes: number, totalBytes: number) => void),
+  onProgress?: string | ((percent: number, loadedBytes: number, totalBytes: number) => void),
 ): Promise<{
   sourceType: 'server' | 'url' | 'file' | 'chunks';
   materialId: string;
@@ -3173,20 +3252,38 @@ export async function uploadLessonPdfFile(
   if (file.size > MAX_SERVER_PDF_BYTES) {
     throw new Error('FILE_TOO_LARGE');
   }
+  const mimeLower = String(file.type || '').toLowerCase();
+  const isPdfName = String(file.name || '').toLowerCase().endsWith('.pdf');
+  const isPdfMime = !mimeLower || mimeLower === 'application/pdf' || mimeLower === 'application/x-pdf' || mimeLower === 'application/octet-stream';
+  if ((!isPdfName && !isPdfMime) || !(await hasPdfMagicHeader(file))) {
+    throw new Error('INVALID_PDF_FILE');
+  }
 
-  const secret = resolveAdminWriteSecret(adminSecret);
+  // Defensive parameter normalization in case callers pass (file, secret, onProgress, materialId)
+  let resolvedMatIdArg = typeof materialId === 'string' ? materialId : '';
+  let resolvedSecretArg = typeof adminSecret === 'string' ? adminSecret : '';
+  let resolvedProgressCb: ((percent: number, loadedBytes: number, totalBytes: number) => void) | undefined =
+    typeof onProgress === 'function' ? onProgress : undefined;
+
+  if (typeof adminSecret === 'function') {
+    resolvedProgressCb = adminSecret;
+    resolvedSecretArg = ADMIN_SECRET_RE.test(resolvedMatIdArg.trim().toLowerCase()) ? resolvedMatIdArg : '';
+    resolvedMatIdArg = typeof onProgress === 'string' ? onProgress : '';
+  }
+
+  const secret = resolveAdminWriteSecret(resolvedSecretArg || undefined);
   const cleanFileName = String(file.name || 'ders-notu.pdf')
     .replace(/[\r\n"/\\:*?<>|]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 110);
-  const cleanMatId = materialId
-    ? materialId.trim().replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 90)
+  const cleanMatId = resolvedMatIdArg
+    ? resolvedMatIdArg.trim().replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 90)
     : `mat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 
   const reportProgress = (pct: number, loaded: number) => {
     try {
-      onProgress?.(Math.min(100, Math.max(0, pct)), loaded);
+      resolvedProgressCb?.(Math.min(100, Math.max(0, pct)), loaded, file.size);
     } catch {
       // Ignore progress reporting errors
     }
@@ -3196,42 +3293,154 @@ export async function uploadLessonPdfFile(
   // Cache full PDF locally in IndexedDB so admin preview needs zero re-fetch
   void saveStaticPdfBlob(cleanMatId, cleanFileName, file).catch(() => {});
 
-  // Direct Cloudflare Worker R2 Upload Integration
-  try {
-    reportProgress(20, Math.round(file.size * 0.2));
-    const workerUrl = `https://inonu-pdf-uploader.icinvpn81.workers.dev/?name=${encodeURIComponent(cleanFileName)}`;
-    const resp = await fetch(workerUrl, {
+  // 1) Cloudflare Worker -> R2 Upload (max 50 MB)
+  let workerErrorCode = '';
+  const MAX_WORKER_BYTES = 50 * 1024 * 1024;
+  if (file.size <= MAX_WORKER_BYTES) {
+    try {
+      reportProgress(16, Math.round(file.size * 0.16));
+      const workerUrl = `${CLOUDFLARE_PDF_WORKER_URL}?name=${encodeURIComponent(cleanFileName)}`;
+      const resp = await fetch(workerUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/pdf',
+          'X-Admin-Secret': secret,
+        },
+        body: file,
+        signal: AbortSignal.timeout(20_000),
+      });
+      const rawText = await resp.text().catch(() => '');
+      let json: { ok?: boolean; url?: string; error?: string } = {};
+      try {
+        json = JSON.parse(rawText) as { ok?: boolean; url?: string; error?: string };
+      } catch {
+        json = {};
+      }
+      if (!json.ok && resp.ok && /hello world/i.test(rawText)) {
+        workerErrorCode = 'WORKER_NOT_DEPLOYED';
+        throw new Error(workerErrorCode);
+      }
+      if (resp.status === 401 || json.error === 'UNAUTHORIZED') {
+        workerErrorCode = 'WORKER_UNAUTHORIZED';
+        throw new Error(workerErrorCode);
+      }
+      if (json.error === 'BUCKET_NOT_BOUND') {
+        workerErrorCode = 'WORKER_BUCKET_NOT_BOUND';
+        throw new Error(workerErrorCode);
+      }
+      if (!resp.ok || !json.ok || !json.url) {
+        workerErrorCode = json.error || 'CLOUDFLARE_UPLOAD_FAILED';
+        throw new Error(workerErrorCode);
+      }
+
+      reportProgress(100, file.size);
+      return {
+        sourceType: 'server',
+        materialId: cleanMatId,
+        url: json.url,
+        fileId: cleanMatId,
+        fileName: cleanFileName,
+        size: file.size,
+        chunkCount: 0,
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (
+        msg === 'WORKER_NOT_DEPLOYED' ||
+        msg === 'WORKER_UNAUTHORIZED' ||
+        msg === 'WORKER_BUCKET_NOT_BOUND' ||
+        msg === 'FILE_TOO_LARGE' ||
+        msg === 'INVALID_PDF_SIGNATURE'
+      ) {
+        workerErrorCode = msg;
+      } else {
+        workerErrorCode = workerErrorCode || 'WORKER_CORS_OR_OFFLINE';
+      }
+      console.warn('Cloudflare Worker upload failed, trying Express backend/fallback:', workerErrorCode, err);
+    }
+  }
+
+  // 2) Express Chunked Server Upload fallback (supports up to 250 MB when full-stack server is running)
+  if (await isApiBackendOnline()) {
+    const totalChunks = Math.max(1, Math.ceil(file.size / SERVER_UPLOAD_CHUNK_BYTES));
+    const initResp = await fetch('/api/lesson-pdf/init', {
       method: 'POST',
       headers: {
-        'Content-Type': 'application/octet-stream',
+        'Content-Type': 'application/json',
         'X-Admin-Secret': secret,
       },
-      body: file,
+      body: JSON.stringify({
+        fileName: cleanFileName,
+        fileSize: file.size,
+        totalChunks,
+      }),
     });
-    const json = (await resp.json().catch(() => ({}))) as {
+    const initJson = (await initResp.json().catch(() => ({}))) as {
       ok?: boolean;
-      url?: string;
+      uploadId?: string;
+      fileId?: string;
       error?: string;
     };
-    if (!resp.ok || !json.ok || !json.url) {
-      throw new Error(json.error || 'CLOUDFLARE_UPLOAD_FAILED');
+    if (!initResp.ok || !initJson.ok || !initJson.uploadId) {
+      throw new Error(initJson.error || (initResp.status === 403 ? 'ADMIN_AUTH_FAILED' : 'BACKEND_OFFLINE'));
+    }
+
+    const uploadId = initJson.uploadId;
+    let uploadedBytes = 0;
+    for (let idx = 0; idx < totalChunks; idx += 1) {
+      const start = idx * SERVER_UPLOAD_CHUNK_BYTES;
+      const end = Math.min(file.size, start + SERVER_UPLOAD_CHUNK_BYTES);
+      const slice = file.slice(start, end);
+      const chunkResp = await fetch('/api/lesson-pdf/chunk', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          'X-Admin-Secret': secret,
+          'X-Upload-Id': uploadId,
+          'X-Chunk-Index': String(idx),
+        },
+        body: slice,
+      });
+      const chunkJson = (await chunkResp.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (!chunkResp.ok || !chunkJson.ok) {
+        throw new Error(chunkJson.error || 'CHUNK_UPLOAD_FAILED');
+      }
+      uploadedBytes = end;
+      const pct = Math.min(95, 10 + Math.round((uploadedBytes / Math.max(1, file.size)) * 85));
+      reportProgress(pct, uploadedBytes);
+    }
+
+    const completeResp = await fetch('/api/lesson-pdf/complete', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Admin-Secret': secret,
+      },
+      body: JSON.stringify({ uploadId }),
+    });
+    const completeJson = (await completeResp.json().catch(() => ({}))) as {
+      ok?: boolean;
+      url?: string;
+      fileId?: string;
+      error?: string;
+    };
+    if (!completeResp.ok || !completeJson.ok || !completeJson.url) {
+      throw new Error(completeJson.error || 'ASSEMBLE_FAILED');
     }
 
     reportProgress(100, file.size);
     return {
       sourceType: 'server',
       materialId: cleanMatId,
-      url: json.url,
-      fileId: cleanMatId,
+      url: completeJson.url,
+      fileId: completeJson.fileId || cleanMatId,
       fileName: cleanFileName,
       size: file.size,
       chunkCount: 0,
     };
-  } catch (err) {
-    console.warn('Cloudflare Worker upload failed, falling back to static local storage:', err);
   }
 
-  // Offline / static preview small-file fallback (<= 1.5 MB)
+  // 3) Static small-file inline fallback (<= 1.5 MB works anywhere even without backend or Worker)
   if (file.size <= 1_500_000) {
     const arrBuf = await file.arrayBuffer();
     const b64 = bytesToB64(new Uint8Array(arrBuf));
@@ -3248,7 +3457,7 @@ export async function uploadLessonPdfFile(
     };
   }
 
-  throw new Error('BACKEND_OFFLINE');
+  throw new Error(workerErrorCode || 'BACKEND_OFFLINE');
 }
 
 export async function downloadLessonMaterialChunks(
@@ -3257,7 +3466,6 @@ export async function downloadLessonMaterialChunks(
   onProgress?: (percent: number, loadedChunks: number, totalChunks: number) => void,
 ): Promise<Blob> {
   const cleanId = String(materialId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 100);
-  const totalChunks = 1;
 
   // 1. Instant local IndexedDB cache check
   try {
@@ -3270,22 +3478,35 @@ export async function downloadLessonMaterialChunks(
     // Ignore IndexedDB failure
   }
 
-  // 2. Fetch directly from Express server if online
+  // 2. Fetch directly from external/R2/Worker URL OR Express server when online
   const matMap = readStaticJson<Record<string, Record<string, unknown>>>('materials', {});
   const savedMat = matMap[cleanId];
-  if (await isApiBackendOnline()) {
+  const rawPdfUrl = typeof savedMat?.pdfUrl === 'string'
+    ? savedMat.pdfUrl
+    : typeof savedMat?.pdf_url === 'string'
+      ? String(savedMat.pdf_url)
+      : '';
+  const isRemoteHttp = /^https?:\/\//i.test(rawPdfUrl);
+  const candidateUrl = isRemoteHttp
+    ? rawPdfUrl
+    : (await isApiBackendOnline())
+      ? rawPdfUrl || `/api/lesson-pdf/${cleanId}`
+      : '';
+
+  if (candidateUrl) {
     try {
-      const pdfUrlStr = typeof savedMat?.pdfUrl === 'string' ? savedMat.pdfUrl : typeof savedMat?.pdf_url === 'string' ? String(savedMat.pdf_url) : `/api/lesson-pdf/${cleanId}`;
-      if (pdfUrlStr) {
-        const dlUrl = pdfUrlStr.includes('?') ? `${pdfUrlStr}&download=1` : `${pdfUrlStr}?download=1`;
-        const resp = await fetch(dlUrl, { cache: 'no-store' });
-        const ct = (resp.headers.get('content-type') || '').toLowerCase();
-        if (resp.ok && !ct.includes('text/html')) {
-          const blob = await resp.blob();
-          void saveStaticPdfBlob(cleanId, `${cleanId}.pdf`, blob).catch(() => {});
-          onProgress?.(100, 1, 1);
-          return blob;
-        }
+      const dlUrl = isRemoteHttp
+        ? candidateUrl
+        : candidateUrl.includes('?')
+          ? `${candidateUrl}&download=1`
+          : `${candidateUrl}?download=1`;
+      const resp = await fetch(dlUrl, { cache: 'no-store' });
+      const ct = (resp.headers.get('content-type') || '').toLowerCase();
+      if (resp.ok && !ct.includes('text/html')) {
+        const blob = await resp.blob();
+        void saveStaticPdfBlob(cleanId, `${cleanId}.pdf`, blob).catch(() => {});
+        onProgress?.(100, 1, 1);
+        return blob;
       }
     } catch {
       // Fallback
@@ -3490,11 +3711,16 @@ export async function deleteLessonMaterial(id: string, adminSecret?: string): Pr
   const secret = resolveAdminWriteSecret(adminSecret);
 
   const map = readStaticJson<Record<string, Record<string, unknown>>>('materials', {});
+  const existingUrl = typeof map[cleanId]?.pdfUrl === 'string' ? String(map[cleanId].pdfUrl) : '';
   if (map[cleanId]) {
     delete map[cleanId];
     writeStaticJson('materials', map);
   }
   emitLocalTopic('materials', { action: 'delete', id: cleanId });
+
+  if (existingUrl) {
+    void deleteServerPdfByUrl(existingUrl, secret);
+  }
 
   if (await isApiBackendOnline()) {
     try {

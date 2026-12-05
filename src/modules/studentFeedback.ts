@@ -10,6 +10,7 @@ let initialized = false;
 let modalOpen = false;
 let activeTab: 'compose' | 'inbox' = 'compose';
 let selectedCategory = 'Ders / Program';
+let lastFbSegRect: { left: number; top: number; width: number; height: number } | null = null;
 
 const DEVICE_SENDER_LS_KEY = 'inonu_anon_sender_key_v1';
 const SEEN_REPLIES_LS_KEY = 'inonu_anon_seen_replies_v1';
@@ -116,7 +117,7 @@ export function initStudentFeedback(): void {
   overlay.setAttribute('aria-hidden', 'true');
   overlay.innerHTML = `
     <div id="studentFeedbackCard" class="fb-card ios-glass" role="dialog" aria-modal="true" aria-labelledby="fbModalTitle">
-      <div class="ai-sheet-grabber-wrap sm:hidden"><span class="bs-grabber"></span></div>
+      <div class="sheet-grabber-wrap sm:hidden"><span class="bs-grabber"></span></div>
       <div class="fb-header">
         <div class="flex items-center gap-2.5 min-w-0">
           <span class="fb-header-icon vibrant-icon-badge vibrant-tone-palette shrink-0">
@@ -131,7 +132,8 @@ export function initStudentFeedback(): void {
       </div>
 
       <div class="px-4 pt-3">
-        <div id="fbTabSeg" class="admin-seg-group w-full grid grid-cols-2">
+        <div id="fbTabSeg" class="admin-seg-group sr-seg-bar w-full grid grid-cols-2">
+          <div id="fbTabSegIndicator" class="segmented-pill-indicator segmented-pill-indicator-blue"></div>
           <button type="button" data-fb-tab="compose" class="admin-seg-chip is-active ios-press text-center">Yeni Mesaj</button>
           <button type="button" data-fb-tab="inbox" class="admin-seg-chip ios-press text-center inline-flex items-center justify-center gap-1.5">
             <span id="lblFbInboxTab">Gönderdiklerim</span>
@@ -153,7 +155,7 @@ export function initStudentFeedback(): void {
             <label id="lblFbMessage" for="fbMessageInput" class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Mesajın</label>
             <span id="fbCharCounter" class="text-[10.5px] font-semibold text-slate-400 tabular-nums">0 / 600</span>
           </div>
-          <textarea id="fbMessageInput" rows="4" maxlength="600" placeholder="İstek, sorun veya önerini yaz..." class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40"></textarea>
+          <textarea id="fbMessageInput" rows="4" maxlength="600" placeholder="İstek, sorun veya önerini yaz..." class="w-full ios-pill-control sr-focus-input rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400"></textarea>
         </div>
 
         <button id="btnSubmitStudentFeedback" type="submit" class="ios-press fb-primary-btn vibrant-cta-btn w-full min-h-[44px] py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition">Anonim Gönder</button>
@@ -253,15 +255,46 @@ export function initStudentFeedback(): void {
       inboxCountBadge.classList.remove('hidden');
       inboxCountBadge.textContent = unread > 0 ? `${unread} yeni` : String(myList.length);
       inboxCountBadge.className = unread > 0
-        ? 'px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-600 text-white shadow-sm tabular-nums'
+        ? 'px-1.5 py-0.5 rounded-full text-[10px] font-bold sr-chip-active shadow-sm tabular-nums'
         : 'px-1.5 py-0.5 rounded-full text-[10px] font-bold vibrant-pill-badge tabular-nums';
     } else {
       inboxCountBadge.classList.add('hidden');
     }
 
+    const fbSegInd = document.getElementById('fbTabSegIndicator');
+    const activeTabBtn = activeTab === 'inbox' ? inboxBtn : composeBtn;
+    if (fbSegInd && activeTabBtn && activeTabBtn.offsetWidth > 0) {
+      const left = activeTabBtn.offsetLeft;
+      const top = activeTabBtn.offsetTop;
+      const width = activeTabBtn.offsetWidth;
+      const height = activeTabBtn.offsetHeight;
+      fbSegInd.style.opacity = '1';
+      if (lastFbSegRect && (lastFbSegRect.left !== left || lastFbSegRect.width !== width)) {
+        fbSegInd.style.transition = 'none';
+        fbSegInd.style.width = `${lastFbSegRect.width}px`;
+        fbSegInd.style.height = `${lastFbSegRect.height}px`;
+        fbSegInd.style.transform = `translate3d(${lastFbSegRect.left}px, ${lastFbSegRect.top}px, 0)`;
+        void fbSegInd.offsetWidth;
+        fbSegInd.style.transition = '';
+        requestAnimationFrame(() => {
+          fbSegInd.style.width = `${width}px`;
+          fbSegInd.style.height = `${height}px`;
+          fbSegInd.style.transform = `translate3d(${left}px, ${top}px, 0)`;
+        });
+      } else {
+        fbSegInd.style.transition = 'none';
+        fbSegInd.style.width = `${width}px`;
+        fbSegInd.style.height = `${height}px`;
+        fbSegInd.style.transform = `translate3d(${left}px, ${top}px, 0)`;
+        void fbSegInd.offsetWidth;
+        fbSegInd.style.transition = '';
+      }
+      lastFbSegRect = { left, top, width, height };
+    }
+
     if (keys.boundToAccount) {
       accountHintEl.innerHTML = `
-        <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-blue-700 dark:text-blue-300">
+        <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold sr-accent-text">
           <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
           <span>${isEn ? 'Linked anonymously to your student account — admin cannot see who you are.' : 'Öğrenci hesabına anonim bağlı — temsilci kimliğini görmez, yanıtları buradan alırsın.'}</span>
         </span>
@@ -311,8 +344,8 @@ export function initStudentFeedback(): void {
                   hasReply
                     ? `<div class="fb-reply-bubble">
                         <div class="flex items-center gap-1.5 mb-1">
-                          <span class="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
-                          <span class="text-[10.5px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300">${isEn ? 'Representative Reply' : 'Temsilci Geri Dönütü'}</span>
+                          <span class="w-1.5 h-1.5 rounded-full sr-chip-active"></span>
+                          <span class="text-[10.5px] font-bold uppercase tracking-wider sr-accent-text">${isEn ? 'Representative Reply' : 'Temsilci Geri Dönütü'}</span>
                         </div>
                         <p class="text-xs font-medium text-slate-800 dark:text-slate-100 leading-relaxed whitespace-pre-wrap break-words">${escapeHtml(fb.adminNote)}</p>
                       </div>`
@@ -333,9 +366,15 @@ export function initStudentFeedback(): void {
   tabSeg.addEventListener('click', (e) => {
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-fb-tab]');
     if (!btn) return;
-    activeTab = btn.getAttribute('data-fb-tab') === 'inbox' ? 'inbox' : 'compose';
+    const nextTab = btn.getAttribute('data-fb-tab') === 'inbox' ? 'inbox' : 'compose';
+    if (nextTab === activeTab) return;
+    activeTab = nextTab;
     getBridge()?.triggerHaptic('selection');
     renderModalUI();
+    const targetPane = nextTab === 'inbox' ? inboxEl : formEl;
+    targetPane.classList.remove('sr-pane-enter-left', 'sr-pane-enter-right');
+    void targetPane.offsetWidth;
+    targetPane.classList.add(nextTab === 'inbox' ? 'sr-pane-enter-right' : 'sr-pane-enter-left');
   });
 
   accountHintEl.addEventListener('click', (e) => {
@@ -366,18 +405,26 @@ export function initStudentFeedback(): void {
       window.clearTimeout(closeAnimTimer);
       closeAnimTimer = null;
     }
+    const cardEl = document.getElementById('studentFeedbackCard');
+    overlay.style.removeProperty('opacity');
+    overlay.style.removeProperty('transition');
+    if (cardEl) {
+      cardEl.style.removeProperty('animation');
+      cardEl.style.removeProperty('transition');
+      cardEl.style.removeProperty('transform');
+      cardEl.classList.remove('is-sheet-dragging', 'is-sheet-snapping', 'is-sheet-dismissing');
+    }
     const myList = getMyFeedbacks();
     const unread = countUnreadReplies(myList);
     activeTab = unread > 0 ? 'inbox' : 'compose';
+    lastFbSegRect = null;
     modalOpen = true;
-    renderModalUI();
     overlay.classList.remove('hidden', 'is-open');
     overlay.setAttribute('aria-hidden', 'false');
     void overlay.offsetWidth;
+    renderModalUI();
     requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        if (modalOpen) overlay.classList.add('is-open');
-      });
+      if (modalOpen) overlay.classList.add('is-open');
     });
     bridge?.syncModalScrollLock();
     bridge?.triggerHaptic('light');
@@ -398,7 +445,7 @@ export function initStudentFeedback(): void {
         overlay.classList.add('hidden');
         getBridge()?.syncModalScrollLock();
       }
-    }, 300);
+    }, 280);
   };
 
   closeBtn.addEventListener('click', closeModal);
@@ -434,7 +481,7 @@ export function initStudentFeedback(): void {
     }
   });
 
-  // 2) Inject clean trigger card inside #viewInfo (Sınav & Bilgi tab)
+  // 2) Inject clean trigger card inside #viewInfo (Sınav & Bilgi tab) if not pre-injected
   const viewInfo = document.getElementById('viewInfo');
   if (viewInfo && !document.getElementById('infoFeedbackCard')) {
     const card = document.createElement('div');
@@ -448,7 +495,7 @@ export function initStudentFeedback(): void {
         <div class="min-w-0">
           <div class="flex items-center gap-2 flex-wrap">
             <h3 id="infoFbCardTitle" class="text-sm font-bold text-slate-900 dark:text-white leading-tight">Temsilciye Anonim İlet</h3>
-            <span id="infoFbReplyBadge" class="hidden px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-600 text-white shadow-sm">1 Yanıt</span>
+            <span id="infoFbReplyBadge" class="hidden px-2 py-0.5 rounded-full text-[10px] font-bold vibrant-pill-badge shadow-sm">1 Yanıt</span>
           </div>
           <p id="infoFbCardSub" class="text-[11.5px] text-slate-500 dark:text-slate-400 mt-0.5">Ders, amfi veya sınav taleplerini anonim ilet</p>
         </div>
@@ -456,7 +503,11 @@ export function initStudentFeedback(): void {
       <button id="btnOpenFeedbackFromInfo" type="button" class="ios-press px-4 py-2 rounded-full vibrant-cta-btn text-xs font-bold shrink-0">Aç</button>
     `;
     viewInfo.appendChild(card);
-    card.querySelector('#btnOpenFeedbackFromInfo')?.addEventListener('click', openModal);
+  }
+  const openFbBtn = document.getElementById('btnOpenFeedbackFromInfo');
+  if (openFbBtn && openFbBtn.dataset.fbBound !== '1') {
+    openFbBtn.dataset.fbBound = '1';
+    openFbBtn.addEventListener('click', openModal);
   }
 
   const syncAll = () => {

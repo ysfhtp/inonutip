@@ -37,7 +37,6 @@ import {
   upsertUserNote,
 } from './src/db/users.ts';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
-import { registerAiAssistantRoutes } from './src/server/aiAssistantRoute.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const MAX_PDF_BYTES = 250 * 1024 * 1024; // 250 MB per PDF
@@ -2615,8 +2614,6 @@ async function startServer() {
     }
     res.json({ ok: true });
   });
-
-  registerAiAssistantRoutes(app, jsonParser);
 
   app.get(['/', '/index.html'], async (_req: Request, res: Response) => {
     try {

@@ -39,7 +39,6 @@ const SHEET_STACK_IDS = [
   'foodDateModal',
   'studentFeedbackModal',
   'pdfArchiveModal',
-  'aiAssistantModal',
   'studyRoomsModal',
 ];
 
@@ -55,7 +54,6 @@ function isSheetOverlayVisible(id: string): boolean {
   if (
     id === 'studentFeedbackModal' ||
     id === 'pdfArchiveModal' ||
-    id === 'aiAssistantModal' ||
     id === 'studyRoomsModal'
   ) {
     return el.classList.contains('is-open');
@@ -63,83 +61,24 @@ function isSheetOverlayVisible(id: string): boolean {
   return true;
 }
 
-function setSheetDragInterpolation(progress: number | null): void {
-  const root = document.documentElement;
-  if (progress === null) {
-    root.classList.remove('ios-sheet-stack-dragging');
-    root.style.removeProperty('--sheet-scale');
-    root.style.removeProperty('--sheet-ty');
-    root.style.removeProperty('--sheet-radius');
-    root.style.removeProperty('--sheet-dim');
-    root.style.removeProperty('--sheet-nav-opacity');
-    return;
-  }
-  const p = Math.max(0, Math.min(1, progress));
-  const baseScale = sheetStackDepth >= 2 ? 0.925 : 0.94;
-  const baseTy = sheetStackDepth >= 2 ? 14 : 10;
-  const baseDim = sheetStackDepth >= 2 ? 0.78 : 0.84;
-
-  const scale = baseScale + (1 - baseScale) * p;
-  const ty = baseTy * (1 - p);
-  const radius = 22 * (1 - p);
-  const dim = baseDim + (1 - baseDim) * p;
-  const navOp = 0.62 + 0.38 * p;
-
-  root.classList.add('ios-sheet-stack-dragging');
-  root.style.setProperty('--sheet-scale', scale.toFixed(4));
-  root.style.setProperty('--sheet-ty', `${ty.toFixed(1)}px`);
-  root.style.setProperty('--sheet-radius', `${radius.toFixed(1)}px`);
-  root.style.setProperty('--sheet-dim', dim.toFixed(3));
-  root.style.setProperty('--sheet-nav-opacity', navOp.toFixed(3));
+function setSheetDragInterpolation(_progress: number | null): void {
+  // Background viewport remains rock-solid during sheet drags; depth is handled cleanly by modal backdrop scrim.
 }
 
 export function syncSheetStackDepth(): void {
-  if (prefersReducedMotion()) return;
-  const root = document.documentElement;
-  const mainEl = document.getElementById('appMain');
-
   let openCount = 0;
   for (const id of SHEET_STACK_IDS) {
     if (isSheetOverlayVisible(id)) openCount += 1;
   }
-
-  const prevDepth = sheetStackDepth;
   sheetStackDepth = openCount;
-
-  if (openCount > 0) {
-    if (sheetClosingTimer) {
-      window.clearTimeout(sheetClosingTimer);
-      sheetClosingTimer = 0;
-    }
-    root.classList.remove('ios-sheet-stack-closing');
-
-    // Anchor #appMain transform-origin to current viewport scroll top on initial recession
-    if (prevDepth === 0 && mainEl) {
-      const scrollY = Math.max(0, window.scrollY || document.documentElement.scrollTop || 0);
-      mainEl.style.setProperty('--sheet-origin-y', `${scrollY}px`);
-    }
-
-    if (!root.classList.contains('ios-sheet-stack-dragging')) {
-      root.style.setProperty('--sheet-scale', openCount >= 2 ? '0.925' : '0.94');
-      root.style.setProperty('--sheet-ty', openCount >= 2 ? '14px' : '10px');
-      root.style.setProperty('--sheet-radius', '22px');
-      root.style.setProperty('--sheet-dim', openCount >= 2 ? '0.78' : '0.84');
-      root.style.setProperty('--sheet-nav-opacity', openCount >= 2 ? '0.52' : '0.62');
-    }
-    root.classList.add('ios-sheet-stack-active');
-  } else if (prevDepth > 0 || root.classList.contains('ios-sheet-stack-active')) {
-    setSheetDragInterpolation(null);
-    root.classList.remove('ios-sheet-stack-active');
-    root.classList.add('ios-sheet-stack-closing');
-    if (sheetClosingTimer) window.clearTimeout(sheetClosingTimer);
-    sheetClosingTimer = window.setTimeout(() => {
-      sheetClosingTimer = 0;
-      if (sheetStackDepth === 0) {
-        root.classList.remove('ios-sheet-stack-closing');
-        if (mainEl) mainEl.style.removeProperty('--sheet-origin-y');
-      }
-    }, 440);
+  if (sheetClosingTimer) {
+    window.clearTimeout(sheetClosingTimer);
+    sheetClosingTimer = 0;
   }
+  const root = document.documentElement;
+  root.classList.remove('ios-sheet-stack-active', 'ios-sheet-stack-closing', 'ios-sheet-stack-dragging');
+  const mainEl = document.getElementById('appMain');
+  if (mainEl) mainEl.style.removeProperty('--sheet-origin-y');
 }
 
 function initSheetStackObserver(): void {
@@ -162,7 +101,7 @@ function initSheetStackObserver(): void {
 
   SHEET_STACK_IDS.forEach((id) => watchModal(document.getElementById(id)));
 
-  // Watch for dynamically mounted module modals (AI Assistant, Study Rooms, PDF Archive, Feedback)
+  // Watch for dynamically mounted module modals (Study Rooms, PDF Archive, Feedback)
   const bodyMo = new MutationObserver((mutations) => {
     let found = false;
     for (const m of mutations) {
@@ -173,7 +112,10 @@ function initSheetStackObserver(): void {
         }
       });
     }
-    if (found) scheduleSync();
+    if (found) {
+      bindUniversalSheetSpecs?.();
+      scheduleSync();
+    }
   });
   bodyMo.observe(document.body, { childList: true });
 }
@@ -195,7 +137,7 @@ function attachSwipeToDismissSheet(spec: SheetSpec): void {
   card.classList.add('ios-sheet-card');
 
   // Inject translucent iOS grab handle pill at top of card (mobile only via CSS) unless card already renders its own grabber
-  let handle = card.querySelector<HTMLDivElement>(':scope > .ios-sheet-grab, :scope > .ai-sheet-grabber-wrap');
+  let handle = card.querySelector<HTMLDivElement>(':scope > .ios-sheet-grab, :scope > .sheet-grabber-wrap');
   if (!handle) {
     handle = document.createElement('div');
     handle.className = 'ios-sheet-grab';
@@ -226,6 +168,7 @@ function attachSwipeToDismissSheet(spec: SheetSpec): void {
   const clearBackdropOverride = () => {
     modal.style.removeProperty('opacity');
     modal.style.removeProperty('transition');
+    modal.style.removeProperty('pointer-events');
   };
 
   const resetCardStyle = () => {
@@ -233,9 +176,10 @@ function attachSwipeToDismissSheet(spec: SheetSpec): void {
       cancelAnimationFrame(dragRaf);
       dragRaf = 0;
     }
-    card.style.animation = '';
-    card.style.transition = '';
-    card.style.transform = '';
+    card.style.removeProperty('animation');
+    card.style.removeProperty('transition');
+    card.style.removeProperty('transform');
+    card.style.removeProperty('opacity');
     clearBackdropOverride();
     card.classList.remove('is-sheet-dragging', 'is-sheet-snapping', 'is-sheet-dismissing');
   };
@@ -244,10 +188,6 @@ function attachSwipeToDismissSheet(spec: SheetSpec): void {
     dragRaf = 0;
     if (!dragging) return;
     card.style.transform = `translate3d(0, ${currentDy.toFixed(1)}px, 0)`;
-    if (sheetStackDepth <= 1) {
-      const denom = Math.max(240, window.innerHeight * 0.44);
-      setSheetDragInterpolation(Math.max(0, currentDy) / denom);
-    }
   };
 
   card.addEventListener(
@@ -256,7 +196,7 @@ function attachSwipeToDismissSheet(spec: SheetSpec): void {
       if (dismissing || window.innerWidth >= 640) return;
       if (!e.touches || e.touches.length !== 1) return;
       const target = e.target as HTMLElement | null;
-      const onHandle = Boolean(target?.closest('.ios-sheet-grab, .ai-sheet-grabber-wrap'));
+      const onHandle = Boolean(target?.closest('.ios-sheet-grab, .sheet-grabber-wrap'));
       if (!onHandle) {
         if (target?.closest('button, a, input, textarea, select, [contenteditable], .snap-x')) return;
         if (!isScrollableAtTop(target)) return;
@@ -318,10 +258,6 @@ function attachSwipeToDismissSheet(spec: SheetSpec): void {
       card.classList.add('is-sheet-dismissing');
       modal.style.transition = 'opacity 0.22s ease';
       setSheetDragInterpolation(null);
-      if (sheetStackDepth <= 1) {
-        document.documentElement.classList.remove('ios-sheet-stack-active');
-        document.documentElement.classList.add('ios-sheet-stack-closing');
-      }
       requestAnimationFrame(() => {
         card.style.transform = 'translate3d(0, 105%, 0)';
         modal.style.opacity = '0';
@@ -350,6 +286,8 @@ function attachSwipeToDismissSheet(spec: SheetSpec): void {
   card.addEventListener('touchcancel', finishDrag, { passive: true });
 }
 
+let bindUniversalSheetSpecs: (() => void) | null = null;
+
 function initUniversalIosSheets(): void {
   const bridge = getBridge();
   if (!bridge) return;
@@ -364,13 +302,11 @@ function initUniversalIosSheets(): void {
     { modalId: 'instructorModal', cardId: 'instructorModalCard', close: () => bridge.closeModalById('instructorModal') },
     { modalId: 'studentFeedbackModal', cardId: 'studentFeedbackCard', close: () => window.__INONU_FEEDBACK__?.close() },
     { modalId: 'pdfArchiveModal', cardId: 'pdfArchiveCard', close: () => window.__INONU_PDF_ARCHIVE__?.close() },
-    { modalId: 'aiAssistantModal', cardId: 'aiAssistantCard', close: () => window.__INONU_AI_ASSISTANT__?.close() },
     { modalId: 'studyRoomsModal', cardId: 'studyRoomsCard', close: () => window.__INONU_STUDY_ROOMS__?.close() },
   ];
 
-  // Bind immediately for static DOM modals, and retry once on next frame for dynamically mounted module modals
-  specs.forEach(attachSwipeToDismissSheet);
-  window.setTimeout(() => specs.forEach(attachSwipeToDismissSheet), 250);
+  bindUniversalSheetSpecs = () => specs.forEach(attachSwipeToDismissSheet);
+  bindUniversalSheetSpecs();
 }
 
 /* ==================== #3: UNIFIED iOS CONTEXT MENU (PEEK & POP + INTEGRATED ADMIN ACTIONS) ==================== */
@@ -542,6 +478,7 @@ function initStudentSlotContextMenu(): {
     backdropEl.style.removeProperty('opacity');
     datePillEl.style.removeProperty('transform');
     datePillEl.style.removeProperty('opacity');
+    peekCardEl.style.removeProperty('animation');
     peekCardEl.style.removeProperty('transition');
     peekCardEl.style.removeProperty('transform');
     peekCardEl.style.removeProperty('opacity');
@@ -784,13 +721,6 @@ function initStudentSlotContextMenu(): {
       label: isEn ? 'Share Lesson' : 'Paylaş',
       icon: '<svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 12v7a2 2 0 002 2h12a2 2 0 002-2v-7M16 6l-4-4-4 4M12 2v13"/></svg>',
       iconTone: 'text-emerald-600 dark:text-emerald-400',
-    });
-
-    rows.push({
-      action: 'ask-ai',
-      label: isEn ? 'Ask AI About Lesson' : 'Yapay Zekaya Sor',
-      icon: '<svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z"/></svg>',
-      iconTone: 'text-indigo-600 dark:text-indigo-400',
     });
 
     if (isAdmin && bridge.runAdminSlotQuickAction) {
@@ -1077,7 +1007,7 @@ function initStudentSlotContextMenu(): {
               : category === 'self'
                 ? 'bg-slate-400 dark:bg-slate-600'
                 : category === 'orientation'
-                  ? 'bg-indigo-500'
+                  ? 'bg-blue-500'
                   : 'bg-blue-500';
 
       const textAccentClass = isCancelled
@@ -1091,7 +1021,7 @@ function initStudentSlotContextMenu(): {
               : category === 'self'
                 ? 'text-slate-500 dark:text-slate-400'
                 : category === 'orientation'
-                  ? 'text-indigo-600 dark:text-indigo-400'
+                  ? 'text-blue-600 dark:text-blue-400'
                   : 'text-blue-600 dark:text-blue-400';
 
       peekCardEl.className = `ios-ctx-peek ios-ctx-peek-slot ios-glass slot-tilt-card rounded-[18px] px-3 py-2 ${isCancelled ? 'slot-card-cancelled' : ''}`;
@@ -1186,13 +1116,6 @@ function initStudentSlotContextMenu(): {
       iconTone: 'text-slate-600 dark:text-slate-300',
     });
 
-    rows.push({
-      action: 'food-ai',
-      label: isEn ? 'Ask AI Nutrition Info' : "Besin Değerini AI'a Sor",
-      icon: '<svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z"/></svg>',
-      iconTone: 'text-indigo-600 dark:text-indigo-400',
-    });
-
     menuEl.innerHTML = `<div class="ios-ctx-pane">${renderRowsHtml(rows, isEn)}</div>`;
     revealOverlay(originEl);
   };
@@ -1266,11 +1189,6 @@ function initStudentSlotContextMenu(): {
         }
       } else if (action === 'instructor' && slot.instructor) {
         bridge.openInstructorModalByName(slot.instructor, originEl);
-      } else if (action === 'ask-ai') {
-        const prompt = isEn
-          ? `Summarize key medical concepts for the lesson "${slot.title}"${slot.instructor ? ` by ${slot.instructor}` : ''}.`
-          : `"${slot.title}"${slot.instructor ? ` (${slot.instructor})` : ''} dersinin temel kavramlarını özetler misin?`;
-        window.__INONU_AI_ASSISTANT__?.ask(prompt);
       } else if (action === 'share') {
         const text = [
           [slot.date, slot.time].filter(Boolean).join(' • '),
@@ -1329,11 +1247,6 @@ function initStudentSlotContextMenu(): {
         } catch {
           bridge.showToast(isEn ? 'Could not copy' : 'Kopyalanamadı');
         }
-      } else if (action === 'food-ai') {
-        const prompt = isEn
-          ? `Give a brief nutrition breakdown (protein, carbs, fat, study energy) for "${dish.title}"${dish.calories ? ` (${dish.calories})` : ''}.`
-          : `"${dish.title}"${dish.calories ? ` (${dish.calories})` : ''} yemeğinin yaklaşık protein/karbonhidrat/yağ dengesini ve ders çalışma enerjisi açısından kısa değerlendirmesini yazar mısın?`;
-        window.__INONU_AI_ASSISTANT__?.ask(prompt);
       }
     }
   });
@@ -1363,5 +1276,6 @@ export function initIosEnhancements(): void {
     openFoodDishMenu: ctxMenu.openFood,
     closeStudentSlotMenu: () => ctxMenu.close(),
     syncSheetStackDepth,
+    refreshSheetBindings: () => bindUniversalSheetSpecs?.(),
   };
 }

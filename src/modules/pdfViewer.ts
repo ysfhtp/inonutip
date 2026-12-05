@@ -1,0 +1,289 @@
+import * as pdfjsLib from 'pdfjs-dist';
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import { getBridge } from './bridge.ts';
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+
+interface PdfViewerOpenOptions {
+  blob?: Blob;
+  url?: string;
+  title?: string;
+  fileName?: string;
+  onDownload?: () => void;
+}
+
+let initialized = false;
+let modalOpen = false;
+let currentDoc: pdfjsLib.PDFDocumentProxy | null = null;
+let currentScale = 1.15;
+let currentOpts: PdfViewerOpenOptions | null = null;
+let renderGeneration = 0;
+
+function ensureViewerModal(): HTMLElement {
+  const existing = document.getElementById('pdfViewerModal');
+  if (existing) return existing;
+
+  const overlay = document.createElement('div');
+  overlay.id = 'pdfViewerModal';
+  overlay.className = 'fb-overlay pdf-viewer-overlay hidden';
+  overlay.setAttribute('aria-hidden', 'true');
+  overlay.innerHTML = `
+    <div id="pdfViewerCard" class="pdf-viewer-card ios-glass" role="dialog" aria-modal="true" aria-labelledby="pdfViewerTitle">
+      <div class="pdf-viewer-topbar">
+        <div class="min-w-0 flex-1">
+          <h3 id="pdfViewerTitle" class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">PDF Önizleme</h3>
+          <p id="pdfViewerMeta" class="text-[10.5px] text-slate-500 dark:text-slate-400 truncate tabular-nums">Yükleniyor...</p>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="btnPdfZoomOut" type="button" class="ios-press min-w-[36px] min-h-[36px] rounded-full ios-pill-control text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center justify-center" aria-label="Küçült">−</button>
+          <span id="pdfViewerZoomVal" class="text-[11px] font-bold text-slate-600 dark:text-slate-300 tabular-nums min-w-[40px] text-center">100%</span>
+          <button id="btnPdfZoomIn" type="button" class="ios-press min-w-[36px] min-h-[36px] rounded-full ios-pill-control text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center justify-center" aria-label="Büyüt">+</button>
+          <button id="btnPdfViewerDownload" type="button" class="ios-press min-h-[36px] px-3 rounded-full vibrant-cta-btn text-[11px] font-bold flex items-center gap-1.5">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+            <span id="lblPdfViewerDownload">İndir</span>
+          </button>
+          <button id="btnClosePdfViewer" type="button" class="ios-press w-9 h-9 rounded-full ios-pill-control text-slate-500 dark:text-slate-300 flex items-center justify-center" aria-label="Kapat">✕</button>
+        </div>
+      </div>
+      <div id="pdfViewerPages" class="pdf-viewer-pages"></div>
+    </div>
+  `;
+  document.body.appendChild(overlay);
+  return overlay;
+}
+
+function updateLabels(): void {
+  const isEn = getBridge()?.getState().lang === 'en';
+  const dlLabel = document.getElementById('lblPdfViewerDownload');
+  if (dlLabel) dlLabel.textContent = isEn ? 'Download' : 'İndir';
+}
+
+async function disposePdfDoc(doc: pdfjsLib.PDFDocumentProxy | null): Promise<void> {
+  if (!doc) return;
+  try {
+    await doc.cleanup();
+  } catch {
+    // ignore cleanup error
+  }
+  const maybeDestroy = (doc as unknown as { destroy?: () => Promise<void> | void }).destroy;
+  if (typeof maybeDestroy === 'function') {
+    try {
+      await maybeDestroy.call(doc);
+    } catch {
+      // ignore destroy error
+    }
+  }
+}
+
+function closePdfViewer(): void {
+  if (!modalOpen) return;
+  modalOpen = false;
+  renderGeneration += 1;
+  const overlay = document.getElementById('pdfViewerModal');
+  if (overlay) {
+    overlay.classList.remove('is-open');
+    overlay.setAttribute('aria-hidden', 'true');
+    window.setTimeout(() => {
+      if (!modalOpen) {
+        overlay.classList.add('hidden');
+        const pagesEl = document.getElementById('pdfViewerPages');
+        if (pagesEl) pagesEl.innerHTML = '';
+        if (currentDoc) {
+          void disposePdfDoc(currentDoc);
+          currentDoc = null;
+        }
+        getBridge()?.syncModalScrollLock();
+      }
+    }, 260);
+  }
+  window.__INONU_BACK_NAV__?.sync('close');
+  getBridge()?.syncModalScrollLock();
+}
+
+async function renderAllPages(doc: pdfjsLib.PDFDocumentProxy, gen: number): Promise<void> {
+  const pagesEl = document.getElementById('pdfViewerPages');
+  const metaEl = document.getElementById('pdfViewerMeta');
+  const zoomEl = document.getElementById('pdfViewerZoomVal');
+  if (!pagesEl) return;
+
+  const isEn = getBridge()?.getState().lang === 'en';
+  const total = doc.numPages;
+  if (metaEl) {
+    metaEl.textContent = isEn ? `${total} page${total > 1 ? 's' : ''}` : `${total} sayfa`;
+  }
+  if (zoomEl) {
+    zoomEl.textContent = `${Math.round((currentScale / 1.15) * 100)}%`;
+  }
+
+  pagesEl.innerHTML = '';
+  const maxWidth = Math.max(260, pagesEl.clientWidth - 24);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  for (let p = 1; p <= total; p += 1) {
+    if (!modalOpen || gen !== renderGeneration) return;
+    const page = await doc.getPage(p);
+    if (!modalOpen || gen !== renderGeneration) return;
+
+    const baseViewport = page.getViewport({ scale: 1 });
+    const fitScale = (maxWidth / baseViewport.width) * (currentScale / 1.15);
+    const renderViewport = page.getViewport({ scale: fitScale * dpr });
+
+    const wrap = document.createElement('div');
+    wrap.className = 'pdf-viewer-page-wrap';
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.floor(renderViewport.width);
+    canvas.height = Math.floor(renderViewport.height);
+    canvas.style.width = `${Math.floor(renderViewport.width / dpr)}px`;
+    canvas.style.height = `${Math.floor(renderViewport.height / dpr)}px`;
+    canvas.className = 'pdf-viewer-canvas';
+
+    const pageTag = document.createElement('span');
+    pageTag.className = 'pdf-viewer-page-num tabular-nums';
+    pageTag.textContent = `${p} / ${total}`;
+
+    wrap.appendChild(canvas);
+    wrap.appendChild(pageTag);
+    pagesEl.appendChild(wrap);
+
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      await page.render({ canvasContext: ctx, viewport: renderViewport, canvas }).promise;
+    }
+  }
+}
+
+export async function openPdfPreview(opts: PdfViewerOpenOptions): Promise<void> {
+  initPdfViewer();
+  const overlay = ensureViewerModal();
+  const titleEl = document.getElementById('pdfViewerTitle');
+  const metaEl = document.getElementById('pdfViewerMeta');
+  const pagesEl = document.getElementById('pdfViewerPages');
+  const isEn = getBridge()?.getState().lang === 'en';
+
+  currentOpts = opts;
+  currentScale = 1.15;
+  renderGeneration += 1;
+  const gen = renderGeneration;
+
+  if (currentDoc) {
+    void disposePdfDoc(currentDoc);
+    currentDoc = null;
+  }
+
+  if (titleEl) titleEl.textContent = opts.title || opts.fileName || 'PDF';
+  if (metaEl) metaEl.textContent = isEn ? 'Loading document...' : 'PDF yükleniyor...';
+  if (pagesEl) {
+    pagesEl.innerHTML = `
+      <div class="w-full max-w-lg mx-auto space-y-3 py-6">
+        <div class="skeleton-shimmer h-56 rounded-2xl"></div>
+        <div class="skeleton-shimmer h-56 rounded-2xl"></div>
+      </div>
+    `;
+  }
+
+  updateLabels();
+  modalOpen = true;
+  overlay.classList.remove('hidden', 'is-open');
+  overlay.setAttribute('aria-hidden', 'false');
+  void overlay.offsetWidth;
+  requestAnimationFrame(() => {
+    if (modalOpen) overlay.classList.add('is-open');
+  });
+  getBridge()?.syncModalScrollLock();
+  window.__INONU_BACK_NAV__?.sync('open');
+
+  try {
+    let source: Parameters<typeof pdfjsLib.getDocument>[0];
+    if (opts.blob) {
+      const buf = await opts.blob.arrayBuffer();
+      source = { data: new Uint8Array(buf) };
+    } else if (opts.url) {
+      source = { url: opts.url };
+    } else {
+      throw new Error('NO_PDF_SOURCE');
+    }
+
+    const loadingTask = pdfjsLib.getDocument(source);
+    const doc = await loadingTask.promise;
+    if (!modalOpen || gen !== renderGeneration) {
+      void disposePdfDoc(doc);
+      return;
+    }
+    currentDoc = doc;
+    await renderAllPages(doc, gen);
+  } catch (err) {
+    console.warn('In-app PDF preview failed:', err);
+    if (!modalOpen || gen !== renderGeneration) return;
+    if (metaEl) metaEl.textContent = isEn ? 'Preview unavailable' : 'Önizleme açılamadı';
+    if (pagesEl) {
+      pagesEl.innerHTML = `
+        <div class="ios-pill-control rounded-2xl p-6 max-w-sm mx-auto text-center space-y-3 my-8">
+          <p class="text-xs font-bold text-slate-800 dark:text-slate-100">${
+            isEn ? 'Could not render PDF inline.' : 'Bu PDF uygulama içinde önizlenemedi.'
+          }</p>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400">${
+            isEn
+              ? 'You can download or open it externally using the button below.'
+              : 'Aşağıdaki buton ile dosyayı cihazınıza indirip açabilirsiniz.'
+          }</p>
+          <button id="btnPdfFallbackDownload" type="button" class="ios-press px-4 py-2 rounded-full vibrant-cta-btn text-xs font-bold">
+            ${isEn ? 'Download / Open PDF' : 'PDF İndir / Aç'}
+          </button>
+        </div>
+      `;
+      pagesEl.querySelector('#btnPdfFallbackDownload')?.addEventListener('click', () => {
+        if (currentOpts?.onDownload) currentOpts.onDownload();
+        else if (currentOpts?.url) window.open(currentOpts.url, '_blank', 'noopener');
+      });
+    }
+  }
+}
+
+export function initPdfViewer(): void {
+  if (initialized) return;
+  initialized = true;
+  const overlay = ensureViewerModal();
+
+  document.getElementById('btnClosePdfViewer')?.addEventListener('click', closePdfViewer);
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) closePdfViewer();
+  });
+
+  document.getElementById('btnPdfZoomIn')?.addEventListener('click', () => {
+    if (!currentDoc || currentScale >= 2.3) return;
+    currentScale = Math.min(2.3, currentScale + 0.2);
+    renderGeneration += 1;
+    void renderAllPages(currentDoc, renderGeneration);
+  });
+
+  document.getElementById('btnPdfZoomOut')?.addEventListener('click', () => {
+    if (!currentDoc || currentScale <= 0.75) return;
+    currentScale = Math.max(0.75, currentScale - 0.2);
+    renderGeneration += 1;
+    void renderAllPages(currentDoc, renderGeneration);
+  });
+
+  document.getElementById('btnPdfViewerDownload')?.addEventListener('click', () => {
+    if (currentOpts?.onDownload) {
+      currentOpts.onDownload();
+    } else if (currentOpts?.blob) {
+      const a = document.createElement('a');
+      const u = URL.createObjectURL(currentOpts.blob);
+      a.href = u;
+      a.download = currentOpts.fileName || 'ders-notu.pdf';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(u), 2000);
+    } else if (currentOpts?.url) {
+      window.open(currentOpts.url, '_blank', 'noopener');
+    }
+  });
+
+  window.addEventListener('inonu-ui-sync', updateLabels);
+
+  window.__INONU_PDF_VIEWER__ = {
+    open: openPdfPreview,
+    close: closePdfViewer,
+  };
+}
