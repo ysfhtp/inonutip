@@ -622,7 +622,11 @@ export function initInonuApp() {
     const toast = document.getElementById('toastBanner');
     const text = String(msg || '').trim();
     if (!toast || !text) return;
-    if (/(hata|başarısız|silinemedi|yüklenemedi|kaydedilemedi|kota|quota|failed|error|yetkisiz|reddedildi|ulaşılamadı)/i.test(text)) {
+    const isBenignConfirmToast = /(temizlendi|kopyalandı|yenilendi|sıfırlandı|cleared|copied|refreshed)/i.test(text);
+    if (
+      !isBenignConfirmToast &&
+      /(hata|başarısız|silinemedi|yüklenemedi|kaydedilemedi|kota|quota|failed|error|yetkisiz|reddedildi|ulaşılamadı)/i.test(text)
+    ) {
       window.__INONU_ERRORS__?.report({
         source: 'Arayüz Bildirimi',
         action: 'İşlem Hatası',
@@ -2042,6 +2046,7 @@ export function initInonuApp() {
   let activeInstructorTimeFilter: 'all' | 'upcoming' | 'past' = 'all';
   let activeInstructorCommitteeFilter: number | null = null;
   let activeInstructorSearchQuery = '';
+  let activeAvesisLookupKey = '';
 
   function extractInstructorTitleAndInitials(rawName: string, isEn: boolean) {
     const clean = String(rawName || '').trim();
@@ -2081,9 +2086,25 @@ export function initInonuApp() {
       activeInstructorTimeFilter = 'all';
       activeInstructorCommitteeFilter = null;
       activeInstructorSearchQuery = '';
+      activeAvesisLookupKey = '';
     }
 
     const isEn = state.lang === 'en';
+    const avesisApi = window.__INONU_AVESIS__;
+    const avesisProfile = modalMode === 'instructor' ? avesisApi?.getSync(cleanVal) || null : null;
+    if (modalMode === 'instructor' && !avesisProfile && avesisApi && activeAvesisLookupKey !== cleanVal) {
+      activeAvesisLookupKey = cleanVal;
+      void avesisApi.find(cleanVal).then((loadedProf) => {
+        if (
+          loadedProf &&
+          activeDetailModalMode === 'instructor' &&
+          activeDetailModalValue === cleanVal
+        ) {
+          renderSlotDetailModalContent('instructor', cleanVal, false);
+        }
+      });
+    }
+
     const normTarget = cleanVal.toLocaleLowerCase('tr-TR');
     const days = getScheduleDays();
     const matches: Array<{ day: any; slot: any }> = [];
@@ -2111,28 +2132,67 @@ export function initInonuApp() {
     const avatarEl = document.getElementById('instructorModalAvatar');
     const badgeEl = document.getElementById('instructorModalBadge');
     const titleEl = document.getElementById('instructorModalTitle');
+    const subtitleEl = document.getElementById('instructorModalSubtitle');
     const metaEl = document.getElementById('instructorModalMeta');
     const nextBannerEl = document.getElementById('instructorNextBanner');
+    const avesisHeaderLinkEl = document.getElementById('instructorAvesisHeaderLink') as HTMLAnchorElement | null;
+    const avesisLinkTextEl = document.getElementById('instructorAvesisLinkText');
     const searchBtnEl = document.getElementById('btnInstructorShowInSearch');
     const summaryEl = document.getElementById('instructorProfileSummary');
     const filterBarEl = document.getElementById('instructorFilterBar');
     const listEl = document.getElementById('instructorLessonsList');
 
-    const { badge: parsedTitleBadge, initials } = extractInstructorTitleAndInitials(cleanVal, isEn);
+    const displayName =
+      avesisProfile && avesisApi
+        ? avesisApi.formatName(avesisProfile) || cleanVal
+        : cleanVal;
+    const { badge: parsedTitleBadge, initials } = extractInstructorTitleAndInitials(displayName, isEn);
 
     if (avatarEl) {
-      avatarEl.textContent = modalMode === 'code' ? cleanVal.slice(0, 3).toLocaleUpperCase('tr-TR') : initials;
+      avatarEl.textContent =
+        modalMode === 'code' ? cleanVal.slice(0, 3).toLocaleUpperCase('tr-TR') : initials;
     }
+
     if (badgeEl) {
-      badgeEl.textContent = modalMode === 'code'
-        ? (isEn ? 'Course Code' : 'Ders Kodu')
-        : parsedTitleBadge;
+      if (modalMode === 'code') {
+        badgeEl.textContent = isEn ? 'Course Code' : 'Ders Kodu';
+      } else if (avesisProfile) {
+        badgeEl.textContent =
+          (isEn ? avesisProfile.titleEn || avesisProfile.titleTr : avesisProfile.titleTr) ||
+          parsedTitleBadge;
+      } else {
+        badgeEl.textContent = parsedTitleBadge;
+      }
     }
-    if (titleEl) titleEl.textContent = cleanVal;
+    if (titleEl) titleEl.textContent = displayName;
+    if (subtitleEl) {
+      const deptLine =
+        modalMode === 'instructor' && avesisProfile && avesisApi
+          ? avesisApi.buildDepartmentLine(avesisProfile)
+          : '';
+      if (deptLine) {
+        subtitleEl.textContent = deptLine;
+        subtitleEl.classList.remove('hidden');
+      } else {
+        subtitleEl.textContent = '';
+        subtitleEl.classList.add('hidden');
+      }
+    }
     if (metaEl) {
       metaEl.textContent = isEn
         ? `${matches.length} ${matches.length === 1 ? 'Hour' : 'Hours'} • EN`
         : `${matches.length} Ders Saati • TR`;
+    }
+    if (avesisHeaderLinkEl) {
+      if (modalMode === 'instructor' && avesisProfile?.url) {
+        avesisHeaderLinkEl.href = avesisProfile.url;
+        if (avesisLinkTextEl) {
+          avesisLinkTextEl.textContent = isEn ? 'Open AVESİS Profile' : 'AVESİS Profilini Aç';
+        }
+        avesisHeaderLinkEl.classList.remove('hidden');
+      } else {
+        avesisHeaderLinkEl.classList.add('hidden');
+      }
     }
     if (searchBtnEl) {
       searchBtnEl.textContent = isEn ? 'Show in Search' : 'Aramada Göster';
@@ -4325,43 +4385,6 @@ export function initInonuApp() {
       resultsContainer.appendChild(frag);
     }
 
-    // Render Cafeteria Menus
-    if (showSpotlightExtras && (activeCat === 'all' || activeCat === 'food') && foodMatches.length > 0) {
-      renderedAnything = true;
-      appendSectionHeader(isEn ? 'Cafeteria Menus' : 'Yemekhane Menüleri', foodMatches.length, 'food');
-      const limit = activeCat === 'all' ? 4 : 40;
-      const frag = document.createDocumentFragment();
-      for (let i = 0; i < Math.min(limit, foodMatches.length); i++) {
-        const fm = foodMatches[i];
-        const preview = (q ? fm.dishes : fm.allDishes).slice(0, 3).join(' • ');
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'ios-glass spotlight-card';
-        btn.setAttribute('data-search-key', `food:${fm.iso}`);
-        btn.innerHTML = `
-          <span class="spotlight-card-icon vibrant-tone-amber">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 14h18M5 14a7 7 0 0114 0M12 4v3"></path></svg>
-          </span>
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center justify-between gap-2">
-              <p class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">${escapeHtml(fm.dateLbl)}</p>
-              ${fm.totalKcal > 0 ? `<span class="text-[10px] font-bold text-amber-600 dark:text-amber-300 tabular-nums shrink-0">${fm.totalKcal} kcal</span>` : ''}
-            </div>
-            <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${escapeHtml(preview)}</p>
-          </div>
-        `;
-        btn.addEventListener('click', () => {
-          triggerHaptic('selection');
-          if (q.length >= 2) addRecentSearch(q);
-          state.foodDateISO = fm.iso;
-          state.foodViewMode = 'daily';
-          switchTab('food', true);
-        });
-        frag.appendChild(btn);
-      }
-      resultsContainer.appendChild(frag);
-    }
-
     // Render Lessons (with fast lazy infinite scroll!)
     const shouldRenderLessons = activeCat === 'all' || activeCat === 'lessons';
     if (shouldRenderLessons && lessonMatches.length > 0) {
@@ -4453,6 +4476,43 @@ export function initInonuApp() {
         };
         window.addEventListener('scroll', searchLazyScrollHandler, { passive: true });
       }
+    }
+
+    // Render Cafeteria Menus (always pinned at the very bottom of search results)
+    if (showSpotlightExtras && (activeCat === 'all' || activeCat === 'food') && foodMatches.length > 0) {
+      renderedAnything = true;
+      appendSectionHeader(isEn ? 'Cafeteria Menus' : 'Yemekhane Menüleri', foodMatches.length, 'food');
+      const limit = activeCat === 'all' ? 4 : 40;
+      const frag = document.createDocumentFragment();
+      for (let i = 0; i < Math.min(limit, foodMatches.length); i++) {
+        const fm = foodMatches[i];
+        const preview = (q ? fm.dishes : fm.allDishes).slice(0, 3).join(' • ');
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'ios-glass spotlight-card';
+        btn.setAttribute('data-search-key', `food:${fm.iso}`);
+        btn.innerHTML = `
+          <span class="spotlight-card-icon vibrant-tone-amber">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 14h18M5 14a7 7 0 0114 0M12 4v3"></path></svg>
+          </span>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center justify-between gap-2">
+              <p class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">${escapeHtml(fm.dateLbl)}</p>
+              ${fm.totalKcal > 0 ? `<span class="text-[10px] font-bold text-amber-600 dark:text-amber-300 tabular-nums shrink-0">${fm.totalKcal} kcal</span>` : ''}
+            </div>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${escapeHtml(preview)}</p>
+          </div>
+        `;
+        btn.addEventListener('click', () => {
+          triggerHaptic('selection');
+          if (q.length >= 2) addRecentSearch(q);
+          state.foodDateISO = fm.iso;
+          state.foodViewMode = 'daily';
+          switchTab('food', true);
+        });
+        frag.appendChild(btn);
+      }
+      resultsContainer.appendChild(frag);
     }
 
     if (!renderedAnything) {
@@ -7193,10 +7253,43 @@ export function initInonuApp() {
     return !session;
   }
 
+  function storeAdminPasswordCredential(password: string) {
+    const cleanPwd = String(password || '').trim();
+    if (!cleanPwd || typeof window === 'undefined' || typeof navigator === 'undefined') return;
+    try {
+      const Ctor = (window as unknown as {
+        PasswordCredential?: new (data: { id: string; name?: string; password: string }) => Credential;
+      }).PasswordCredential;
+      if (typeof Ctor === 'function' && navigator.credentials && typeof navigator.credentials.store === 'function') {
+        const cred = new Ctor({
+          id: 'inonu-tip-admin',
+          name: 'İnönü Tıp Yönetici',
+          password: cleanPwd,
+        });
+        void navigator.credentials.store(cred).catch(() => undefined);
+      }
+    } catch {
+      // Ignore browsers without Credential Management API
+    }
+  }
+
+  function syncAdminPwdFormFieldState(visible: boolean) {
+    const userInp = document.getElementById('adminNewPwdUsernameInput') as HTMLInputElement | null;
+    const pwdInp = document.getElementById('adminNewPwdInput') as HTMLInputElement | null;
+    if (userInp) userInp.disabled = !visible;
+    if (pwdInp) {
+      pwdInp.disabled = !visible;
+      if (!visible) pwdInp.value = '';
+    }
+  }
+
   function syncAuthStepUI() {
     const loc = I18N[state.lang];
     const idWrap = document.getElementById('authStudentIdWrap');
     const pwdWrap = document.getElementById('authAdminPasswordWrap');
+    const idInp = document.getElementById('authStudentIdInput') as HTMLInputElement | null;
+    const userInp = document.getElementById('authAdminUsernameInput') as HTMLInputElement | null;
+    const pwdInp = document.getElementById('authAdminPasswordInput') as HTMLInputElement | null;
     const subtitleEl = document.getElementById('authSubtitle');
     const submitEl = document.getElementById('btnAuthSubmit');
     const backBtnEl = document.getElementById('btnAuthBackToId');
@@ -7206,6 +7299,9 @@ export function initInonuApp() {
 
     if (idWrap) idWrap.classList.toggle('hidden', isPwdStep);
     if (pwdWrap) pwdWrap.classList.toggle('hidden', !isPwdStep);
+    if (idInp) idInp.disabled = isPwdStep;
+    if (userInp) userInp.disabled = !isPwdStep;
+    if (pwdInp) pwdInp.disabled = !isPwdStep;
     if (subtitleEl) {
       subtitleEl.textContent = isPwdStep
         ? loc.authAdminStepSubtitle
@@ -8660,6 +8756,14 @@ export function initInonuApp() {
     const bar = document.getElementById('adminReunlockBar');
     if (!bar) return;
     bar.classList.add('hidden');
+    const isHidden = bar.classList.contains('hidden');
+    const uInp = document.getElementById('adminUnlockUsernameInput') as HTMLInputElement | null;
+    const pInp = document.getElementById('adminUnlockPwdInput') as HTMLInputElement | null;
+    if (uInp) uInp.disabled = isHidden;
+    if (pInp) {
+      pInp.disabled = isHidden;
+      if (isHidden) pInp.value = '';
+    }
   }
 
   const GH_PUBLISH_STORE_KEY = 'inonu_tip_gh_publish_v1';
@@ -9347,8 +9451,10 @@ export function initInonuApp() {
       }
     }
     if (pSet) {
-      pSet.classList.toggle('hidden', nextTab !== 'site-settings');
-      if (nextTab === 'site-settings') {
+      const showSiteSettings = nextTab === 'site-settings';
+      pSet.classList.toggle('hidden', !showSiteSettings);
+      syncAdminPwdFormFieldState(showSiteSettings);
+      if (showSiteSettings) {
         replayAdminPaneEnter(pSet, dir);
         pSet.querySelectorAll('.site-settings-section, .admin-glass-section').forEach((el, idx) => {
           const hEl = el as HTMLElement;
@@ -11605,6 +11711,7 @@ export function initInonuApp() {
   }
 
   function closeAdminModal() {
+    syncAdminPwdFormFieldState(false);
     const cardEl = document.getElementById('adminModalCard');
     const overlayEl = document.getElementById('adminModal');
     if (cardEl) {
@@ -12105,9 +12212,11 @@ export function initInonuApp() {
         if (submitBtn) submitBtn.disabled = true;
 
         let verifiedAdminSecret = '';
+        let verifiedAdminPwdVal = '';
         try {
           if (isAdminAttempt) {
             const pwdVal = authPwdInputEl ? authPwdInputEl.value : '';
+            verifiedAdminPwdVal = pwdVal;
             if (!pwdVal) {
               showAuthError(loc.authErrAdminPwdRequired);
               if (authPwdInputEl) authPwdInputEl.focus();
@@ -12235,6 +12344,9 @@ export function initInonuApp() {
             adminSecret: (isAdminAttempt && verifiedAdminSecret) ? verifiedAdminSecret : '',
             at: Date.now()
           });
+          if (isAdminAttempt && verifiedAdminPwdVal) {
+            storeAdminPasswordCredential(verifiedAdminPwdVal);
+          }
           cloudStartupSyncDoneForHash = match.hash;
 
           if (resolvedCloudPrefs === null) {
@@ -12785,139 +12897,7 @@ export function initInonuApp() {
       });
     }
 
-    // Feature 4: Mobile Bottom-Sheet Swipe-to-Dismiss (zero-repaint GPU compositor glide)
-    (() => {
-      const sheetCard = document.getElementById('adminModalCard');
-      const sheetOverlay = document.getElementById('adminModal');
-      const scrollBody = document.getElementById('adminModalScrollBody');
-      if (!sheetCard || !sheetOverlay || sheetCard.dataset.iosSheetBound === '1') return;
-
-      let tracking = false;
-      let dragging = false;
-      let dismissing = false;
-      let startX = 0;
-      let startY = 0;
-      let startTime = 0;
-      let currentDy = 0;
-      let dragRaf = 0;
-
-      const isInnerScrollAtTop = (targetEl) => {
-        if (scrollBody && scrollBody.scrollTop > 2) return false;
-        let node = targetEl;
-        while (node && node !== sheetCard) {
-          if (node.scrollTop > 2) return false;
-          node = node.parentElement;
-        }
-        return true;
-      };
-
-      const clearSheetDragStyles = () => {
-        if (dragRaf) {
-          cancelAnimationFrame(dragRaf);
-          dragRaf = 0;
-        }
-        sheetCard.classList.remove('is-dragging', 'is-snapping-back', 'is-dismissing');
-        sheetCard.style.removeProperty('animation');
-        sheetCard.style.removeProperty('transition');
-        sheetCard.style.removeProperty('transform');
-        sheetOverlay.style.removeProperty('opacity');
-        sheetOverlay.style.removeProperty('transition');
-      };
-
-      const flushDragTransform = () => {
-        dragRaf = 0;
-        if (!dragging) return;
-        sheetCard.style.transform = `translate3d(0, ${currentDy.toFixed(1)}px, 0)`;
-      };
-
-      const onTouchStart = (e) => {
-        if (dismissing || window.innerWidth >= 640) return;
-        if (!e.touches || e.touches.length !== 1) return;
-        const targetEl = e.target;
-        const onHandle = Boolean(targetEl && typeof targetEl.closest === 'function' && targetEl.closest('#adminSheetHandle, #adminModalHeader'));
-        if (!onHandle) {
-          if (targetEl && typeof targetEl.closest === 'function' && targetEl.closest('button, input, textarea, select, a, [contenteditable]')) return;
-          if (!isInnerScrollAtTop(targetEl)) return;
-        } else if (targetEl && typeof targetEl.closest === 'function' && targetEl.closest('button, a')) {
-          return;
-        }
-        tracking = true;
-        dragging = false;
-        startX = e.touches[0].clientX;
-        startY = e.touches[0].clientY;
-        startTime = Date.now();
-        currentDy = 0;
-      };
-
-      const onTouchMove = (e) => {
-        if (!tracking || dismissing || !e.touches || e.touches.length !== 1) return;
-        const dx = Math.abs(e.touches[0].clientX - startX);
-        const dy = e.touches[0].clientY - startY;
-        if (!dragging) {
-          if (Math.abs(dy) < 5 && dx < 5) return;
-          if (dx > Math.abs(dy) * 0.9 || dy < -5) {
-            tracking = false;
-            return;
-          }
-          dragging = true;
-          sheetCard.classList.remove('is-snapping-back', 'is-dismissing');
-          sheetCard.classList.add('is-dragging');
-        }
-        if (dy <= 0) {
-          currentDy = dy * 0.14;
-        } else {
-          currentDy = dy;
-          if (e.cancelable) e.preventDefault();
-        }
-        if (!dragRaf) {
-          dragRaf = requestAnimationFrame(flushDragTransform);
-        }
-      };
-
-      const onTouchEnd = () => {
-        tracking = false;
-        if (!dragging) return;
-        dragging = false;
-        if (dragRaf) {
-          cancelAnimationFrame(dragRaf);
-          dragRaf = 0;
-          sheetCard.style.transform = `translate3d(0, ${currentDy.toFixed(1)}px, 0)`;
-        }
-        sheetCard.classList.remove('is-dragging');
-        const elapsed = Math.max(1, Date.now() - startTime);
-        const velocity = currentDy / elapsed;
-        if (currentDy > 86 || (currentDy > 38 && velocity > 0.4)) {
-          dismissing = true;
-          triggerHaptic('light');
-          sheetCard.classList.add('is-dismissing');
-          sheetOverlay.style.transition = 'opacity 0.19s ease';
-          requestAnimationFrame(() => {
-            sheetCard.style.transform = 'translate3d(0, 105%, 0)';
-            sheetOverlay.style.opacity = '0';
-          });
-          setTimeout(() => {
-            sheetOverlay.classList.add('hidden');
-            sheetOverlay.classList.remove('modal-backdrop-in', 'modal-backdrop-out');
-            sheetCard.classList.remove('modal-card-in', 'modal-card-out');
-            clearSheetDragStyles();
-            dismissing = false;
-            syncModalScrollLock();
-            window.__INONU_BACK_NAV__?.sync('close');
-          }, 215);
-        } else {
-          sheetCard.classList.add('is-snapping-back');
-          sheetCard.style.transform = 'translate3d(0, 0, 0)';
-          setTimeout(() => {
-            clearSheetDragStyles();
-          }, 270);
-        }
-      };
-
-      sheetCard.addEventListener('touchstart', onTouchStart, { passive: true });
-      sheetCard.addEventListener('touchmove', onTouchMove, { passive: false });
-      sheetCard.addEventListener('touchend', onTouchEnd, { passive: true });
-      sheetCard.addEventListener('touchcancel', onTouchEnd, { passive: true });
-    })();
+    // Mobile bottom-sheet swipe-to-dismiss for #adminModalCard is handled centrally by iosEnhancements.ts
 
     const adminReunlockBar = document.getElementById('adminReunlockBar');
     if (adminReunlockBar) {
@@ -12944,6 +12924,7 @@ export function initInonuApp() {
           if (curSaved && typeof curSaved === 'object') {
             saveStore('authSession', { ...curSaved, adminSecret: res.writeSecret });
           }
+          storeAdminPasswordCredential(pwd);
           if (inp) inp.value = '';
           syncAdminUnlockBarUI();
           void refreshAdminCloudData('all', { markAllDirty: true, includeAccess: true });
@@ -14856,6 +14837,7 @@ export function initInonuApp() {
                 saveStore('authSession', { ...curSaved, adminSecret: res.newWriteSecret });
               }
             }
+            storeAdminPasswordCredential(newPwd);
             document.getElementById('adminNewPwdInput').value = '';
             showToast(loc.adminPwdUpdatedToast);
           } else {
@@ -15548,6 +15530,9 @@ export function initInonuApp() {
           adminSecret: (isAdminAttempt && verifiedAdminSecret) ? verifiedAdminSecret : '',
           at: Date.now()
         });
+        if (isAdminAttempt && adminPassword) {
+          storeAdminPasswordCredential(adminPassword);
+        }
         cloudStartupSyncDoneForHash = match.hash;
         syncSiteAccessGateUI();
         syncActiveStudentAccountWatch();

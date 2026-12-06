@@ -711,6 +711,9 @@ html.dark[data-glass-density="frosted"] {
   font-weight: 700;
   opacity: 0.75;
 }
+.masked-secret-input {
+  -webkit-text-security: disc;
+}
 .ios-ambient-bg,
 .ios-pill-control,
 body {
@@ -1743,27 +1746,25 @@ html.modal-open #appNav #dockContainer {
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
 }
+.ios-sheet-modal.is-sheet-modal-active {
+  will-change: opacity;
+}
 .ios-sheet-card.is-sheet-dragging {
   animation: none !important;
   transition: none !important;
   will-change: transform;
-  contain: layout style;
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
+  transform: translate3d(0, 0, 0);
 }
 .ios-sheet-card.is-sheet-snapping {
   animation: none !important;
-  transition: transform 0.36s cubic-bezier(0.18, 0.9, 0.3, 1.15) !important;
+  transition: none !important;
   will-change: transform;
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
 }
 .ios-sheet-card.is-sheet-dismissing {
   animation: none !important;
-  transition: transform 0.28s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.24s ease !important;
+  transition: none !important;
   will-change: transform;
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
+  pointer-events: none;
 }
 #lessonPdfsModalList {
   max-height: 55vh;
@@ -3893,18 +3894,18 @@ html[data-card-density="compact"] .weekly-compact-slot {
 
 /* ==================== INSTRUCTOR PROFILE CARD ==================== */
 .inst-profile-avatar {
-  width: 42px;
-  height: 42px;
+  width: 46px;
+  height: 46px;
   border-radius: 15px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 800;
   letter-spacing: -0.02em;
   color: #ffffff;
   background: var(--palette-accent-gradient, linear-gradient(135deg, #2563eb 0%, #3b82f6 100%));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), 0 6px 14px -6px var(--palette-accent-shadow, rgba(37, 99, 235, 0.45));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), 0 8px 18px -6px var(--palette-accent-shadow, rgba(37, 99, 235, 0.45));
 }
 .inst-stat-grid {
   display: grid;

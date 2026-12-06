@@ -68,12 +68,13 @@ export function initMaintenanceGate(): void {
         </div>
 
         <div id="maintSecretIdStep" class="space-y-2">
-          <input id="maintStudentIdInput" type="text" inputmode="numeric" autocomplete="off" maxlength="20" placeholder="Öğrenci Numaranız" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-sm font-semibold text-center tracking-wider text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/45" />
+          <input id="maintStudentIdInput" type="text" inputmode="numeric" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" maxlength="20" placeholder="Öğrenci Numaranız" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-sm font-semibold text-center tracking-wider text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/45" />
         </div>
 
         <div id="maintSecretPwdStep" class="hidden space-y-2">
           <p id="maintSecretAdminHint" class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Yönetici doğrulaması için şifre girin</p>
-          <input id="maintAdminPwdInput" type="password" autocomplete="current-password" placeholder="Yönetici Şifresi" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-sm font-semibold text-center text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/45" />
+          <input id="maintAdminUsernameInput" type="text" name="username" autocomplete="username" value="inonu-tip-admin" readonly tabindex="-1" aria-hidden="true" class="sr-only" disabled />
+          <input id="maintAdminPwdInput" type="password" name="password" autocomplete="current-password" disabled placeholder="Yönetici Şifresi" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-sm font-semibold text-center text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/45" />
         </div>
 
         <p id="maintSecretError" class="hidden text-[11.5px] font-semibold text-rose-600 dark:text-rose-400 mt-2"></p>
@@ -111,6 +112,7 @@ export function initMaintenanceGate(): void {
   const idStepEl = document.getElementById('maintSecretIdStep')!;
   const pwdStepEl = document.getElementById('maintSecretPwdStep')!;
   const idInput = document.getElementById('maintStudentIdInput') as HTMLInputElement;
+  const userInput = document.getElementById('maintAdminUsernameInput') as HTMLInputElement;
   const pwdInput = document.getElementById('maintAdminPwdInput') as HTMLInputElement;
   const errEl = document.getElementById('maintSecretError')!;
   const backBtn = document.getElementById('btnMaintSecretBack')!;
@@ -136,6 +138,9 @@ export function initMaintenanceGate(): void {
     idStepEl.classList.remove('hidden');
     pwdStepEl.classList.add('hidden');
     backBtn.classList.add('hidden');
+    idInput.disabled = false;
+    userInput.disabled = true;
+    pwdInput.disabled = true;
     idInput.value = '';
     pwdInput.value = '';
     setError('');
@@ -189,6 +194,9 @@ export function initMaintenanceGate(): void {
     idStepEl.classList.remove('hidden');
     pwdStepEl.classList.add('hidden');
     backBtn.classList.add('hidden');
+    idInput.disabled = false;
+    userInput.disabled = true;
+    pwdInput.disabled = true;
     pwdInput.value = '';
     setError('');
     idInput.focus();
@@ -394,6 +402,9 @@ export function initMaintenanceGate(): void {
       idStepEl.classList.add('hidden');
       pwdStepEl.classList.remove('hidden');
       backBtn.classList.remove('hidden');
+      idInput.disabled = true;
+      userInput.disabled = false;
+      pwdInput.disabled = false;
       pwdInput.value = '';
       pwdInput.focus();
       bridge?.triggerHaptic('selection');

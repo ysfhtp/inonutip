@@ -1,6 +1,7 @@
 import {createRoot} from 'react-dom/client';
 import {registerSW} from 'virtual:pwa-register';
 import {initErrorMonitor} from './modules/errorMonitor.ts';
+import {initAvesisProfiles} from './modules/avesisProfiles.ts';
 import App from './App.tsx';
 import './index.css';
 import './styles/app.css';
@@ -86,6 +87,7 @@ import {
 } from './studentAllowlist.ts';
 
 initErrorMonitor();
+initAvesisProfiles();
 
 declare global {
   interface Window {

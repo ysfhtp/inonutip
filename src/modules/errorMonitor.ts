@@ -370,6 +370,12 @@ function loadFromStorage(): void {
               return false;
             }
           }
+          if (
+            e.source === 'Arayüz Bildirimi' &&
+            /(temizlendi|kopyalandı|yenilendi|sıfırlandı|cleared|copied|refreshed)/i.test(e.message)
+          ) {
+            return false;
+          }
           return true;
         })
         .slice(0, MAX_MEM_ENTRIES);

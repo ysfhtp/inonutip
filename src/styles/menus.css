@@ -2392,12 +2392,11 @@
   will-change: transform;
 }
 
-.pdf-viewer-card.is-sheet-snapping {
-  transition: transform 0.28s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)) !important;
-}
-
+.pdf-viewer-card.is-sheet-snapping,
 .pdf-viewer-card.is-sheet-dismissing {
-  transition: transform 0.22s cubic-bezier(0.32, 0.72, 0, 1) !important;
+  animation: none !important;
+  transition: none !important;
+  will-change: transform;
 }
 
 .pdf-viewer-topbar {

@@ -193,7 +193,7 @@ export function initAdminExtras(): void {
 
     <!-- PANE: CANLI ANKETLER -->
     <div id="adminPaneExtrasPolls" class="hidden space-y-4">
-      <form id="adminPollForm" class="admin-glass-section p-3.5 sm:p-4 space-y-3" novalidate>
+      <form id="adminPollForm" autocomplete="off" class="admin-glass-section p-3.5 sm:p-4 space-y-3" novalidate>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">Yeni Canlı Anket</h4>
           <div id="adminPollProgSeg" class="segmented-pill-bar ios-pill-control p-0.5 rounded-full inline-flex items-center text-[11px]">
@@ -222,7 +222,7 @@ export function initAdminExtras(): void {
 
     <!-- PANE: DERS SAATİ / AMFİ DEĞİŞİKLİĞİ -->
     <div id="adminPaneExtrasOverrides" class="hidden space-y-4">
-      <form id="adminOverrideForm" class="admin-glass-section p-3.5 sm:p-4 space-y-3" novalidate>
+      <form id="adminOverrideForm" autocomplete="off" class="admin-glass-section p-3.5 sm:p-4 space-y-3" novalidate>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">Saat / Amfi / Hoca Değiştir</h4>
           <div id="adminOvProgSeg" class="segmented-pill-bar ios-pill-control p-0.5 rounded-full inline-flex items-center text-[11px]">
@@ -269,7 +269,7 @@ export function initAdminExtras(): void {
 
     <!-- PANE: EK / TELAFİ DERS EKLEME -->
     <div id="adminPaneExtrasExtraLessons" class="hidden space-y-4">
-      <form id="adminExtraLessonForm" class="admin-glass-section p-3.5 sm:p-4 space-y-3" novalidate>
+      <form id="adminExtraLessonForm" autocomplete="off" class="admin-glass-section p-3.5 sm:p-4 space-y-3" novalidate>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">Ek / Telafi Ders Ekle</h4>
           <div id="adminExProgSeg" class="segmented-pill-bar ios-pill-control p-0.5 rounded-full inline-flex items-center text-[11px]">
@@ -307,7 +307,7 @@ export function initAdminExtras(): void {
 
     <!-- PANE: ACİL / BAKIM BANNERI -->
     <div id="adminPaneExtrasBanner" class="hidden space-y-4">
-      <form id="adminBannerForm" class="admin-glass-section p-3.5 sm:p-4 space-y-3" novalidate>
+      <form id="adminBannerForm" autocomplete="off" class="admin-glass-section p-3.5 sm:p-4 space-y-3" novalidate>
         <div class="flex items-center justify-between gap-3">
           <div class="min-w-0">
             <div class="flex items-center gap-2 flex-wrap">

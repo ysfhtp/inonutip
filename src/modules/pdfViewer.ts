@@ -536,9 +536,41 @@ function attachPdfViewerSwipeToDismiss(overlay: HTMLElement): void {
   let dismissing = false;
   let startX = 0;
   let startY = 0;
-  let startTime = 0;
+  let dragOriginY = 0;
+  let lastY = 0;
+  let lastTime = 0;
+  let velocityY = 0;
   let currentDy = 0;
-  let dragRaf = 0;
+  let currentOpacity = 1;
+  let cachedHeight = 520;
+  let activeCardAnim: Animation | null = null;
+  let activeOverlayAnim: Animation | null = null;
+  let settleTimer = 0;
+
+  const cancelAnims = () => {
+    if (settleTimer) {
+      window.clearTimeout(settleTimer);
+      settleTimer = 0;
+    }
+    if (activeCardAnim) {
+      try {
+        activeCardAnim.onfinish = null;
+        activeCardAnim.cancel();
+      } catch {
+        // ignore
+      }
+      activeCardAnim = null;
+    }
+    if (activeOverlayAnim) {
+      try {
+        activeOverlayAnim.onfinish = null;
+        activeOverlayAnim.cancel();
+      } catch {
+        // ignore
+      }
+      activeOverlayAnim = null;
+    }
+  };
 
   const isScrollAtTop = (targetEl: HTMLElement | null): boolean => {
     const pagesEl = document.getElementById('pdfViewerPages');
@@ -551,14 +583,6 @@ function attachPdfViewerSwipeToDismiss(overlay: HTMLElement): void {
     return true;
   };
 
-  const flushDrag = () => {
-    dragRaf = 0;
-    if (!dragging) return;
-    card.style.transform = `translate3d(0, ${currentDy.toFixed(1)}px, 0)`;
-    const progress = Math.max(0, Math.min(1, currentDy / 420));
-    overlay.style.opacity = `${Math.max(0.18, 1 - progress * 0.82).toFixed(3)}`;
-  };
-
   const beginTrack = (clientX: number, clientY: number, target: HTMLElement | null, allowBody: boolean): boolean => {
     if (dismissing || !modalOpen) return false;
     const onGrabOrHeader = Boolean(target?.closest('.sheet-grabber-wrap, .pdf-viewer-topbar'));
@@ -569,76 +593,139 @@ function attachPdfViewerSwipeToDismiss(overlay: HTMLElement): void {
       if (target?.closest('button, a, input, textarea, select')) return false;
       if (!isScrollAtTop(target)) return false;
     }
+    cancelAnims();
     tracking = true;
     dragging = false;
     startX = clientX;
     startY = clientY;
-    startTime = Date.now();
+    dragOriginY = clientY;
+    lastY = clientY;
+    lastTime = performance.now();
+    velocityY = 0;
     currentDy = 0;
+    currentOpacity = 1;
+    cachedHeight = Math.max(360, card.offsetHeight || 520);
     return true;
   };
 
   const moveTrack = (clientX: number, clientY: number, cancelable: boolean, preventDefault: () => void) => {
     if (!tracking || dismissing) return;
     const dx = Math.abs(clientX - startX);
-    const dy = clientY - startY;
+    const dyFromStart = clientY - startY;
     if (!dragging) {
-      if (Math.abs(dy) < 6 && dx < 6) return;
-      if (dx > Math.abs(dy) * 0.9 || dy < -4) {
+      if (Math.abs(dyFromStart) < 6 && dx < 6) return;
+      if (dx > Math.abs(dyFromStart) * 0.9 || dyFromStart < -4) {
         tracking = false;
         return;
       }
       dragging = true;
+      dragOriginY = clientY;
+      lastY = clientY;
+      lastTime = performance.now();
+      velocityY = 0;
       overlay.style.transition = 'none';
       card.classList.remove('is-sheet-snapping', 'is-sheet-dismissing');
       card.classList.add('is-sheet-dragging');
     }
-    if (dy <= 0) {
-      currentDy = dy * 0.14;
+    const now = performance.now();
+    const dt = now - lastTime;
+    if (dt > 0) {
+      const instV = (clientY - lastY) / dt;
+      velocityY = velocityY * 0.45 + instV * 0.55;
+      lastY = clientY;
+      lastTime = now;
+    }
+    const rawDy = clientY - dragOriginY;
+    if (rawDy <= 0) {
+      currentDy = -Math.pow(Math.abs(rawDy), 0.72) * 0.5;
+      currentOpacity = 1;
     } else {
-      currentDy = dy;
+      currentDy = rawDy;
+      const progress = Math.max(0, Math.min(1, currentDy / Math.max(320, cachedHeight * 0.85)));
+      currentOpacity = Math.max(0.32, 1 - progress * 0.65);
       if (cancelable) preventDefault();
     }
-    if (!dragRaf) {
-      dragRaf = requestAnimationFrame(flushDrag);
-    }
+    card.style.transform = `translate3d(0, ${currentDy.toFixed(1)}px, 0)`;
+    overlay.style.opacity = currentOpacity.toFixed(3);
   };
 
   const endTrack = () => {
     tracking = false;
     if (!dragging) return;
     dragging = false;
-    if (dragRaf) {
-      cancelAnimationFrame(dragRaf);
-      dragRaf = 0;
-      card.style.transform = `translate3d(0, ${currentDy.toFixed(1)}px, 0)`;
-    }
     card.classList.remove('is-sheet-dragging');
-    const elapsed = Math.max(1, Date.now() - startTime);
-    const velocity = currentDy / elapsed;
-    if (currentDy > 82 || (currentDy > 34 && velocity > 0.4)) {
+    const idleMs = performance.now() - lastTime;
+    const exitVelocity = idleMs > 90 ? 0 : Math.max(0, velocityY);
+    const shouldDismiss = currentDy > Math.min(110, cachedHeight * 0.22) || (currentDy > 30 && exitVelocity > 0.36);
+
+    if (shouldDismiss) {
       dismissing = true;
       getBridge()?.triggerHaptic('light');
       card.classList.add('is-sheet-dismissing');
-      overlay.style.transition = 'opacity 0.22s ease';
-      requestAnimationFrame(() => {
-        card.style.transform = 'translate3d(0, 105%, 0)';
-        overlay.style.opacity = '0';
-      });
-      window.setTimeout(() => {
+      const targetY = Math.ceil(Math.max(cachedHeight, card.offsetHeight || 480) + 48);
+      const remainingPx = Math.max(60, targetY - currentDy);
+      const speed = Math.max(1.45, Math.min(3.5, exitVelocity * 1.15));
+      const duration = Math.round(Math.max(175, Math.min(310, remainingPx / speed)));
+      const easing = 'cubic-bezier(0.22, 1, 0.36, 1)';
+
+      let finalized = false;
+      const finalize = () => {
+        if (finalized) return;
+        finalized = true;
+        cancelAnims();
         dismissing = false;
         closePdfViewer();
-      }, 210);
+      };
+
+      if (typeof card.animate === 'function') {
+        cancelAnims();
+        activeCardAnim = card.animate(
+          [
+            { transform: `translate3d(0, ${currentDy.toFixed(1)}px, 0)` },
+            { transform: `translate3d(0, ${targetY}px, 0)` },
+          ],
+          { duration, easing, fill: 'forwards' }
+        );
+        activeOverlayAnim = overlay.animate(
+          [{ opacity: currentOpacity }, { opacity: 0 }],
+          { duration: Math.round(duration * 0.94), easing, fill: 'forwards' }
+        );
+        activeCardAnim.onfinish = finalize;
+        settleTimer = window.setTimeout(finalize, duration + 120);
+      } else {
+        finalize();
+      }
     } else {
       card.classList.add('is-sheet-snapping');
-      overlay.style.transition = 'opacity 0.26s ease';
-      card.style.transform = 'translate3d(0, 0, 0)';
-      overlay.style.opacity = '1';
-      window.setTimeout(() => {
-        if (!dragging && !dismissing) {
-          resetViewerDragStyles();
-        }
-      }, 280);
+      const duration = Math.round(Math.max(220, Math.min(330, 220 + Math.abs(currentDy) * 0.45)));
+      const easing = 'cubic-bezier(0.22, 1, 0.36, 1)';
+
+      let snapped = false;
+      const finalizeSnap = () => {
+        if (snapped || dragging || dismissing) return;
+        snapped = true;
+        cancelAnims();
+        resetViewerDragStyles();
+      };
+
+      if (typeof card.animate === 'function') {
+        cancelAnims();
+        activeCardAnim = card.animate(
+          [
+            { transform: `translate3d(0, ${currentDy.toFixed(1)}px, 0)` },
+            { transform: 'translate3d(0, 0, 0)' },
+          ],
+          { duration, easing, fill: 'forwards' }
+        );
+        activeOverlayAnim = overlay.animate(
+          [{ opacity: currentOpacity }, { opacity: 1 }],
+          { duration: Math.round(duration * 0.82), easing: 'ease-out', fill: 'forwards' }
+        );
+        activeCardAnim.onfinish = finalizeSnap;
+        settleTimer = window.setTimeout(finalizeSnap, duration + 90);
+      } else {
+        finalizeSnap();
+      }
     }
   };
 

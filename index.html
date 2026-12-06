@@ -122,7 +122,7 @@
       <form id="authLoginForm" class="space-y-3" novalidate>
         <div id="authStudentIdWrap" class="space-y-1.5">
           <label id="authInputLabel" for="authStudentIdInput" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Öğrenci Numarası</label>
-          <input id="authStudentIdInput" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" maxlength="16" placeholder="XXXXXXXXXXX" class="w-full ios-pill-control rounded-2xl px-4 py-3 text-sm sm:text-base font-semibold tracking-wide tabular-nums text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition">
+          <input id="authStudentIdInput" name="student_no_input" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" maxlength="16" placeholder="XXXXXXXXXXX" class="w-full ios-pill-control rounded-2xl px-4 py-3 text-sm sm:text-base font-semibold tracking-wide tabular-nums text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition">
         </div>
         <div id="authAdminPasswordWrap" class="hidden space-y-2.5">
           <div class="ios-pill-control rounded-2xl px-3.5 py-2 flex items-center justify-between gap-2">
@@ -134,8 +134,9 @@
           </div>
           <div class="space-y-1.5">
             <label id="authAdminPwdLabel" for="authAdminPasswordInput" class="block text-[11px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">Yönetici Şifresi</label>
+            <input id="authAdminUsernameInput" type="text" name="username" autocomplete="username" value="inonu-tip-admin" readonly tabindex="-1" aria-hidden="true" class="sr-only" disabled>
             <div class="relative flex items-center">
-              <input id="authAdminPasswordInput" type="password" autocomplete="current-password" spellcheck="false" maxlength="64" placeholder="••••••••" class="w-full ios-pill-control rounded-2xl pl-4 pr-12 py-3 text-sm sm:text-base font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-500/50 transition">
+              <input id="authAdminPasswordInput" name="password" type="password" autocomplete="current-password" spellcheck="false" disabled maxlength="64" placeholder="••••••••" class="w-full ios-pill-control rounded-2xl pl-4 pr-12 py-3 text-sm sm:text-base font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-500/50 transition">
               <button id="btnToggleAdminPwdVis" type="button" class="absolute right-1 w-11 h-11 rounded-xl flex items-center justify-center text-slate-500 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition" aria-label="Şifreyi Göster">
                 <svg id="iconPwdEyeOpen" class="w-4.5 h-4.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path></svg>
                 <svg id="iconPwdEyeClosed" class="w-4.5 h-4.5 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21"></path></svg>
@@ -797,7 +798,7 @@
         <button id="btnCloseNoteModal" type="button" class="ios-press touch-target-44 w-8 h-8 rounded-full ios-pill-control hover:bg-slate-500/15 text-slate-500 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white flex items-center justify-center shrink-0 transition" aria-label="Kapat">✕</button>
       </div>
       <p id="noteModalSubtitle" class="text-xs text-slate-500 dark:text-slate-400"></p>
-      <textarea id="noteModalTextarea" rows="4" placeholder="Bu ders saati için notunuzu yazın..." class="w-full ios-pill-control rounded-2xl p-3 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/40"></textarea>
+      <textarea id="noteModalTextarea" rows="4" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="Bu ders saati için notunuzu yazın..." class="w-full ios-pill-control rounded-2xl p-3 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/40"></textarea>
       <div class="flex items-center justify-end gap-2">
         <button id="btnDeleteNote" type="button" class="ios-press px-3 py-1.5 rounded-full text-rose-600 dark:text-rose-400 text-xs font-semibold">Sil</button>
         <button id="btnSaveNote" type="button" class="ios-press px-4 py-1.5 rounded-full bg-blue-600 text-white text-xs font-semibold">Kaydet</button>
@@ -996,8 +997,9 @@
       <!-- Optional Legacy Session Unlock Strip -->
       <form id="adminReunlockBar" class="hidden px-4 sm:px-5 py-2.5 border-b border-amber-500/20 bg-amber-500/10 flex items-center gap-2 flex-wrap sm:flex-nowrap shrink-0" novalidate>
         <p id="adminUnlockBannerText" class="text-[11px] sm:text-xs font-semibold text-amber-800 dark:text-amber-200 flex-1 min-w-[160px]">Düzenleme yapmak için yönetici şifresini bir kez doğrulayın:</p>
+        <input id="adminUnlockUsernameInput" type="text" name="username" autocomplete="username" value="inonu-tip-admin" readonly tabindex="-1" aria-hidden="true" class="sr-only" disabled>
         <div class="flex items-center gap-1.5 w-full sm:w-auto">
-          <input id="adminUnlockPwdInput" type="password" maxlength="64" placeholder="Yönetici şifresi" class="flex-1 sm:w-44 min-w-0 ios-pill-control rounded-full px-3.5 py-1.5 text-xs font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40">
+          <input id="adminUnlockPwdInput" name="password" type="password" autocomplete="current-password" disabled maxlength="64" placeholder="Yönetici şifresi" class="flex-1 sm:w-44 min-w-0 ios-pill-control rounded-full px-3.5 py-1.5 text-xs font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40">
           <button id="btnAdminUnlockSubmit" type="submit" class="ios-press min-h-[36px] px-3.5 py-1.5 rounded-full bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shrink-0 transition">Kilidi Aç</button>
         </div>
       </form>
@@ -1141,7 +1143,7 @@
 
         <!-- ==================== PANE 1: DUYURULAR ==================== -->
         <div id="adminPaneAnnouncements" class="hidden space-y-4">
-          <form id="adminAnnForm" class="admin-glass-section p-3.5 sm:p-4 space-y-3" novalidate>
+          <form id="adminAnnForm" autocomplete="off" class="admin-glass-section p-3.5 sm:p-4 space-y-3" novalidate>
             <div class="flex items-center justify-between gap-2">
               <h4 id="adminAnnFormTitle" class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">Yeni Duyuru</h4>
               <div class="flex items-center gap-1.5">
@@ -1341,7 +1343,7 @@
 
         <!-- ==================== PANE 3: DERS PDF'LERİ ==================== -->
         <div id="adminPaneMaterials" class="hidden space-y-4">
-          <form id="adminMaterialForm" class="admin-glass-section p-3.5 sm:p-4 space-y-3" novalidate>
+          <form id="adminMaterialForm" autocomplete="off" class="admin-glass-section p-3.5 sm:p-4 space-y-3" novalidate>
             <div class="flex items-center justify-between gap-2 flex-wrap">
               <h4 id="adminMatFormHeading" class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">Ders Notu / PDF Ekle</h4>
               <div class="flex items-center gap-1.5">
@@ -1538,7 +1540,7 @@
 
           <!-- SUB-PANE B: ÖĞRENCİ EKLE -->
           <div id="adminSubPaneAdd" class="hidden space-y-4">
-            <form id="adminAddStudentForm" class="admin-glass-section p-3.5 sm:p-4 space-y-3.5" novalidate>
+            <form id="adminAddStudentForm" autocomplete="off" class="admin-glass-section p-3.5 sm:p-4 space-y-3.5" novalidate>
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div class="space-y-1">
                   <label id="lblAdminAddSid" for="adminAddSid" class="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 px-0.5">Öğrenci Numarası</label>
@@ -1661,7 +1663,7 @@
 
                 <div id="adminMaintDetailsWrap" class="admin-collapse-panel is-collapsed" aria-hidden="true">
                   <div class="admin-collapse-inner">
-                    <form id="adminMaintForm" class="px-3.5 sm:px-4 pb-3.5 pt-1 space-y-3" novalidate>
+                    <form id="adminMaintForm" autocomplete="off" class="px-3.5 sm:px-4 pb-3.5 pt-1 space-y-3" novalidate>
                       <div class="space-y-2">
                         <input id="adminMaintTitleInput" type="text" maxlength="120" placeholder="Bakım başlığı (örn. Sistem Bakımda)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40" />
                         <textarea id="adminMaintMsgInput" rows="2" maxlength="400" placeholder="Bakım açıklaması (öğrencilerin göreceği mesaj)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40"></textarea>
@@ -1725,7 +1727,7 @@
                 <div id="adminMaintWhitelistWrap" class="admin-collapse-panel is-collapsed" aria-hidden="true">
                   <div class="admin-collapse-inner">
                     <div class="px-3.5 sm:px-4 pb-3.5 pt-1 space-y-2.5">
-                      <form id="adminMaintAllowForm" class="space-y-2" novalidate>
+                      <form id="adminMaintAllowForm" autocomplete="off" class="space-y-2" novalidate>
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                           <input id="adminMaintAllowIdInput" type="text" inputmode="numeric" maxlength="20" placeholder="Öğrenci Numarası" class="w-full ios-pill-control rounded-2xl px-3.5 py-2 text-xs font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none" />
                           <input id="adminMaintAllowLabelInput" type="text" maxlength="40" placeholder="Etiket / İsim (opsiyonel)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2 text-xs font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none" />
@@ -1754,8 +1756,9 @@
                 </span>
                 <h4 id="lblAdminPwdChangeTitle" class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">Yönetici Giriş Şifresini Güncelle</h4>
               </div>
+              <input id="adminNewPwdUsernameInput" type="text" name="username" autocomplete="username" value="inonu-tip-admin" readonly tabindex="-1" aria-hidden="true" class="sr-only" disabled>
               <div class="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-                <input id="adminNewPwdInput" type="password" maxlength="64" placeholder="Yeni şifre (en az 4 karakter)" class="flex-1 min-w-0 ios-pill-control rounded-2xl px-3.5 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40">
+                <input id="adminNewPwdInput" name="new-password" type="password" autocomplete="new-password" spellcheck="false" disabled maxlength="64" placeholder="Yeni şifre (en az 4 karakter)" class="flex-1 min-w-0 ios-pill-control rounded-2xl px-3.5 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40">
                 <button id="btnAdminSaveNewPwd" type="submit" class="ios-press min-h-[42px] w-full sm:w-auto px-4 py-2 rounded-2xl bg-amber-500/18 hover:bg-amber-500/28 text-amber-700 dark:text-amber-300 text-xs font-bold shrink-0 transition">Şifreyi Kaydet</button>
               </div>
             </form>
@@ -1791,11 +1794,11 @@
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <div>
                         <label for="adminGhRepoInput" class="block text-[10.5px] font-semibold text-slate-500 dark:text-slate-400 mb-1 px-0.5">GitHub Repo veya Gist ID</label>
-                        <input id="adminGhRepoInput" type="text" placeholder="kullanici/repo veya Gist ID" class="w-full ios-pill-control rounded-2xl px-3.5 py-2 text-xs font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40">
+                        <input id="adminGhRepoInput" type="text" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="kullanici/repo veya Gist ID" class="w-full ios-pill-control rounded-2xl px-3.5 py-2 text-xs font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40">
                       </div>
                       <div>
                         <label for="adminGhTokenInput" class="block text-[10.5px] font-semibold text-slate-500 dark:text-slate-400 mb-1 px-0.5">GitHub PAT (Token)</label>
-                        <input id="adminGhTokenInput" type="password" autocomplete="off" placeholder="ghp_... (yalnızca bu tarayıcıda)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2 text-xs font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40">
+                        <input id="adminGhTokenInput" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="ghp_... (yalnızca bu tarayıcıda)" class="masked-secret-input w-full ios-pill-control rounded-2xl px-3.5 py-2 text-xs font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40">
                       </div>
                     </div>
                     <input id="adminGhBranchInput" type="hidden" value="main">
@@ -1813,7 +1816,7 @@
 
         <!-- ==================== PANE 6: SINAV / KURUL GERİ SAYIM YÖNETİCİSİ ==================== -->
         <div id="adminPaneExams" class="hidden space-y-4">
-          <form id="adminExamForm" class="admin-glass-section p-3.5 sm:p-4 space-y-3" novalidate>
+          <form id="adminExamForm" autocomplete="off" class="admin-glass-section p-3.5 sm:p-4 space-y-3" novalidate>
             <div class="flex items-center justify-between gap-2">
               <h4 id="adminExamFormTitle" class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">Sınav / Kurul Geri Sayımı Ekle</h4>
               <button id="btnAdminExamCancelEdit" type="button" class="hidden ios-press min-h-[30px] px-3 py-1 rounded-full ios-pill-control text-[11px] font-semibold text-slate-600 dark:text-slate-300">İptal</button>
@@ -2201,7 +2204,7 @@
 
   <!-- Instructor Profile Card Modal -->
   <div id="instructorModal" class="fixed inset-0 z-50 hidden bg-black/45 backdrop-blur-md ios-safe-modal flex items-center justify-center p-2.5 min-[360px]:p-4">
-    <div id="instructorModalCard" class="ios-glass rounded-3xl max-w-lg w-full max-h-[85vh] flex flex-col overflow-hidden shadow-2xl">
+    <div id="instructorModalCard" class="ios-glass rounded-3xl max-w-lg w-full max-h-[86vh] flex flex-col overflow-hidden shadow-2xl">
       <div class="ios-sheet-grab" aria-hidden="true"><span></span></div>
       <div class="px-4 sm:px-5 pt-2.5 sm:pt-4 pb-3 border-b border-slate-200/70 dark:border-slate-700/60 flex items-center justify-between gap-3 shrink-0">
         <div class="flex items-center gap-3 min-w-0">
@@ -2212,6 +2215,7 @@
               <span id="instructorModalMeta" class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums"></span>
             </div>
             <h3 id="instructorModalTitle" class="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate mt-0.5"></h3>
+            <p id="instructorModalSubtitle" class="hidden text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate mt-0.5"></p>
           </div>
         </div>
         <button id="btnCloseInstructorModal" type="button" aria-label="Kapat" class="ios-press touch-target-44 w-8 h-8 rounded-full ios-pill-control hover:bg-slate-500/15 text-slate-500 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white flex items-center justify-center shrink-0 transition">
@@ -2220,8 +2224,14 @@
       </div>
       <div class="flex-1 overflow-y-auto px-4 sm:px-5 pb-4 pt-3 space-y-3 overscroll-contain">
         <div class="flex items-center justify-between gap-2 flex-wrap">
-          <div id="instructorNextBanner" class="hidden flex-1 min-w-[160px] text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 rounded-xl px-2.5 py-1.5 truncate"></div>
-          <button id="btnInstructorShowInSearch" type="button" class="ios-press min-h-[34px] px-3 py-1.5 rounded-xl ios-pill-control text-xs font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-500/15 transition shrink-0">Aramada Göster</button>
+          <div id="instructorNextBanner" class="hidden flex-1 min-w-[150px] text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 rounded-xl px-2.5 py-1.5 truncate"></div>
+          <div class="flex items-center gap-1.5 shrink-0 ml-auto flex-wrap">
+            <a id="instructorAvesisHeaderLink" href="#" target="_blank" rel="noopener noreferrer" class="hidden ios-press min-h-[34px] px-3 py-1.5 rounded-xl bg-indigo-500/12 border border-indigo-500/20 text-xs font-semibold text-indigo-600 dark:text-indigo-300 hover:bg-indigo-500/18 transition inline-flex items-center gap-1.5">
+              <span id="instructorAvesisLinkText">AVESİS Profilini Aç</span>
+              <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg>
+            </a>
+            <button id="btnInstructorShowInSearch" type="button" class="ios-press min-h-[34px] px-3 py-1.5 rounded-xl ios-pill-control text-xs font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-500/15 transition shrink-0">Aramada Göster</button>
+          </div>
         </div>
         <div id="instructorProfileSummary" class="space-y-3"></div>
         <div id="instructorFilterBar" class="hidden"></div>

@@ -153,9 +153,41 @@ function attachSwipeToDismissSheet(spec: SheetSpec): void {
   let dismissing = false;
   let startX = 0;
   let startY = 0;
-  let startTime = 0;
+  let dragOriginY = 0;
+  let lastY = 0;
+  let lastTime = 0;
+  let velocityY = 0;
   let currentDy = 0;
-  let dragRaf = 0;
+  let currentBackdropOpacity = 1;
+  let cachedCardHeight = 420;
+  let activeCardAnim: Animation | null = null;
+  let activeModalAnim: Animation | null = null;
+  let settleTimer = 0;
+
+  const cancelSheetAnims = () => {
+    if (settleTimer) {
+      window.clearTimeout(settleTimer);
+      settleTimer = 0;
+    }
+    if (activeCardAnim) {
+      try {
+        activeCardAnim.onfinish = null;
+        activeCardAnim.cancel();
+      } catch {
+        // ignore
+      }
+      activeCardAnim = null;
+    }
+    if (activeModalAnim) {
+      try {
+        activeModalAnim.onfinish = null;
+        activeModalAnim.cancel();
+      } catch {
+        // ignore
+      }
+      activeModalAnim = null;
+    }
+  };
 
   const isScrollableAtTop = (targetEl: HTMLElement | null): boolean => {
     if (card.scrollTop > 2) return false;
@@ -168,28 +200,22 @@ function attachSwipeToDismissSheet(spec: SheetSpec): void {
   };
 
   const clearBackdropOverride = () => {
+    modal.classList.remove('is-sheet-modal-active');
     modal.style.removeProperty('opacity');
     modal.style.removeProperty('transition');
     modal.style.removeProperty('pointer-events');
   };
 
   const resetCardStyle = () => {
-    if (dragRaf) {
-      cancelAnimationFrame(dragRaf);
-      dragRaf = 0;
-    }
+    cancelSheetAnims();
     card.style.removeProperty('animation');
     card.style.removeProperty('transition');
     card.style.removeProperty('transform');
     card.style.removeProperty('opacity');
     clearBackdropOverride();
     card.classList.remove('is-sheet-dragging', 'is-sheet-snapping', 'is-sheet-dismissing');
-  };
-
-  const flushDragTransform = () => {
-    dragRaf = 0;
-    if (!dragging) return;
-    card.style.transform = `translate3d(0, ${currentDy.toFixed(1)}px, 0)`;
+    currentDy = 0;
+    currentBackdropOpacity = 1;
   };
 
   card.addEventListener(
@@ -205,12 +231,31 @@ function attachSwipeToDismissSheet(spec: SheetSpec): void {
         if (target?.closest('button, a, input, textarea, select, [contenteditable], .snap-x')) return;
         if (!isScrollableAtTop(target)) return;
       }
+
+      // If catching the sheet mid-snap-back, freeze seamlessly at current visual position
+      if (activeCardAnim) {
+        try {
+          const mat = new DOMMatrixReadOnly(getComputedStyle(card).transform);
+          currentDy = Number.isFinite(mat.m42) ? Math.max(0, mat.m42) : 0;
+        } catch {
+          currentDy = 0;
+        }
+        cancelSheetAnims();
+        card.classList.remove('is-sheet-snapping');
+        card.style.transform = `translate3d(0, ${currentDy.toFixed(1)}px, 0)`;
+      } else {
+        currentDy = 0;
+      }
+
       tracking = true;
       dragging = false;
       startX = e.touches[0].clientX;
       startY = e.touches[0].clientY;
-      startTime = Date.now();
-      currentDy = 0;
+      dragOriginY = startY - currentDy;
+      lastY = startY;
+      lastTime = performance.now();
+      velocityY = 0;
+      cachedCardHeight = Math.max(280, card.offsetHeight || 420);
     },
     { passive: true }
   );
@@ -219,27 +264,53 @@ function attachSwipeToDismissSheet(spec: SheetSpec): void {
     'touchmove',
     (e) => {
       if (!tracking || dismissing || !e.touches || e.touches.length !== 1) return;
-      const dx = Math.abs(e.touches[0].clientX - startX);
-      const dy = e.touches[0].clientY - startY;
+      const touchX = e.touches[0].clientX;
+      const touchY = e.touches[0].clientY;
+      const dx = Math.abs(touchX - startX);
+      const dyFromStart = touchY - startY;
+
       if (!dragging) {
-        if (Math.abs(dy) < 5 && dx < 5) return;
-        if (dx > Math.abs(dy) * 0.85 || dy < -5) {
+        if (Math.abs(dyFromStart) < 5 && dx < 5) return;
+        if (dx > Math.abs(dyFromStart) * 0.85 || dyFromStart < -5) {
           tracking = false;
           return;
         }
         dragging = true;
-        card.classList.remove('is-sheet-snapping', 'is-sheet-dismissing');
+        // Zero-jump latch: anchor drag origin right where drag activates
+        dragOriginY = touchY - currentDy;
+        lastY = touchY;
+        lastTime = performance.now();
+        velocityY = 0;
+        card.classList.remove('is-sheet-snapping', 'is-sheet-dismissing', 'modal-card-in', 'modal-card-out');
         card.classList.add('is-sheet-dragging');
+        modal.classList.add('is-sheet-modal-active');
+        modal.style.transition = 'none';
       }
-      if (dy <= 0) {
-        currentDy = dy * 0.14;
+
+      const now = performance.now();
+      const dt = now - lastTime;
+      if (dt > 0) {
+        const instV = (touchY - lastY) / dt;
+        velocityY = velocityY * 0.45 + instV * 0.55;
+        lastY = touchY;
+        lastTime = now;
+      }
+
+      const rawDy = touchY - dragOriginY;
+      if (rawDy <= 0) {
+        // Gentle rubber-band upward resistance
+        currentDy = -Math.pow(Math.abs(rawDy), 0.72) * 0.5;
+        currentBackdropOpacity = 1;
       } else {
-        currentDy = dy;
+        currentDy = rawDy;
+        const progress = Math.min(1, currentDy / Math.max(260, cachedCardHeight * 0.9));
+        currentBackdropOpacity = Math.max(0.38, 1 - progress * 0.58);
         if (e.cancelable) e.preventDefault();
       }
-      if (!dragRaf) {
-        dragRaf = requestAnimationFrame(flushDragTransform);
-      }
+
+      // Direct 1:1 compositor transform write inside vsync-aligned touchmove (zero extra rAF frame lag)
+      card.style.transform = `translate3d(0, ${currentDy.toFixed(1)}px, 0)`;
+      modal.style.opacity = currentBackdropOpacity.toFixed(3);
     },
     { passive: false }
   );
@@ -248,28 +319,32 @@ function attachSwipeToDismissSheet(spec: SheetSpec): void {
     tracking = false;
     if (!dragging) return;
     dragging = false;
-    if (dragRaf) {
-      cancelAnimationFrame(dragRaf);
-      dragRaf = 0;
-      card.style.transform = `translate3d(0, ${currentDy.toFixed(1)}px, 0)`;
-    }
     card.classList.remove('is-sheet-dragging');
-    const elapsed = Math.max(1, Date.now() - startTime);
-    const velocity = currentDy / elapsed;
-    if (currentDy > 68 || (currentDy > 26 && velocity > 0.32)) {
+
+    // Decay exit velocity if user paused finger before lifting
+    const idleMs = performance.now() - lastTime;
+    const exitVelocity = idleMs > 90 ? 0 : Math.max(0, velocityY);
+    const dismissDistThreshold = Math.min(110, cachedCardHeight * 0.24);
+    const shouldDismiss = currentDy > dismissDistThreshold || (currentDy > 26 && exitVelocity > 0.34);
+
+    if (shouldDismiss) {
       dismissing = true;
       (window.__INONU_FX__ as any)?.clearSharedOrigin?.(modal);
       getBridge()?.triggerHaptic('light');
       card.classList.remove('is-sheet-snapping', 'modal-card-in', 'modal-card-out');
       card.classList.add('is-sheet-dismissing');
-      card.style.transition = 'transform 0.28s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.24s ease';
-      modal.style.transition = 'opacity 0.24s ease';
       setSheetDragInterpolation(null);
-      requestAnimationFrame(() => {
-        card.style.transform = 'translate3d(0, 105%, 0)';
-        modal.style.opacity = '0';
-      });
-      window.setTimeout(() => {
+
+      const targetY = Math.ceil(Math.max(cachedCardHeight, card.offsetHeight || 360) + 48);
+      const remainingPx = Math.max(60, targetY - currentDy);
+      const effectiveSpeed = Math.max(1.45, Math.min(3.5, exitVelocity * 1.15));
+      const duration = Math.round(Math.max(175, Math.min(310, remainingPx / effectiveSpeed)));
+      const easing = 'cubic-bezier(0.22, 1, 0.36, 1)';
+
+      let finalized = false;
+      const finalizeDismiss = () => {
+        if (finalized) return;
+        finalized = true;
         modal.classList.remove('is-open', 'modal-backdrop-in', 'modal-backdrop-out');
         modal.classList.add('hidden');
         card.classList.remove('modal-card-in', 'modal-card-out');
@@ -279,15 +354,60 @@ function attachSwipeToDismissSheet(spec: SheetSpec): void {
         getBridge()?.syncModalScrollLock();
         syncSheetStackDepth();
         window.__INONU_BACK_NAV__?.sync('close');
-      }, 260);
+      };
+
+      if (typeof card.animate === 'function' && !prefersReducedMotion()) {
+        cancelSheetAnims();
+        activeCardAnim = card.animate(
+          [
+            { transform: `translate3d(0, ${currentDy.toFixed(1)}px, 0)` },
+            { transform: `translate3d(0, ${targetY}px, 0)` },
+          ],
+          { duration, easing, fill: 'forwards' }
+        );
+        activeModalAnim = modal.animate(
+          [{ opacity: currentBackdropOpacity }, { opacity: 0 }],
+          { duration: Math.round(duration * 0.94), easing, fill: 'forwards' }
+        );
+        activeCardAnim.onfinish = finalizeDismiss;
+        settleTimer = window.setTimeout(finalizeDismiss, duration + 120);
+      } else {
+        finalizeDismiss();
+      }
     } else {
       setSheetDragInterpolation(null);
       syncSheetStackDepth();
       card.classList.remove('is-sheet-dismissing');
       card.classList.add('is-sheet-snapping');
-      card.style.transition = 'transform 0.36s cubic-bezier(0.18, 0.9, 0.3, 1.15)';
-      card.style.transform = 'translate3d(0, 0, 0)';
-      window.setTimeout(resetCardStyle, 360);
+
+      const duration = Math.round(Math.max(220, Math.min(340, 220 + Math.abs(currentDy) * 0.45)));
+      const easing = 'cubic-bezier(0.22, 1, 0.36, 1)';
+
+      let snapped = false;
+      const finalizeSnap = () => {
+        if (snapped || dragging || dismissing) return;
+        snapped = true;
+        resetCardStyle();
+      };
+
+      if (typeof card.animate === 'function' && !prefersReducedMotion()) {
+        cancelSheetAnims();
+        activeCardAnim = card.animate(
+          [
+            { transform: `translate3d(0, ${currentDy.toFixed(1)}px, 0)` },
+            { transform: 'translate3d(0, 0, 0)' },
+          ],
+          { duration, easing, fill: 'forwards' }
+        );
+        activeModalAnim = modal.animate(
+          [{ opacity: currentBackdropOpacity }, { opacity: 1 }],
+          { duration: Math.round(duration * 0.82), easing: 'ease-out', fill: 'forwards' }
+        );
+        activeCardAnim.onfinish = finalizeSnap;
+        settleTimer = window.setTimeout(finalizeSnap, duration + 90);
+      } else {
+        finalizeSnap();
+      }
     }
   };
 
