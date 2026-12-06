@@ -102,6 +102,65 @@ function sanitizeText(raw: unknown, maxLen = 400): string {
     .slice(0, maxLen);
 }
 
+function isBenignFallbackRequest(method: string, rawUrl: string, status?: number): boolean {
+  const m = String(method || 'GET').toUpperCase();
+  if (m !== 'GET' && m !== 'HEAD') return false;
+  const low = String(rawUrl || '').toLowerCase();
+  if (!low) return false;
+
+  // Health/manifest/favicon probes
+  if (
+    low.includes('manifest.webmanifest') ||
+    low.includes('favicon.') ||
+    (status === 404 && (low.includes('/api/health') || low.includes('/api/status')))
+  ) {
+    return true;
+  }
+
+  // Optional Worker quota telemetry endpoint before user deploys updated worker script
+  if (status === 404 && low.includes('/api/store/quota')) {
+    return true;
+  }
+
+  // Optional static backup / GitHub fallback GET probes (syncStaticStoreFromDataJson & GitHub rate limit)
+  if (
+    low.includes('data.json') ||
+    low.includes('raw.githubusercontent.com') ||
+    low.includes('cdn.jsdelivr.net') ||
+    low.includes('gist.githubusercontent.com') ||
+    low.includes('api.github.com/gists/') ||
+    low.includes('api.github.com/repos/') ||
+    low.includes('api.github.com/rate_limit')
+  ) {
+    return true;
+  }
+
+  // Same-origin /api/* probes on static hosts (GitHub Pages / Cloudflare Pages / Netlify / Vercel)
+  const isStaticHost =
+    typeof window !== 'undefined' &&
+    /\.(github\.io|pages\.dev|netlify\.app|vercel\.app)$/i.test(window.location.hostname);
+  if (status === 404 && isStaticHost && (low.startsWith('/api/') || low.includes('.github.io/api/') || low.includes('/api/food'))) {
+    return true;
+  }
+  if (status === 404 && low.includes('/api/food')) {
+    return true;
+  }
+
+  // Food menu multi-proxy fallback hops (if all proxies fail, the UI toast error is still captured)
+  if (
+    low.includes('allorigins.win') ||
+    low.includes('codetabs.com') ||
+    low.includes('corsproxy.io') ||
+    low.includes('cors.lol') ||
+    low.includes('thingproxy') ||
+    low.includes('panel.inonu.edu.tr/servlet/food')
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 function shouldIgnoreNoise(text: string, url?: string): boolean {
   const low = `${text} ${url || ''}`.toLowerCase();
   if (!low.trim()) return true;
@@ -263,7 +322,13 @@ function loadFromStorage(): void {
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) {
       entries = parsed
-        .filter((e): e is AppErrorEntry => Boolean(e && typeof e === 'object' && typeof e.message === 'string'))
+        .filter((e): e is AppErrorEntry => {
+          if (!e || typeof e !== 'object' || typeof e.message !== 'string') return false;
+          if (e.url && isBenignFallbackRequest('GET', e.url, e.status) && /^(GET|HEAD)\s+(İsteği Başarısız|Bağlantı Hatası|Zaman Aşımı)|Yemek Menüsü Yükleme Hatası|Bulut Senkronizasyon Hatası/i.test(String(e.action || ''))) {
+            return false;
+          }
+          return true;
+        })
         .slice(0, MAX_MEM_ENTRIES);
     }
   } catch {
@@ -507,9 +572,7 @@ function installGlobalInterceptors(): void {
           const resp = await origFetch(input, init);
           if (!resp.ok && resp.status >= 400) {
             const cleanPath = sanitizeUrl(reqUrl);
-            const isBenignProbe =
-              (resp.status === 404 && (cleanPath.includes('/api/health') || cleanPath.includes('/api/status'))) ||
-              cleanPath.includes('manifest.webmanifest');
+            const isBenignProbe = isBenignFallbackRequest(method, reqUrl, resp.status);
             if (!isBenignProbe) {
               let serverErr = '';
               try {
@@ -548,7 +611,8 @@ function installGlobalInterceptors(): void {
         } catch (err) {
           const errName = err instanceof Error ? err.name : '';
           const errMsg = err instanceof Error ? err.message : String(err);
-          if (errName !== 'AbortError' || reqUrl.includes('workers.dev') || reqUrl.includes('inonu.edu.tr')) {
+          const isBenignNet = isBenignFallbackRequest(method, reqUrl);
+          if (!isBenignNet && (errName !== 'AbortError' || reqUrl.includes('workers.dev') || reqUrl.includes('inonu.edu.tr'))) {
             reportAppError({
               category: 'network',
               source: 'Ağ / Fetch',
