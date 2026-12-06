@@ -2342,6 +2342,13 @@
   opacity: 0;
   transform: translate3d(0, 16px, 0) scale(0.95);
   transition: transform 0.34s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)), opacity 0.22s var(--ios-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  background: rgba(248, 250, 252, 0.96) !important;
+}
+
+.dark .pdf-viewer-card {
+  background: rgba(11, 15, 25, 0.96) !important;
 }
 
 @media (max-width: 639px) {
@@ -2451,23 +2458,30 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 5px 11px;
+  padding: 5px 12px;
   border-radius: 9999px;
-  background: rgba(15, 23, 42, 0.82);
-  color: #ffffff;
+  background: rgba(255, 255, 255, 0.32);
+  color: #0f172a;
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.02em;
   line-height: 1.25;
-  -webkit-backdrop-filter: saturate(160%) blur(12px);
-  backdrop-filter: saturate(160%) blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.28);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.50);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.65);
   pointer-events: none;
   cursor: pointer;
   opacity: 0;
   transform: translate3d(0, -6px, 0) scale(0.92);
   transition: opacity 0.22s ease, transform 0.26s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)), background 0.18s ease;
+}
+
+.dark .pdf-viewer-page-hud {
+  background: rgba(255, 255, 255, 0.25);
+  color: #0f172a;
+  border-color: rgba(255, 255, 255, 0.40);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.5);
 }
 
 .pdf-viewer-page-hud.is-visible {
@@ -2487,54 +2501,89 @@
 
 .pdf-jump-popover {
   position: absolute;
-  top: 46px;
+  top: 48px;
   right: 14px;
-  z-index: 12;
-  width: 228px;
-  padding: 12px 13px;
+  z-index: 20;
+  width: 232px;
+  padding: 13px 14px;
   border-radius: 22px;
-  background: var(--glass-sheet-bg);
-  -webkit-backdrop-filter: var(--glass-sheet-filter);
-  backdrop-filter: var(--glass-sheet-filter);
-  border: 1px solid var(--glass-sheet-border);
-  box-shadow: var(--glass-sheet-shadow);
+  background: rgba(255, 255, 255, 0.32);
+  -webkit-backdrop-filter: blur(24px) saturate(190%);
+  backdrop-filter: blur(24px) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  box-shadow:
+    0 16px 36px -6px rgba(15, 23, 42, 0.16),
+    0 3px 10px -2px rgba(15, 23, 42, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  transform: translate3d(0, 0, 0);
+  -webkit-transform: translate3d(0, 0, 0);
+  will-change: transform, opacity;
+  color: #0f172a;
 }
 
 .dark .pdf-jump-popover {
-  background: var(--glass-sheet-bg);
-  -webkit-backdrop-filter: var(--glass-sheet-filter);
-  backdrop-filter: var(--glass-sheet-filter);
-  border-color: var(--glass-sheet-border);
-  box-shadow: var(--glass-sheet-shadow);
+  background: rgba(255, 255, 255, 0.25);
+  -webkit-backdrop-filter: blur(24px) saturate(190%);
+  backdrop-filter: blur(24px) saturate(190%);
+  border-color: rgba(255, 255, 255, 0.38);
+  box-shadow:
+    0 20px 48px -8px rgba(0, 0, 0, 0.35),
+    0 4px 14px -2px rgba(0, 0, 0, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  color: #0f172a;
 }
 
-.pdf-jump-popover #pdfViewerJumpInput {
-  background: rgba(255, 255, 255, 0.86);
-  border: 1px solid rgba(148, 163, 184, 0.34);
+.dark .pdf-jump-popover #lblPdfJumpTitle {
+  color: #0f172a !important;
+}
+
+.dark .pdf-jump-popover #lblPdfJumpRange {
+  color: #334155 !important;
+}
+
+@keyframes pdfJumpPopIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.pdf-jump-popover:not(.hidden) {
+  animation: pdfJumpPopIn 0.22s cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.pdf-jump-popover #pdfViewerJumpInput,
+.dark .pdf-jump-popover #pdfViewerJumpInput {
+  background: rgba(255, 255, 255, 0.38) !important;
+  border: 1px solid rgba(255, 255, 255, 0.50) !important;
+  color: #0f172a !important;
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
   box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.05);
 }
 
-.dark .pdf-jump-popover #pdfViewerJumpInput {
-  background: rgba(15, 23, 42, 0.82);
-  border-color: rgba(148, 163, 184, 0.24);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.28);
-}
-
-.pdf-jump-chip {
+.pdf-jump-chip,
+.dark .pdf-jump-chip {
   padding: 4px 9px;
   border-radius: 9999px;
   font-size: 10.5px;
   font-weight: 700;
-  background: rgba(226, 232, 240, 0.68);
-  color: #334155;
-  border: 1px solid rgba(203, 213, 225, 0.55);
+  background: rgba(255, 255, 255, 0.30) !important;
+  color: #0f172a !important;
+  border: 1px solid rgba(255, 255, 255, 0.45) !important;
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.5);
   transition: background-color 0.18s ease, transform 0.16s ease;
 }
 
-.dark .pdf-jump-chip {
-  background: rgba(30, 41, 59, 0.72);
-  color: #e2e8f0;
-  border-color: rgba(51, 65, 85, 0.6);
+.pdf-jump-chip:hover,
+.dark .pdf-jump-chip:hover {
+  background: rgba(255, 255, 255, 0.55) !important;
 }
 
 .pdf-viewer-pages {
@@ -2598,15 +2647,32 @@
   bottom: 8px;
   right: 8px;
   z-index: 3;
-  padding: 3px 9px;
+  padding: 3.5px 9.5px;
   border-radius: 9999px;
-  background: rgba(15, 23, 42, 0.78);
-  color: #ffffff;
+  background: rgba(255, 255, 255, 0.35) !important;
+  -webkit-backdrop-filter: saturate(180%) blur(18px);
+  backdrop-filter: saturate(180%) blur(18px);
+  color: #0f172a !important;
   font-size: 10px;
   font-weight: 700;
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.50) !important;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.65);
   pointer-events: auto;
   cursor: pointer;
+  transition: transform 0.16s ease, background 0.18s ease;
+}
+
+.pdf-viewer-page-num:hover,
+.pdf-viewer-page-num:active {
+  background: rgba(255, 255, 255, 0.55) !important;
+  transform: scale(0.96);
+}
+
+.dark .pdf-viewer-page-num {
+  background: rgba(255, 255, 255, 0.28) !important;
+  color: #0f172a !important;
+  border-color: rgba(255, 255, 255, 0.40) !important;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.5);
 }
 
 @media (prefers-reduced-motion: reduce) {

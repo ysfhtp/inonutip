@@ -128,8 +128,15 @@ export function initInonuApp() {
   }
 
   function parseDMY(str) {
-    const [d, m, y] = str.split('.').map(Number);
-    return new Date(y, m - 1, d);
+    if (!str) return new Date();
+    const s = String(str).trim();
+    if (s.includes('-')) {
+      const [y, m, d] = s.split('-').map(Number);
+      if (!isNaN(y) && !isNaN(m) && !isNaN(d)) return new Date(y, m - 1, d);
+    }
+    const [d, m, y] = s.split('.').map(Number);
+    if (!isNaN(y) && !isNaN(m) && !isNaN(d)) return new Date(y, m - 1, d);
+    return new Date();
   }
 
   function formatDMY(date) {
@@ -4488,13 +4495,16 @@ export function initInonuApp() {
     for (const day of days) {
       for (const slot of day.slots) {
         const codeUpper = (slot.code || '').toUpperCase();
-        if (
-          codeUpper === 'SINAV' ||
+        const titleText = String(slot.title || '').trim();
+        const isEvaluation =
           codeUpper === 'DEĞERLENDİRME' ||
-          codeUpper === 'EXAM' ||
-          /SINAV|\bEXAMS?\b|\bQUIZ\b|DEĞERLENDİRME|EVALUATION/i.test(slot.title || '')
-        ) {
-          const titleText = String(slot.title || '').trim();
+          /DEĞERLENDİRME|EVALUATION/i.test(titleText);
+        const isExam =
+          !isEvaluation &&
+          (codeUpper === 'SINAV' ||
+            codeUpper === 'EXAM' ||
+            /SINAV|\bEXAMS?\b|\bQUIZ\b/i.test(titleText));
+        if (isExam) {
           const titleKey = titleText.toLocaleUpperCase(isEn ? 'en-US' : 'tr-TR');
           const parts = String(slot.time || '').split('-').map((p) => p.trim());
           const startTime = parts[0] || '';
@@ -4534,12 +4544,21 @@ export function initInonuApp() {
 
     // Merge Admin-managed exam countdowns
     const customExams = (Array.isArray(managedExamsList) ? managedExamsList : []).filter(
-      (ex) => ex && (!ex.targetProg || ex.targetProg === activeProg)
+      (ex) =>
+        ex &&
+        (!ex.targetProg || ex.targetProg === activeProg) &&
+        !/DEĞERLENDİRME|EVALUATION/i.test(ex.title || '')
     );
     customExams.forEach((ex) => {
       const parts = String(ex.time || '').split('-').map((p) => p.trim());
       const tKey = String(ex.title || '').trim().toLocaleUpperCase(isEn ? 'en-US' : 'tr-TR');
-      const existing = mergedExams.find((m) => m.date === ex.date && m.titleKey === tKey);
+      const existing = mergedExams.find((m) => {
+        if (m.titleKey !== tKey) return false;
+        if (m.date === ex.date) return true;
+        const dtM = parseDMY(m.date);
+        const dtEx = parseDMY(ex.date);
+        return dtM && dtEx && dtM.getTime() === dtEx.getTime();
+      });
       if (existing) {
         if (ex.time) {
           existing.startTime = parts[0] || '';
@@ -4567,115 +4586,30 @@ export function initInonuApp() {
       }
     });
 
-    mergedExams.sort((a, b) => a.date.localeCompare(b.date) || (a.startTime || '').localeCompare(b.startTime || ''));
-
     const parseExamTargetMs = (item) => {
-      const mDate = String(item.date || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
-      if (!mDate) return null;
+      if (!item) return null;
+      const dt = parseDMY(item.date);
+      if (!dt || isNaN(dt.getTime())) return null;
       const tMatch = String(item.startTime || item.rawTime || '09:00').match(/(\d{1,2})[.:](\d{2})/);
       const hh = tMatch ? Number(tMatch[1]) : 9;
       const mm = tMatch ? Number(tMatch[2]) : 0;
-      return new Date(Number(mDate[1]), Number(mDate[2]) - 1, Number(mDate[3]), hh, mm, 0, 0).getTime();
+      return new Date(dt.getFullYear(), dt.getMonth(), dt.getDate(), hh, mm, 0, 0).getTime();
     };
 
-    const nowMs = Date.now();
-    const nextUpcoming = mergedExams
-      .map((item) => ({ item, targetMs: parseExamTargetMs(item) }))
-      .filter((x) => x.targetMs !== null && x.targetMs > nowMs - 2 * 60 * 60 * 1000)
-      .sort((a, b) => a.targetMs - b.targetMs)[0] || null;
+    mergedExams.sort((a, b) => {
+      const tA = parseExamTargetMs(a) ?? (parseDMY(a.date)?.getTime() ?? 0);
+      const tB = parseExamTargetMs(b) ?? (parseDMY(b.date)?.getTime() ?? 0);
+      if (tA !== tB) return tA - tB;
+      return (a.startTime || '').localeCompare(b.startTime || '');
+    });
 
     if (countdownBanner) {
-      if (nextUpcoming) {
-        const diffMs = Math.max(0, nextUpcoming.targetMs - nowMs);
-        const totalMins = Math.floor(diffMs / 60000);
-        const dCount = Math.floor(totalMins / (60 * 24));
-        const hCount = Math.floor((totalMins % (60 * 24)) / 60);
-        const mCount = totalMins % 60;
-        const dispTime = nextUpcoming.item.startTime && nextUpcoming.item.endTime
-          ? `${nextUpcoming.item.startTime}-${nextUpcoming.item.endTime}`
-          : (nextUpcoming.item.rawTime || '');
-        const isUrgentEcg = dCount <= 3;
-        const isUrgentHours = diffMs > 0 && diffMs <= 24 * 60 * 60 * 1000;
-        const isCriticalHours = diffMs > 0 && diffMs <= 6 * 60 * 60 * 1000;
-        const ecgPath =
-          'M0 12 L52 12 L59 9.5 L65 12 L74 12 L78 15.2 L84 2.5 L90 19.5 L95 12 L105 12 L112 7.5 L120 12 L190 12 L197 9.5 L203 12 L212 12 L216 15.2 L222 2.5 L228 19.5 L233 12 L243 12 L250 7.5 L258 12 L320 12';
-        countdownBanner.classList.remove('hidden');
-        countdownBanner.classList.toggle('is-urgent-hours', isUrgentHours);
-        countdownBanner.classList.toggle('is-critical-hours', isCriticalHours);
-        countdownBanner.innerHTML = '';
-        const bannerInner = document.createElement('div');
-        bannerInner.className = 'space-y-2';
-        bannerInner.innerHTML = `
-          <div class="flex items-start justify-between gap-2">
-            <div class="min-w-0">
-              <div class="flex items-center gap-1.5 flex-wrap">
-                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-500/15 text-blue-600 dark:text-blue-400 uppercase tracking-wider">${isEn ? 'Next Exam Countdown' : 'Yaklaşan Sınav'}</span>
-                <span id="examUrgentHoursBadge" class="${isUrgentHours ? '' : 'hidden '}exam-urgent-badge inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-500/15 text-rose-600 dark:text-rose-300 uppercase tracking-wider">${isEn ? 'Final Hours' : 'Son Saatler'}</span>
-              </div>
-              <h3 class="text-sm font-bold text-slate-900 dark:text-white mt-1 leading-snug">${escapeHtml(nextUpcoming.item.title)}</h3>
-              <p class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">${escapeHtml(formatDateLong(nextUpcoming.item.date))}${dispTime ? ` • ${escapeHtml(dispTime)}` : ''}</p>
-            </div>
-            <div class="flex items-center gap-1 shrink-0 tabular-nums">
-              <div class="exam-cd-box ios-pill-control rounded-xl px-2 py-1 text-center min-w-[42px]">
-                <div id="examCdDays" class="text-sm font-extrabold text-blue-600 dark:text-blue-400 leading-none">${dCount}</div>
-                <div class="text-[9px] font-bold text-slate-500 dark:text-slate-400 mt-0.5">${isEn ? 'DAY' : 'GÜN'}</div>
-              </div>
-              <div class="exam-cd-box is-urgent-digit ios-pill-control rounded-xl px-2 py-1 text-center min-w-[42px]">
-                <div id="examCdHours" class="text-sm font-extrabold text-slate-900 dark:text-white leading-none">${String(hCount).padStart(2, '0')}</div>
-                <div class="text-[9px] font-bold text-slate-500 dark:text-slate-400 mt-0.5">${isEn ? 'HR' : 'SA'}</div>
-              </div>
-              <div class="exam-cd-box is-urgent-digit ios-pill-control rounded-xl px-2 py-1 text-center min-w-[42px]">
-                <div id="examCdMins" class="text-sm font-extrabold text-slate-900 dark:text-white leading-none">${String(mCount).padStart(2, '0')}</div>
-                <div class="text-[9px] font-bold text-slate-500 dark:text-slate-400 mt-0.5">${isEn ? 'MIN' : 'DK'}</div>
-              </div>
-            </div>
-          </div>
-          ${nextUpcoming.item.note ? `<p class="text-[11.5px] font-semibold text-rose-600 dark:text-rose-300 bg-rose-500/10 rounded-xl px-2.5 py-1.5 leading-snug">${escapeHtml(nextUpcoming.item.note)}</p>` : ''}
-          <div id="examEcgDivider" class="exam-ecg-divider ${isUrgentEcg ? 'is-urgent' : ''}" aria-hidden="true">
-            <svg class="exam-ecg-svg" viewBox="0 0 320 22" preserveAspectRatio="none">
-              <path class="exam-ecg-base" d="${ecgPath}"></path>
-              <path class="exam-ecg-trace" d="${ecgPath}"></path>
-            </svg>
-            <span class="exam-ecg-dot"></span>
-          </div>
-        `;
-        if (getActiveAuthSession()?.isAdmin) {
-          bindAdminLongPress(bannerInner, () => openAdminExamQuickModal(nextUpcoming.item));
-        }
-        countdownBanner.appendChild(bannerInner);
-        countdownBanner.dataset.targetMs = String(nextUpcoming.targetMs);
-        fxRollText(document.getElementById('examCdDays'), String(dCount));
-        fxRollText(document.getElementById('examCdHours'), String(hCount).padStart(2, '0'));
-        fxRollText(document.getElementById('examCdMins'), String(mCount).padStart(2, '0'));
-        if (!window.__examCdTickerStarted) {
-          window.__examCdTickerStarted = true;
-          window.setInterval(() => {
-            const b = document.getElementById('examCountdownBanner');
-            if (!b || b.classList.contains('hidden') || !b.dataset.targetMs) return;
-            const diff = Math.max(0, Number(b.dataset.targetMs) - Date.now());
-            const tMins = Math.floor(diff / 60000);
-            const dVal = Math.floor(tMins / (60 * 24));
-            const hVal = Math.floor((tMins % (60 * 24)) / 60);
-            const mVal = tMins % 60;
-            const urgentHrs = diff > 0 && diff <= 24 * 60 * 60 * 1000;
-            const criticalHrs = diff > 0 && diff <= 6 * 60 * 60 * 1000;
-            fxRollText(document.getElementById('examCdDays'), String(dVal));
-            fxRollText(document.getElementById('examCdHours'), String(hVal).padStart(2, '0'));
-            fxRollText(document.getElementById('examCdMins'), String(mVal).padStart(2, '0'));
-            b.classList.toggle('is-urgent-hours', urgentHrs);
-            b.classList.toggle('is-critical-hours', criticalHrs);
-            document.getElementById('examUrgentHoursBadge')?.classList.toggle('hidden', !urgentHrs);
-            document.getElementById('examEcgDivider')?.classList.toggle('is-urgent', dVal <= 3);
-          }, 30000);
-        }
-      } else {
-        countdownBanner.classList.add('hidden');
-        countdownBanner.classList.remove('is-urgent-hours', 'is-critical-hours');
-        countdownBanner.innerHTML = '';
-        delete countdownBanner.dataset.targetMs;
-      }
+      countdownBanner.classList.add('hidden');
+      countdownBanner.innerHTML = '';
+      delete countdownBanner.dataset.targetMs;
     }
 
+    const nowMs = Date.now();
     const examBaseDelay = isTabSwitchRender ? 85 : 0;
     mergedExams.forEach((item, examIdx) => {
       const displayTime =
@@ -4695,12 +4629,12 @@ export function initInonuApp() {
       }
       row.innerHTML = `
         <div class="min-w-0 flex-1">
-          <div class="flex items-center gap-1.5 flex-wrap">
-            <p class="text-[11px] font-semibold text-rose-600 dark:text-rose-400 tabular-nums">${escapeHtml(formatDateLong(item.date))}${displayTime ? ` • ${escapeHtml(displayTime)}` : ''}</p>
-            ${countdownTag ? `<span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-blue-500/15 text-blue-600 dark:text-blue-400 tabular-nums">${escapeHtml(countdownTag)}</span>` : ''}
-          </div>
+          <p class="text-[11px] font-semibold text-rose-600 dark:text-rose-400 tabular-nums">${escapeHtml(formatDateLong(item.date))}${displayTime ? ` • ${escapeHtml(displayTime)}` : ''}</p>
           <p class="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white truncate">${escapeHtml(item.title)}</p>
           ${item.note ? `<p class="text-[11px] font-medium text-amber-700 dark:text-amber-300 mt-0.5 leading-snug">${escapeHtml(item.note)}</p>` : ''}
+        </div>
+        <div class="shrink-0 flex items-center gap-1.5">
+          ${countdownTag ? `<span class="px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-blue-500/15 text-blue-600 dark:text-blue-400 tabular-nums">${escapeHtml(countdownTag)}</span>` : ''}
         </div>
       `;
       if (item.hasScheduleDay) {
@@ -4712,7 +4646,12 @@ export function initInonuApp() {
           state.selectedDate = item.date;
           switchTab('daily');
         });
-        row.appendChild(goBtn);
+        const actionsWrap = row.querySelector('.shrink-0');
+        if (actionsWrap) {
+          actionsWrap.appendChild(goBtn);
+        } else {
+          row.appendChild(goBtn);
+        }
       }
       if (getActiveAuthSession()?.isAdmin) {
         bindAdminLongPress(row, () => openAdminExamQuickModal(item));
@@ -15762,7 +15701,7 @@ export function initInonuApp() {
         const todayIso = getTodayIso();
         const prog = state.lang === 'en' ? 'en' : 'tr';
         const upcomingExams = (Array.isArray(managedExamsList) ? managedExamsList : [])
-          .filter((ex: any) => ex && ex.date && ex.date >= todayIso && (!ex.program || ex.program === prog))
+          .filter((ex: any) => ex && ex.date && ex.date >= todayIso && (!ex.program || ex.program === prog) && !/DEĞERLENDİRME|EVALUATION/i.test(ex.title || ''))
           .sort((a: any, b: any) => String(a.date).localeCompare(String(b.date)));
         const nextExam = upcomingExams[0] || null;
         let nextExamDays: number | null = null;

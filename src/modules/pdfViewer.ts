@@ -78,6 +78,10 @@ function ensureViewerModal(): HTMLElement {
       </div>
 
       <div class="pdf-viewer-stage">
+        <div id="pdfViewerPages" class="pdf-viewer-pages">
+          <div id="pdfViewerPagesInner" class="pdf-viewer-pages-inner"></div>
+        </div>
+
         <button id="pdfViewerPageHud" type="button" class="pdf-viewer-page-hud tabular-nums" aria-live="polite" title="Sayfaya gitmek için dokun"></button>
 
         <!-- In-App Quick Page Jump Popover -->
@@ -91,10 +95,6 @@ function ensureViewerModal(): HTMLElement {
             <button id="btnPdfJumpSubmit" type="submit" class="ios-press px-3 py-1.5 rounded-xl vibrant-cta-btn text-xs font-bold shrink-0">Git</button>
           </form>
           <div id="pdfViewerJumpQuickChips" class="flex items-center gap-1 flex-wrap mt-2"></div>
-        </div>
-
-        <div id="pdfViewerPages" class="pdf-viewer-pages">
-          <div id="pdfViewerPagesInner" class="pdf-viewer-pages-inner"></div>
         </div>
       </div>
     </div>
