@@ -9050,8 +9050,8 @@ export function initInonuApp() {
     setTxt('lblHubStudents', isEn ? 'Student Settings & Add' : 'Öğrenci Ayarları & Ekleme');
     setTxt('subHubStudents', isEn ? 'Manage students & add new student' : 'Öğrenci listesi, ayarları ve yeni öğrenci ekle');
     setTxt('lblHubSiteSettings', isEn ? 'Site Settings' : 'Site Ayarları');
-    setTxt('lblHubErrorLogs', isEn ? 'System & Error Logs' : 'Sistem & Hata Kayıtları');
-    setTxt('subHubErrorLogs', isEn ? 'Quota, PDF, announcement & all site errors' : 'Kota, PDF, duyuru ve tüm site hataları');
+    setTxt('lblHubErrorLogs', isEn ? 'Quota & Error Logs' : 'Kota & Hata Kayıtları');
+    setTxt('subHubErrorLogs', isEn ? 'Live quota meter, PDF, announcement & site errors' : 'Canlı kota sayacı, PDF, duyuru ve tüm hatalar');
     setTxt('lblAdminErrorLogsTitle', isEn ? 'Live Error & Diagnostic Logs' : 'Anlık Hata & Tanılama Kayıtları');
     setTxt('lblAdminErrorLogsSub', isEn ? 'Stored locally — shows all errors even if quota is exceeded.' : 'Cihazda yerel saklanır — kota dolsa bile tüm hataları gösterir.');
     setTxt('btnAdminCopyErrorLogs', isEn ? 'Copy Report' : 'Raporu Kopyala');
@@ -9152,7 +9152,7 @@ export function initInonuApp() {
         exams: isEn ? 'Exam Countdowns' : 'Sınav Geri Sayımı',
         students: isEn ? 'Student Settings & Add' : 'Öğrenci Ayarları & Ekleme',
         'site-settings': isEn ? 'Site Settings' : 'Site Ayarları',
-        'error-logs': isEn ? 'System & Error Logs' : 'Sistem & Hata Kayıtları',
+        'error-logs': isEn ? 'Quota & Error Logs' : 'Kota & Hata Kayıtları',
         'extras-feedback': isEn ? 'Anonymous Feedback' : 'Temsilciye İlet',
         'extras-polls': isEn ? 'Live Polls' : 'Canlı Anketler',
         'extras-overrides': isEn ? 'Lesson Overrides' : 'Saat / Amfi Değişikliği',
@@ -9298,6 +9298,13 @@ export function initInonuApp() {
       pSet.classList.toggle('hidden', nextTab !== 'site-settings');
       if (nextTab === 'site-settings') {
         replayAdminPaneEnter(pSet, dir);
+        pSet.querySelectorAll('.site-settings-section, .admin-glass-section').forEach((el, idx) => {
+          const hEl = el as HTMLElement;
+          hEl.style.setProperty('--admin-delay', `${Math.min(idx * 42, 260)}ms`);
+          hEl.classList.remove('admin-stagger-item');
+          void hEl.offsetWidth;
+          hEl.classList.add('admin-stagger-item');
+        });
       }
     }
     if (pErr) {
@@ -9305,6 +9312,13 @@ export function initInonuApp() {
       if (nextTab === 'error-logs') {
         window.__INONU_ERRORS__?.renderAdminPane();
         replayAdminPaneEnter(pErr, dir);
+        pErr.querySelectorAll('.site-settings-section, .admin-glass-section').forEach((el, idx) => {
+          const hEl = el as HTMLElement;
+          hEl.style.setProperty('--admin-delay', `${Math.min(idx * 42, 260)}ms`);
+          hEl.classList.remove('admin-stagger-item');
+          void hEl.offsetWidth;
+          hEl.classList.add('admin-stagger-item');
+        });
       }
     }
     if (nextTab === 'announcements' && adminCloudDirty.announcements) {

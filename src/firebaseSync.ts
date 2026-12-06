@@ -1,6 +1,7 @@
 // Cloudflare Worker + R2 Cloud Sync Layer (Replaces Firebase Firestore completely)
 // Endpoint: https://inonu-pdf-uploader.icinvpn81.workers.dev/api/store/*
 import { reportAppError } from './modules/errorMonitor.ts';
+import { recordQuotaOp } from './modules/quotaMonitor.ts';
 
 export const CLOUDFLARE_STORE_BASE_URL = 'https://inonu-pdf-uploader.icinvpn81.workers.dev/';
 const DEFAULT_ADMIN_SESSION_SECRET = 'a9f4c8e27b1d60354e82f19c3b7a6d5084e1c2b9f07365a412d8e9b0c7f3a615';
@@ -277,6 +278,12 @@ export async function cfStoreRequest<T = Record<string, unknown>>(
     ? window.setTimeout(() => controller.abort(), options?.timeoutMs ?? 12_000)
     : null;
   try {
+    const isWrite = method === 'PUT' || method === 'POST' || method === 'DELETE';
+    recordQuotaOp({
+      requests: 1,
+      classA: isWrite ? 1 : 0,
+      classB: isWrite ? 1 : cleanSub === 'snapshot' ? 2 : 1,
+    });
     const resp = await fetch(url, {
       method,
       headers,

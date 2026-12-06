@@ -4,6 +4,7 @@ import { initMaintenanceGate } from './maintenanceGate.ts';
 import { initBackNavigation } from './backNavigation.ts';
 import { initLazyModules, scheduleDeferredEnhancements } from './lazyLoaders.ts';
 import { initAdminErrorLogsUI } from './errorMonitor.ts';
+import { initQuotaMonitor } from './quotaMonitor.ts';
 
 export function initModularMenus(): void {
   initLiveStore();
@@ -11,6 +12,7 @@ export function initModularMenus(): void {
     initMaintenanceGate();
     initBackNavigation();
     initAdminErrorLogsUI();
+    initQuotaMonitor();
     initLazyModules();
     scheduleDeferredEnhancements();
   });

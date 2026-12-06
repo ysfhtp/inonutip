@@ -9,6 +9,7 @@ import {
   WRAPPED_DEFAULT_ROSTER_KEY,
 } from './adminRosterData.ts';
 import { reportAppError } from './modules/errorMonitor.ts';
+import { recordQuotaOp } from './modules/quotaMonitor.ts';
 import {
   decryptDirectoryName,
   decryptStudentName,
@@ -3284,6 +3285,7 @@ export async function deleteServerPdfByUrl(pdfUrl: string, adminSecret?: string)
       const parsed = new URL(clean);
       const objectKey = parsed.pathname.replace(/^\/+/, '');
       const delUrl = `${CLOUDFLARE_PDF_WORKER_URL}?url=${encodeURIComponent(clean)}&name=${encodeURIComponent(objectKey)}`;
+      recordQuotaOp({ requests: 1, classA: 1 });
       await fetch(delUrl, {
         method: 'DELETE',
         headers: { 'X-Admin-Secret': secret },
@@ -3324,6 +3326,7 @@ function uploadPdfToCloudflareWorker(
     }
 
     const uploadUrl = `${CLOUDFLARE_PDF_WORKER_URL}?name=${encodeURIComponent(cleanFileName)}`;
+    recordQuotaOp({ requests: 1, classA: 1, pdfUploads: 1, bytesIn: file.size || 0 });
     const xhr = new XMLHttpRequest();
     xhr.open('POST', uploadUrl, true);
     xhr.timeout = 180_000;
@@ -3681,6 +3684,7 @@ let cachedCloudflareMaterials: { items: LessonMaterial[]; deletedIds: Set<string
 
 async function fetchCloudflareMaterialsIndex(): Promise<{ items: LessonMaterial[]; deletedIds: Set<string> } | null> {
   try {
+    recordQuotaOp({ requests: 1, classB: 1 });
     const resp = await fetch(`${CLOUDFLARE_PDF_WORKER_URL}materials`, { cache: 'no-store' });
     if (!resp.ok) return null;
     const json = (await resp.json().catch(() => null)) as {
@@ -3710,6 +3714,7 @@ async function saveCloudflareMaterialRecord(
   secret: string,
 ): Promise<boolean> {
   try {
+    recordQuotaOp({ requests: 1, classA: 1, classB: 1 });
     const resp = await fetch(`${CLOUDFLARE_PDF_WORKER_URL}materials`, {
       method: 'POST',
       headers: {
@@ -3756,6 +3761,7 @@ async function deleteCloudflareMaterialRecord(
   secret: string,
 ): Promise<boolean> {
   try {
+    recordQuotaOp({ requests: 1, classA: 2, classB: 1 });
     const delUrl = `${CLOUDFLARE_PDF_WORKER_URL}materials/${encodeURIComponent(id)}?url=${encodeURIComponent(pdfUrl || '')}`;
     const resp = await fetch(delUrl, {
       method: 'DELETE',

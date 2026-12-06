@@ -12,6 +12,176 @@ const MATERIALS_META_KEY = '_meta/materials.json';
 const DB_BUNDLE_KEY = '_db/bundle.json';
 const DB_DIRECTORY_KEY = '_db/directory_students.json';
 const DB_STUDY_ROOMS_INDEX_KEY = '_db/study_rooms_index.json';
+const DB_QUOTA_TELEMETRY_KEY = '_db/quota_telemetry.json';
+
+const CLOUDFLARE_FREE_LIMITS = {
+  dailyWorkerRequests: 100_000,
+  monthlyWorkerRequests: 3_000_000,
+  dailyClassAPace: 33_333,
+  monthlyClassA: 1_000_000,
+  dailyClassBPace: 333_333,
+  monthlyClassB: 10_000_000,
+  storageBytes: 10 * 1024 * 1024 * 1024, // 10 GB
+};
+
+let pendingQuotaDelta = {
+  dateKey: '',
+  monthKey: '',
+  requests: 0,
+  classA: 0,
+  classB: 0,
+  pdfDownloads: 0,
+  pdfUploads: 0,
+  bytesOut: 0,
+  bytesIn: 0,
+};
+let lastQuotaFlushAt = 0;
+let cachedBucketStats = null;
+let lastBucketScanAt = 0;
+
+function getUtcDateKeys(nowMs = Date.now()) {
+  const d = new Date(nowMs);
+  const yyyy = d.getUTCFullYear();
+  const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(d.getUTCDate()).padStart(2, '0');
+  return {
+    dateKey: `${yyyy}-${mm}-${dd}`,
+    monthKey: `${yyyy}-${mm}`,
+  };
+}
+
+function emptyUsageBucket() {
+  return {
+    requests: 0,
+    classA: 0,
+    classB: 0,
+    pdfDownloads: 0,
+    pdfUploads: 0,
+    bytesOut: 0,
+    bytesIn: 0,
+  };
+}
+
+function addDeltaToBucket(target, delta) {
+  const base = target && typeof target === 'object' ? target : emptyUsageBucket();
+  return {
+    requests: (Number(base.requests) || 0) + (Number(delta.requests) || 0),
+    classA: (Number(base.classA) || 0) + (Number(delta.classA) || 0),
+    classB: (Number(base.classB) || 0) + (Number(delta.classB) || 0),
+    pdfDownloads: (Number(base.pdfDownloads) || 0) + (Number(delta.pdfDownloads) || 0),
+    pdfUploads: (Number(base.pdfUploads) || 0) + (Number(delta.pdfUploads) || 0),
+    bytesOut: (Number(base.bytesOut) || 0) + (Number(delta.bytesOut) || 0),
+    bytesIn: (Number(base.bytesIn) || 0) + (Number(delta.bytesIn) || 0),
+  };
+}
+
+function recordWorkerQuotaOp(ops) {
+  const { dateKey, monthKey } = getUtcDateKeys();
+  if (pendingQuotaDelta.dateKey && pendingQuotaDelta.dateKey !== dateKey) {
+    pendingQuotaDelta = { dateKey, monthKey, ...emptyUsageBucket() };
+  }
+  pendingQuotaDelta.dateKey = dateKey;
+  pendingQuotaDelta.monthKey = monthKey;
+  pendingQuotaDelta.requests += Number(ops.requests) || 0;
+  pendingQuotaDelta.classA += Number(ops.classA) || 0;
+  pendingQuotaDelta.classB += Number(ops.classB) || 0;
+  pendingQuotaDelta.pdfDownloads += Number(ops.pdfDownloads) || 0;
+  pendingQuotaDelta.pdfUploads += Number(ops.pdfUploads) || 0;
+  pendingQuotaDelta.bytesOut += Number(ops.bytesOut) || 0;
+  pendingQuotaDelta.bytesIn += Number(ops.bytesIn) || 0;
+}
+
+async function flushQuotaTelemetry(bucket, force = false) {
+  const now = Date.now();
+  const hasDelta = pendingQuotaDelta.requests > 0 || pendingQuotaDelta.classA > 0 || pendingQuotaDelta.classB > 0;
+  if (!hasDelta) return null;
+  if (!force && pendingQuotaDelta.requests < 20 && now - lastQuotaFlushAt < 45_000) {
+    return null;
+  }
+  const snapshotDelta = { ...pendingQuotaDelta };
+  const { dateKey, monthKey } = getUtcDateKeys(now);
+  pendingQuotaDelta = { dateKey, monthKey, ...emptyUsageBucket() };
+  lastQuotaFlushAt = now;
+
+  try {
+    const existing = await readJsonKey(bucket, DB_QUOTA_TELEMETRY_KEY, {
+      days: {},
+      months: {},
+      updatedAtMs: 0,
+    });
+    const days = existing.days && typeof existing.days === 'object' ? { ...existing.days } : {};
+    const months = existing.months && typeof existing.months === 'object' ? { ...existing.months } : {};
+    const dKey = snapshotDelta.dateKey || dateKey;
+    const mKey = snapshotDelta.monthKey || monthKey;
+    days[dKey] = addDeltaToBucket(days[dKey], snapshotDelta);
+    months[mKey] = addDeltaToBucket(months[mKey], snapshotDelta);
+
+    // Keep last 45 days and last 12 months
+    const dayKeys = Object.keys(days).sort();
+    while (dayKeys.length > 45) {
+      const old = dayKeys.shift();
+      if (old) delete days[old];
+    }
+    const monthKeys = Object.keys(months).sort();
+    while (monthKeys.length > 12) {
+      const old = monthKeys.shift();
+      if (old) delete months[old];
+    }
+
+    const nextPayload = { days, months, updatedAtMs: now };
+    await writeJsonKey(bucket, DB_QUOTA_TELEMETRY_KEY, nextPayload);
+    return nextPayload;
+  } catch {
+    return null;
+  }
+}
+
+async function scanBucketStorageStats(bucket, force = false) {
+  const now = Date.now();
+  if (!force && cachedBucketStats && now - lastBucketScanAt < 60_000) {
+    return cachedBucketStats;
+  }
+  let totalBytes = 0;
+  let objectCount = 0;
+  let pdfBytes = 0;
+  let pdfCount = 0;
+  let dbBytes = 0;
+  let dbCount = 0;
+  let cursor = undefined;
+  let pages = 0;
+  try {
+    do {
+      const listed = await bucket.list({ cursor, limit: 1000 });
+      pages += 1;
+      for (const obj of listed.objects || []) {
+        const size = Number(obj.size) || 0;
+        totalBytes += size;
+        objectCount += 1;
+        if (obj.key.startsWith('_db/') || obj.key.startsWith('_meta/')) {
+          dbBytes += size;
+          dbCount += 1;
+        } else {
+          pdfBytes += size;
+          pdfCount += 1;
+        }
+      }
+      cursor = listed.truncated ? listed.cursor : undefined;
+    } while (cursor && pages < 10);
+  } catch {
+    // ignore partial scan error
+  }
+  cachedBucketStats = {
+    totalBytes,
+    objectCount,
+    pdfBytes,
+    pdfCount,
+    dbBytes,
+    dbCount,
+    scannedAtMs: now,
+  };
+  lastBucketScanAt = now;
+  return cachedBucketStats;
+}
 
 const VALID_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
 const VALID_HEX32_RE = /^[a-f0-9]{32}$/;
@@ -310,6 +480,39 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
   const bucket = env.MY_BUCKET;
   const method = request.method;
   const parts = subPath.split('/').filter(Boolean).map((p) => decodeURIComponent(p));
+
+  // GET /api/store/quota -> live daily & monthly usage + exact R2 storage scan
+  if ((method === 'GET' || method === 'HEAD') && parts.length === 1 && parts[0] === 'quota') {
+    if (method === 'HEAD') {
+      return new Response(null, { status: 200, headers: { 'Cache-Control': 'no-store', ...corsHeaders() } });
+    }
+    const forceScan = reqUrl.searchParams.get('fresh') === '1';
+    const [flushed, storage] = await Promise.all([
+      flushQuotaTelemetry(bucket, true),
+      scanBucketStorageStats(bucket, forceScan),
+    ]);
+    const stored = flushed || (await readJsonKey(bucket, DB_QUOTA_TELEMETRY_KEY, { days: {}, months: {}, updatedAtMs: 0 }));
+    const { dateKey, monthKey } = getUtcDateKeys();
+    const daily = addDeltaToBucket(stored.days?.[dateKey], pendingQuotaDelta.dateKey === dateKey ? pendingQuotaDelta : emptyUsageBucket());
+    const monthly = addDeltaToBucket(stored.months?.[monthKey], pendingQuotaDelta.monthKey === monthKey ? pendingQuotaDelta : emptyUsageBucket());
+    const recentDays = Object.entries(stored.days || {})
+      .filter(([k]) => k.startsWith(monthKey))
+      .sort(([a], [b]) => a.localeCompare(b))
+      .slice(-14)
+      .map(([date, stats]) => ({ date, ...(stats || emptyUsageBucket()) }));
+    return jsonResponse({
+      ok: true,
+      source: 'cloudflare-worker-live',
+      dateKey,
+      monthKey,
+      daily,
+      monthly,
+      recentDays,
+      storage,
+      limits: CLOUDFLARE_FREE_LIMITS,
+      serverTimeMs: Date.now(),
+    });
+  }
 
   // GET /api/store/snapshot -> single request for entire shared app state + materials
   if ((method === 'GET' || method === 'HEAD') && parts.length === 1 && parts[0] === 'snapshot') {
@@ -840,7 +1043,7 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: corsHeaders() });
     }
@@ -851,6 +1054,24 @@ export default {
 
     const reqUrl = new URL(request.url);
     const cleanPath = reqUrl.pathname.replace(/^\/+|\/+$/g, '');
+    const isWriteMethod = request.method === 'PUT' || request.method === 'POST' || request.method === 'PATCH' || request.method === 'DELETE';
+    const isQuotaPoll = cleanPath === 'api/store/quota';
+
+    if (!isQuotaPoll) {
+      const isPdfUpload = request.method === 'POST' && !cleanPath;
+      const isPdfDownload = (request.method === 'GET' || request.method === 'HEAD') && Boolean(cleanPath) && cleanPath !== 'materials' && !cleanPath.startsWith('api/store');
+      recordWorkerQuotaOp({
+        requests: 1,
+        classA: isWriteMethod ? 1 : 0,
+        classB: !isWriteMethod ? (cleanPath === 'api/store/snapshot' ? 2 : 1) : 1,
+        pdfUploads: isPdfUpload ? 1 : 0,
+        pdfDownloads: isPdfDownload ? 1 : 0,
+        bytesIn: Number(request.headers.get('content-length') || 0) || 0,
+      });
+      if (ctx && typeof ctx.waitUntil === 'function') {
+        ctx.waitUntil(flushQuotaTelemetry(env.MY_BUCKET, isWriteMethod));
+      }
+    }
 
     // Full Cloudflare R2 Database API (/api/store/*)
     if (cleanPath === 'api/store' || cleanPath.startsWith('api/store/')) {

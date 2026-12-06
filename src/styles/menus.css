@@ -2675,8 +2675,199 @@
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.5);
 }
 
+/* ==================== LIVE QUOTA METER & SITE SETTINGS ANIMATIONS ==================== */
+@keyframes quotaLivePulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 1;
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55);
+  }
+  50% {
+    transform: scale(1.18);
+    opacity: 0.88;
+    box-shadow: 0 0 0 5px rgba(16, 185, 129, 0);
+  }
+}
+
+.quota-live-dot {
+  animation: quotaLivePulse 2.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes quotaSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.quota-refresh-btn svg {
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.quota-refresh-btn:hover svg {
+  transform: rotate(35deg);
+}
+
+.quota-refresh-btn.is-spinning svg {
+  animation: quotaSpin 0.72s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+.quota-hero-ring-card {
+  position: relative;
+  border: 1px solid transparent;
+  transition:
+    transform 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.24s ease,
+    box-shadow 0.28s ease,
+    background-color 0.22s ease;
+}
+
+.quota-hero-ring-card:hover {
+  transform: translateY(-1px);
+}
+
+.quota-hero-ring-card:active {
+  transform: scale(0.975);
+}
+
+.quota-hero-ring-card.is-quota-selected {
+  border-color: color-mix(in oklab, var(--palette-accent, #2563eb) 42%, transparent);
+  box-shadow: 0 6px 18px -6px color-mix(in oklab, var(--palette-accent, #2563eb) 28%, transparent);
+}
+
+.dark .quota-hero-ring-card.is-quota-selected {
+  border-color: color-mix(in oklab, var(--palette-accent-active-dark, #60a5fa) 45%, transparent);
+  box-shadow: 0 6px 20px -6px color-mix(in oklab, var(--palette-accent-active-dark, #60a5fa) 24%, transparent);
+}
+
+.quota-ring-progress {
+  transition:
+    stroke-dashoffset 0.78s cubic-bezier(0.22, 1, 0.36, 1),
+    color 0.3s ease;
+}
+
+@keyframes quotaMetricRowIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 7px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.quota-metric-row {
+  animation: quotaMetricRowIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: var(--quota-delay, 0ms);
+}
+
+@keyframes quotaBarsSwap {
+  from {
+    opacity: 0.35;
+    transform: translate3d(0, 5px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.quota-bars-swap {
+  animation: quotaBarsSwap 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.quota-bar-fill {
+  position: relative;
+  overflow: hidden;
+  transition: width 0.68s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.quota-bar-fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    105deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.38) 50%,
+    transparent 80%
+  );
+  transform: translateX(-120%);
+  animation: quotaBarSheen 2.8s ease-in-out infinite;
+}
+
+@keyframes quotaBarSheen {
+  0% {
+    transform: translateX(-120%);
+  }
+  45%, 100% {
+    transform: translateX(140%);
+  }
+}
+
+.quota-spark-bar {
+  transition: height 0.56s cubic-bezier(0.34, 1.45, 0.64, 1);
+}
+
+/* Enhanced Site Settings & Quota/Error Logs Menu Spring Micro-Animations */
+#adminPaneSiteSettings .admin-glass-section,
+#adminPaneErrorLogs .admin-glass-section {
+  transition:
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.24s ease,
+    box-shadow 0.24s ease;
+}
+
+#adminPaneSiteSettings .admin-glass-section:hover,
+#adminPaneErrorLogs .admin-glass-section:hover {
+  border-color: color-mix(in oklab, var(--palette-accent, #2563eb) 24%, var(--glass-sub-border));
+}
+
+#adminPaneSiteSettings button[aria-expanded] svg:last-child,
+#adminPaneSiteSettings .admin-gh-chevron,
+#adminPaneErrorLogs button[aria-expanded] svg:last-child {
+  transition: transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.admin-pane-enter > .site-settings-section,
+.admin-pane-enter-right > .site-settings-section,
+.admin-pane-enter-left > .site-settings-section {
+  animation: adminItemIn 0.30s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.admin-pane-enter > .site-settings-section:nth-child(2),
+.admin-pane-enter-right > .site-settings-section:nth-child(2),
+.admin-pane-enter-left > .site-settings-section:nth-child(2) {
+  animation-delay: 40ms;
+}
+
+.admin-pane-enter > .site-settings-section:nth-child(3),
+.admin-pane-enter-right > .site-settings-section:nth-child(3),
+.admin-pane-enter-left > .site-settings-section:nth-child(3) {
+  animation-delay: 85ms;
+}
+
+.admin-pane-enter > .site-settings-section:nth-child(4),
+.admin-pane-enter-right > .site-settings-section:nth-child(4),
+.admin-pane-enter-left > .site-settings-section:nth-child(4) {
+  animation-delay: 130ms;
+}
+
+.admin-pane-enter > .site-settings-section:nth-child(5),
+.admin-pane-enter-right > .site-settings-section:nth-child(5),
+.admin-pane-enter-left > .site-settings-section:nth-child(5) {
+  animation-delay: 175ms;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .skeleton-shimmer {
+  .skeleton-shimmer,
+  .quota-live-dot,
+  .quota-bar-fill::after,
+  .quota-metric-row,
+  .quota-bars-swap {
     animation: none !important;
   }
 }
