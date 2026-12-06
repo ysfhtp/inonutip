@@ -4612,8 +4612,10 @@ export function initInonuApp() {
     const nowMs = Date.now();
     const examBaseDelay = isTabSwitchRender ? 85 : 0;
     mergedExams.forEach((item, examIdx) => {
-      const displayTime =
-        item.startTime && item.endTime ? `${item.startTime}-${item.endTime}` : item.rawTime;
+      const rawTimeClean = String(item.rawTime || '').replace(/-/g, '\u2011').replace(/\s+/g, '\u00A0');
+      const timeFormatted = item.startTime && item.endTime
+        ? `${item.startTime}\u00A0\u2011\u00A0${item.endTime}`
+        : rawTimeClean;
       const targetMs = parseExamTargetMs(item);
       let countdownTag = '';
       if (targetMs !== null && targetMs > nowMs) {
@@ -4628,30 +4630,28 @@ export function initInonuApp() {
         row.style.setProperty('--stagger-delay', `${examBaseDelay + Math.min(examIdx, 8) * 28}ms`);
       }
       row.innerHTML = `
-        <div class="min-w-0 flex-1">
-          <p class="text-[11px] font-semibold text-rose-600 dark:text-rose-400 tabular-nums">${escapeHtml(formatDateLong(item.date))}${displayTime ? ` • ${escapeHtml(displayTime)}` : ''}</p>
-          <p class="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white truncate">${escapeHtml(item.title)}</p>
+        <div class="min-w-0 flex-1 pr-1.5">
+          <p class="text-[11px] font-semibold text-rose-600 dark:text-rose-400 tabular-nums flex items-center flex-wrap gap-x-1.5 gap-y-0.5">
+            <span>${escapeHtml(formatDateLong(item.date))}</span>
+            ${timeFormatted ? `<span class="inline-flex items-center gap-1 whitespace-nowrap shrink-0 opacity-95"><span class="opacity-60">•</span><span>${escapeHtml(timeFormatted)}</span></span>` : ''}
+          </p>
+          <p class="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white truncate mt-0.5">${escapeHtml(item.title)}</p>
           ${item.note ? `<p class="text-[11px] font-medium text-amber-700 dark:text-amber-300 mt-0.5 leading-snug">${escapeHtml(item.note)}</p>` : ''}
         </div>
-        <div class="shrink-0 flex items-center gap-1.5">
-          ${countdownTag ? `<span class="px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-blue-500/15 text-blue-600 dark:text-blue-400 tabular-nums">${escapeHtml(countdownTag)}</span>` : ''}
+        <div class="shrink-0 flex items-center justify-end gap-1.5 ml-2">
+          ${countdownTag ? `<span class="px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-blue-500/15 text-blue-600 dark:text-blue-400 tabular-nums whitespace-nowrap">${escapeHtml(countdownTag)}</span>` : ''}
+          <button type="button" class="btn-exam-open ios-press shrink-0 min-w-[44px] px-2.5 py-1 rounded-full bg-blue-500/15 hover:bg-blue-500/25 active:scale-95 text-blue-600 dark:text-blue-400 text-xs font-semibold text-center transition">
+            ${loc.openBtn}
+          </button>
         </div>
       `;
-      if (item.hasScheduleDay) {
-        const goBtn = document.createElement('button');
-        goBtn.type = 'button';
-        goBtn.className = 'ios-press shrink-0 px-2.5 py-1 rounded-full bg-blue-500/15 text-blue-600 dark:text-blue-400 text-xs font-semibold';
-        goBtn.textContent = loc.openBtn;
-        goBtn.addEventListener('click', () => {
+      const openBtnEl = row.querySelector('.btn-exam-open');
+      if (openBtnEl) {
+        openBtnEl.addEventListener('click', (e) => {
+          e.stopPropagation();
           state.selectedDate = item.date;
           switchTab('daily');
         });
-        const actionsWrap = row.querySelector('.shrink-0');
-        if (actionsWrap) {
-          actionsWrap.appendChild(goBtn);
-        } else {
-          row.appendChild(goBtn);
-        }
       }
       if (getActiveAuthSession()?.isAdmin) {
         bindAdminLongPress(row, () => openAdminExamQuickModal(item));
