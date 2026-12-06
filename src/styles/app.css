@@ -653,15 +653,20 @@ html.dark[data-glass-density="frosted"] {
 
 /* Frosted iOS Floating Bottom Dock */
 .ios-floating-dock {
+  width: 100%;
+  min-width: 268px;
+  margin-inline: auto;
   background: var(--glass-chrome-bg);
   -webkit-backdrop-filter: var(--glass-chrome-filter);
   backdrop-filter: var(--glass-chrome-filter);
   border: 1px solid var(--glass-chrome-border);
   box-shadow: var(--glass-chrome-shadow);
   isolation: isolate;
+  transform-origin: center bottom;
   transform: translate3d(0, 0, 0);
   -webkit-backface-visibility: hidden;
   backface-visibility: hidden;
+  will-change: transform, width;
 }
 .dark .ios-floating-dock {
   background: var(--glass-chrome-bg);
@@ -713,9 +718,39 @@ body {
 }
 .ios-floating-dock {
   transition:
+    width 0.42s cubic-bezier(0.32, 0.72, 0, 1),
+    transform 0.42s cubic-bezier(0.32, 0.72, 0, 1),
     background-color 0.28s ease,
     border-color 0.28s ease,
-    box-shadow 0.28s ease;
+    box-shadow 0.34s ease;
+}
+
+/* iOS Instagram-style scroll-compact floating dock: labels smoothly tuck away, full-size crisp icons stay centered in a sleek narrower capsule */
+#appNav.is-dock-compact:not(.is-keyboard-open) #dockContainer {
+  width: 74%;
+  transform: translate3d(0, 3px, 0);
+}
+#appNav.is-dock-compact:not(.is-keyboard-open) #dockContainer .nav-tab-btn {
+  padding-top: 0.525rem;
+  padding-bottom: 0.525rem;
+  gap: 0;
+}
+#appNav.is-dock-compact:not(.is-keyboard-open) #dockContainer .nav-tab-label {
+  max-height: 0;
+  opacity: 0;
+  transform: translate3d(0, 4px, 0) scale(0.84);
+  pointer-events: none;
+}
+html.modal-open #appNav #dockContainer {
+  width: 100%;
+  transform: translate3d(0, 0, 0);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ios-floating-dock,
+  .nav-tab-btn,
+  .nav-tab-label {
+    transition: background-color 0.28s ease, border-color 0.28s ease, color 0.22s ease, box-shadow 0.28s ease !important;
+  }
 }
 
 .nav-tab-btn {
@@ -730,10 +765,21 @@ body {
   -webkit-user-select: none;
   transition:
     color 0.24s ease,
+    padding 0.36s cubic-bezier(0.32, 0.72, 0, 1),
+    gap 0.32s cubic-bezier(0.32, 0.72, 0, 1),
     transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .nav-tab-label {
   display: block;
+  max-height: 16px;
+  overflow: hidden;
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  transform-origin: center top;
+  transition:
+    max-height 0.3s cubic-bezier(0.32, 0.72, 0, 1),
+    opacity 0.2s ease,
+    transform 0.28s cubic-bezier(0.32, 0.72, 0, 1);
 }
 .nav-tab-btn:focus,
 .nav-tab-btn:focus-visible,

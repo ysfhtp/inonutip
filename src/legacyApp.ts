@@ -1536,6 +1536,19 @@ export function initInonuApp() {
   }
 
   let scrollRafId: number | null = null;
+  let lastDockScrollY = 0;
+  let dockScrollDelta = 0;
+  let isDockCompact = false;
+
+  function setDockCompactState(compact: boolean) {
+    if (isDockCompact === compact) return;
+    isDockCompact = compact;
+    const navEl = document.getElementById('appNav');
+    if (navEl) {
+      navEl.classList.toggle('is-dock-compact', compact);
+    }
+  }
+
   function updateHeaderScrollState() {
     if (scrollRafId !== null) return;
     scrollRafId = requestAnimationFrame(() => {
@@ -1551,6 +1564,29 @@ export function initInonuApp() {
       if (auraEl) {
         auraEl.style.setProperty('--amb-scroll-px', `${Math.min(1000, y).toFixed(1)}px`);
       }
+
+      // iOS Instagram-style bottom dock compaction on downward scroll
+      const dy = y - lastDockScrollY;
+      lastDockScrollY = y;
+      const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+      const isModalOpen = document.documentElement.classList.contains('modal-open');
+      if (isModalOpen || maxScroll < 140 || y <= 40) {
+        dockScrollDelta = 0;
+        setDockCompactState(false);
+      } else if (dy > 0) {
+        if (dockScrollDelta < 0) dockScrollDelta = 0;
+        dockScrollDelta += dy;
+        if (y > 64 && dockScrollDelta >= 22) {
+          setDockCompactState(true);
+        }
+      } else if (dy < 0) {
+        if (dockScrollDelta > 0) dockScrollDelta = 0;
+        dockScrollDelta += dy;
+        if (dockScrollDelta <= -12) {
+          setDockCompactState(false);
+        }
+      }
+
       syncSystemBarsThemeColor();
     });
   }
@@ -1643,8 +1679,12 @@ export function initInonuApp() {
     persistNavViewState();
     if (changed && !preserveScroll) {
       const targetScrollY = tabScrollPositions[tabName] || 0;
+      dockScrollDelta = 0;
+      lastDockScrollY = targetScrollY;
+      setDockCompactState(false);
       requestAnimationFrame(() => {
         window.scrollTo({ top: targetScrollY, behavior: 'auto' });
+        lastDockScrollY = Math.max(0, window.scrollY || document.documentElement.scrollTop || 0);
         updateHeaderScrollState();
       });
     } else {
@@ -1804,6 +1844,13 @@ export function initInonuApp() {
         if (dx <= 6 && dy <= 6) return;
         didMove = true;
         dock.classList.add('is-dock-dragging');
+        metrics = measureDock();
+        const activeDragInfo = metrics.btns.find((b) => b.tab === currentTargetTab) || metrics.btns[0];
+        if (activeDragInfo) {
+          currentPillX = activeDragInfo.left;
+          targetPillX = activeDragInfo.left;
+          pillWidth = activeDragInfo.width;
+        }
         pill.style.transition = 'none';
         pill.classList.add('is-dragging');
         if (!rafId) rafId = requestAnimationFrame(tickDrag);
@@ -1874,6 +1921,11 @@ export function initInonuApp() {
         updateTabIndicator(state.activeTab, true);
         metrics = null;
         return;
+      }
+
+      if (isDockCompact) {
+        dockScrollDelta = 0;
+        setDockCompactState(false);
       }
 
       if (didMove) {

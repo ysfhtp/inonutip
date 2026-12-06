@@ -103,6 +103,9 @@ function sanitizeText(raw: unknown, maxLen = 400): string {
 }
 
 function isBenignFallbackRequest(method: string, rawUrl: string, status?: number): boolean {
+  // Never suppress quota / rate-limit errors (HTTP 429)
+  if (status === 429) return false;
+
   const m = String(method || 'GET').toUpperCase();
   if (m !== 'GET' && m !== 'HEAD') return false;
   const low = String(rawUrl || '').toLowerCase();
@@ -112,13 +115,14 @@ function isBenignFallbackRequest(method: string, rawUrl: string, status?: number
   if (
     low.includes('manifest.webmanifest') ||
     low.includes('favicon.') ||
-    (status === 404 && (low.includes('/api/health') || low.includes('/api/status')))
+    low.includes('/api/health') ||
+    low.includes('/api/status')
   ) {
     return true;
   }
 
-  // Optional Worker quota telemetry endpoint before user deploys updated worker script
-  if (status === 404 && low.includes('/api/store/quota')) {
+  // Optional Worker quota telemetry endpoint (falls back gracefully to local + snapshot telemetry)
+  if (low.includes('/api/store/quota')) {
     return true;
   }
 
@@ -135,27 +139,50 @@ function isBenignFallbackRequest(method: string, rawUrl: string, status?: number
     return true;
   }
 
-  // Same-origin /api/* probes on static hosts (GitHub Pages / Cloudflare Pages / Netlify / Vercel)
-  const isStaticHost =
-    typeof window !== 'undefined' &&
-    /\.(github\.io|pages\.dev|netlify\.app|vercel\.app)$/i.test(window.location.hostname);
-  if (status === 404 && isStaticHost && (low.startsWith('/api/') || low.includes('.github.io/api/') || low.includes('/api/food'))) {
-    return true;
-  }
-  if (status === 404 && low.includes('/api/food')) {
-    return true;
-  }
-
-  // Food menu multi-proxy fallback hops (if all proxies fail, the UI toast error is still captured)
+  // Food menu multi-tier & proxy fallback hops + missing cafeteria meal photos
   if (
+    low.includes('/api/food') ||
     low.includes('allorigins.win') ||
     low.includes('codetabs.com') ||
     low.includes('corsproxy.io') ||
     low.includes('cors.lol') ||
     low.includes('thingproxy') ||
-    low.includes('panel.inonu.edu.tr/servlet/food')
+    low.includes('panel.inonu.edu.tr/servlet/food') ||
+    low.includes('panel.inonu.edu.tr/servlet/image')
   ) {
     return true;
+  }
+
+  // Optional same-origin local Express SQLite mirror GET probes
+  // Primary live database is Cloudflare Worker/R2; on GitHub Pages, custom domains, or when
+  // admin auth uses Cloudflare/allowlist, these local mirror GETs return 401/403/404 or fail.
+  const isPrimaryCloud = low.includes('workers.dev') || low.includes('r2.dev');
+  if (!isPrimaryCloud) {
+    let pathname = '';
+    try {
+      const parsed = new URL(rawUrl, typeof window !== 'undefined' ? window.location.origin : 'https://localhost');
+      const isSameOrigin = typeof window === 'undefined' || parsed.origin === window.location.origin;
+      if (isSameOrigin) {
+        pathname = parsed.pathname.toLowerCase();
+      }
+    } catch {
+      if (low.startsWith('/')) pathname = low.split('?')[0];
+    }
+
+    if (
+      pathname &&
+      (pathname.startsWith('/api/admin/students') ||
+        pathname.startsWith('/api/student/') ||
+        pathname.startsWith('/api/access') ||
+        pathname.startsWith('/api/data-json') ||
+        pathname.startsWith('/api/announcements') ||
+        pathname.startsWith('/api/cancelled-lessons') ||
+        pathname.startsWith('/api/materials') ||
+        pathname.startsWith('/api/me') ||
+        pathname.startsWith('/api/user/notes'))
+    ) {
+      return true;
+    }
   }
 
   return false;
@@ -321,15 +348,34 @@ function loadFromStorage(): void {
     if (!raw) return;
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) {
+      const beforeCount = parsed.length;
       entries = parsed
         .filter((e): e is AppErrorEntry => {
           if (!e || typeof e !== 'object' || typeof e.message !== 'string') return false;
-          if (e.url && isBenignFallbackRequest('GET', e.url, e.status) && /^(GET|HEAD)\s+(İsteği Başarısız|Bağlantı Hatası|Zaman Aşımı)|Yemek Menüsü Yükleme Hatası|Bulut Senkronizasyon Hatası/i.test(String(e.action || ''))) {
+          const act = String(e.action || '');
+          const isGetAction =
+            /^(GET|HEAD)\s+(İsteği Başarısız|Bağlantı Hatası|Zaman Aşımı|XHR Hatası)|Yemek Menüsü Yükleme Hatası|Bulut Senkronizasyon Hatası|Duyuru Yükleme Hatası|PDF Yükleme Hatası|<img> Yüklenemedi/i.test(
+              act,
+            );
+          if (e.url && isGetAction && isBenignFallbackRequest('GET', e.url, e.status)) {
             return false;
+          }
+          if (
+            /^(GET|HEAD)\s+(İsteği Başarısız|Bağlantı Hatası|Zaman Aşımı|XHR Hatası)/i.test(act) &&
+            e.status !== 429 &&
+            typeof e.detail === 'string'
+          ) {
+            const match = e.detail.match(/^(?:GET|HEAD)\s+(\S+)/i);
+            if (match && isBenignFallbackRequest('GET', match[1], e.status)) {
+              return false;
+            }
           }
           return true;
         })
         .slice(0, MAX_MEM_ENTRIES);
+      if (entries.length !== beforeCount) {
+        persistToStorage();
+      }
     }
   } catch {
     // ignore corrupted storage
@@ -529,7 +575,7 @@ function installGlobalInterceptors(): void {
         const tag = (target.tagName || '').toLowerCase();
         if (tag === 'script' || tag === 'link' || tag === 'img') {
           const src = (target as HTMLScriptElement).src || (target as HTMLLinkElement).href || '';
-          if (src && !src.includes('favicon')) {
+          if (src && !src.includes('favicon') && !isBenignFallbackRequest('GET', src)) {
             reportAppError({
               category: 'network',
               severity: 'warn',
@@ -592,7 +638,7 @@ function installGlobalInterceptors(): void {
               let action = `${method} İsteği Başarısız`;
               if (lowUrl.includes('announcements')) action = method === 'DELETE' ? 'Duyuru Silme Hatası' : method === 'GET' ? 'Duyuru Yükleme Hatası' : 'Duyuru Kaydetme Hatası';
               else if (lowUrl.includes('materials') || lowUrl.includes('pdf') || lowUrl.includes('r2.dev')) action = method === 'DELETE' ? 'PDF Silme Hatası' : method === 'POST' || method === 'PUT' ? 'PDF Kaydetme/Yükleme Hatası' : 'PDF Yükleme Hatası';
-              else if (lowUrl.includes('cancelledlessons')) action = 'Ders İptali İşlem Hatası';
+              else if (lowUrl.includes('cancelledlessons') || lowUrl.includes('cancelled-lessons')) action = 'Ders İptali İşlem Hatası';
               else if (lowUrl.includes('examcountdowns')) action = 'Sınav İşlem Hatası';
               else if (lowUrl.includes('food')) action = 'Yemek Menüsü Yükleme Hatası';
               else if (lowUrl.includes('api/store')) action = 'Bulut Senkronizasyon Hatası';
@@ -662,6 +708,7 @@ function installGlobalInterceptors(): void {
         const meta = this.__errMonMeta;
         const logXhrErr = (kind: string, status?: number) => {
           if (!meta) return;
+          if (isBenignFallbackRequest(meta.method, meta.url, status)) return;
           const rawResp = (() => {
             try {
               return typeof this.responseText === 'string' ? this.responseText.trim().slice(0, 260) : '';
