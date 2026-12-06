@@ -1,5 +1,6 @@
 import {createRoot} from 'react-dom/client';
 import {registerSW} from 'virtual:pwa-register';
+import {initErrorMonitor} from './modules/errorMonitor.ts';
 import App from './App.tsx';
 import './index.css';
 import './styles/app.css';
@@ -83,6 +84,8 @@ import {
   verifyStudentHash,
   verifyStudentId,
 } from './studentAllowlist.ts';
+
+initErrorMonitor();
 
 declare global {
   interface Window {
@@ -312,15 +315,21 @@ if (import.meta.env.DEV) {
     });
 
     navigator.serviceWorker.ready.then((reg) => {
+      // Immediate update check on ready
+      reg.update().catch(() => {});
+
       setInterval(() => {
         reg.update().catch(() => {});
-      }, 60 * 1000);
+      }, 30 * 1000);
 
+      const triggerImmediateCheck = () => {
+        reg.update().catch(() => {});
+      };
       document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') {
-          reg.update().catch(() => {});
-        }
+        if (document.visibilityState === 'visible') triggerImmediateCheck();
       });
+      window.addEventListener('focus', triggerImmediateCheck);
+      window.addEventListener('pageshow', triggerImmediateCheck);
     }).catch(() => {});
   }
 }

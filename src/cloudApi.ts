@@ -8,6 +8,7 @@ import {
   ADMIN_ROSTER_IV_B64,
   WRAPPED_DEFAULT_ROSTER_KEY,
 } from './adminRosterData.ts';
+import { reportAppError } from './modules/errorMonitor.ts';
 import {
   decryptDirectoryName,
   decryptStudentName,
@@ -185,7 +186,7 @@ const STATIC_STORE_PREFIX = 'inonu_static_db_v1_';
 const STATIC_PDF_DB_NAME = 'inonu_tip_static_pdfs_v1';
 const STATIC_PDF_STORE_NAME = 'pdfs';
 
-export const APP_CODE_VERSION = '3.2.27';
+export const APP_CODE_VERSION = '3.2.28';
 
 function compareSemver(a: string, b: string): number {
   const pa = a.split('.').map((x) => parseInt(x, 10) || 0);
@@ -771,7 +772,8 @@ function getDataJsonFetchCandidates(): string[] {
       .map((s) => encodeURIComponent(s))
       .join('/');
     // Raw GitHub URL updates right after commit without waiting for GitHub Pages rebuild
-    pushUnique(`https://raw.githubusercontent.com/${encodeURIComponent(gh.owner)}/${encodeURIComponent(gh.repo)}/${cleanBranch}/${cleanPath}`);
+    pushUnique(`https://raw.githubusercontent.com/${encodeURIComponent(gh.owner)}/${encodeURIComponent(gh.repo)}/${cleanBranch}/${cleanPath}?t=${Date.now()}`);
+    pushUnique(`https://cdn.jsdelivr.net/gh/${encodeURIComponent(gh.owner)}/${encodeURIComponent(gh.repo)}@${cleanBranch}/${cleanPath}`);
   }
   try {
     pushUnique(new URL('data.json', window.location.href).toString());
@@ -829,6 +831,44 @@ export async function syncStaticStoreFromDataJson(force = false): Promise<boolea
             if (!contentStr) return null;
             const parsed = JSON.parse(contentStr) as SiteDataJson;
             return parsed && typeof parsed === 'object' ? parsed : null;
+          } catch {
+            return null;
+          }
+        })()
+      );
+    }
+
+    if (gh && gh.owner && gh.repo) {
+      fetchPromises.push(
+        (async () => {
+          try {
+            const cleanBranch = encodeURIComponent(gh.branch || 'main');
+            const cleanPath = (gh.path || 'public/data.json')
+              .replace(/^\/+/, '')
+              .split('/')
+              .map((s) => encodeURIComponent(s))
+              .join('/');
+            const repoApiUrl = `https://api.github.com/repos/${encodeURIComponent(gh.owner)}/${encodeURIComponent(gh.repo)}/contents/${cleanPath}?ref=${cleanBranch}&t=${Date.now()}`;
+            const apiResp = await fetch(repoApiUrl, {
+              headers: { Accept: 'application/vnd.github.raw+json, application/vnd.github+json' },
+              cache: 'no-store',
+              signal: AbortSignal.timeout(4500),
+            });
+            if (!apiResp.ok) return null;
+            const rawBody = await apiResp.text().catch(() => '');
+            if (!rawBody) return null;
+            try {
+              const parsed = JSON.parse(rawBody) as Record<string, unknown>;
+              if (parsed && typeof parsed.content === 'string' && parsed.encoding === 'base64') {
+                const cleanB64 = parsed.content.replace(/\s+/g, '');
+                const decodedStr = new TextDecoder().decode(b64ToBytes(cleanB64));
+                const innerJson = JSON.parse(decodedStr) as SiteDataJson;
+                return innerJson && typeof innerJson === 'object' ? innerJson : null;
+              }
+              return parsed && typeof parsed === 'object' ? (parsed as SiteDataJson) : null;
+            } catch {
+              return null;
+            }
           } catch {
             return null;
           }
@@ -3166,7 +3206,16 @@ export async function deleteAnnouncement(id: string, adminSecret?: string): Prom
   // 2) Await BOTH Firestore delete and backend API delete so deletion is complete before any refresh runs
   const fbDeletePromise = deleteFirebaseAnnouncement(cleanId).then(async (ok) => {
     if (!ok && !isFirebaseQuotaExceeded()) {
-      return deleteFirebaseAnnouncement(cleanId);
+      const retryOk = await deleteFirebaseAnnouncement(cleanId);
+      if (!retryOk) {
+        reportAppError({
+          category: 'announcement',
+          source: 'Duyuru Silme',
+          action: 'Duyuru Buluttan Silinemedi',
+          message: `Duyuru (${cleanId}) bulut sunucusundan silinemedi.`,
+        });
+      }
+      return retryOk;
     }
     return ok;
   });
@@ -3357,17 +3406,26 @@ function uploadPdfToCloudflareWorker(
       }
 
       const workerErr = String(parsed?.error || '').toUpperCase();
+      let errCode = workerErr || 'CLOUDFLARE_UPLOAD_FAILED';
       if (xhr.status === 401 || xhr.status === 403 || workerErr === 'UNAUTHORIZED') {
-        reject(new Error('CLOUDFLARE_AUTH_FAILED'));
+        errCode = 'CLOUDFLARE_AUTH_FAILED';
       } else if (workerErr === 'BUCKET_NOT_BOUND') {
-        reject(new Error('CLOUDFLARE_BUCKET_NOT_BOUND'));
+        errCode = 'CLOUDFLARE_BUCKET_NOT_BOUND';
       } else if (xhr.status === 413 || workerErr === 'FILE_TOO_LARGE') {
-        reject(new Error('FILE_TOO_LARGE'));
+        errCode = 'FILE_TOO_LARGE';
       } else if (xhr.status === 415 || workerErr === 'INVALID_PDF_SIGNATURE' || workerErr === 'INVALID_CONTENT_TYPE') {
-        reject(new Error('INVALID_PDF_FILE'));
-      } else {
-        reject(new Error(workerErr || 'CLOUDFLARE_UPLOAD_FAILED'));
+        errCode = 'INVALID_PDF_FILE';
       }
+      reportAppError({
+        category: xhr.status === 429 ? 'quota' : 'pdf',
+        source: 'PDF Yükleme (R2)',
+        action: `PDF Yüklenemedi (${cleanFileName})`,
+        status: xhr.status,
+        code: errCode,
+        url: uploadUrl,
+        message: parsed?.error || errCode,
+      });
+      reject(new Error(errCode));
     };
 
     xhr.send(file);
@@ -4019,6 +4077,15 @@ export async function deleteLessonMaterial(id: string, adminSecret?: string, exi
 
   // 1) Delete from Cloudflare R2 /materials index + record global deletedId + delete R2 PDF binary
   const cfDeleted = await deleteCloudflareMaterialRecord(cleanId, existingUrl, secret);
+  if (!cfDeleted) {
+    reportAppError({
+      category: 'pdf',
+      source: 'PDF Silme (R2)',
+      action: 'PDF Buluttan Silinemedi',
+      message: `PDF kaydı (${cleanId}) Cloudflare R2 sunucusundan silinemedi.`,
+      url: existingUrl || undefined,
+    });
+  }
 
   // 2) Best-effort Firestore cleanup only if write quota is available
   if (!isFirebaseWriteQuotaExceeded()) {

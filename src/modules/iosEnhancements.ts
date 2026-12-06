@@ -198,7 +198,9 @@ function attachSwipeToDismissSheet(spec: SheetSpec): void {
       if (dismissing || window.innerWidth >= 640) return;
       if (!e.touches || e.touches.length !== 1) return;
       const target = e.target as HTMLElement | null;
-      const onHandle = Boolean(target?.closest('.ios-sheet-grab, .sheet-grabber-wrap'));
+      const onGrabber = Boolean(target?.closest('.ios-sheet-grab, .sheet-grabber-wrap'));
+      const onAdminHeader = Boolean(target?.closest('#adminModalHeader') && !target?.closest('button, a, input'));
+      const onHandle = onGrabber || onAdminHeader;
       if (!onHandle) {
         if (target?.closest('button, a, input, textarea, select, [contenteditable], .snap-x')) return;
         if (!isScrollableAtTop(target)) return;

@@ -694,7 +694,7 @@
         </button>
       </div>
       <div class="ios-tab-card text-center pt-2 pb-1" data-tab-stagger="3">
-        <span class="text-[10px] font-mono tracking-widest text-slate-400/60 dark:text-slate-500/60 select-none">v3.2.27</span>
+        <span class="text-[10px] font-mono tracking-widest text-slate-400/60 dark:text-slate-500/60 select-none">v3.2.28</span>
       </div>
     </section>
 
@@ -964,10 +964,7 @@
   <!-- Admin Settings Modal (iOS Bottom Sheet on Mobile, Liquid Glass Hub + Detail Push Navigation) -->
   <div id="adminModal" class="fixed inset-0 z-50 hidden bg-black/40 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">
     <div id="adminModalCard" class="admin-sheet-card ios-glass rounded-t-[28px] sm:rounded-3xl max-w-2xl w-full max-h-[91dvh] sm:max-h-[88vh] flex flex-col overflow-hidden shadow-2xl">
-      <!-- Mobile Bottom Sheet Grab Handle -->
-      <div id="adminSheetHandle" class="sm:hidden pt-2.5 pb-1 flex items-center justify-center shrink-0 cursor-grab active:cursor-grabbing touch-none select-none">
-        <span class="w-10 h-1.5 rounded-full bg-slate-400/50 dark:bg-slate-500/55"></span>
-      </div>
+      <div id="adminSheetHandle" class="ios-sheet-grab" aria-hidden="true"><span></span></div>
 
       <!-- Native iOS Navigation Header (Hub Identity OR Back Button + Section Title) -->
       <div id="adminModalHeader" class="px-4 sm:px-5 pt-2 sm:pt-4 pb-3 flex items-center justify-between gap-2.5 shrink-0 border-b border-slate-200/50 dark:border-slate-800/70 touch-none select-none">
@@ -1124,6 +1121,18 @@
                   <span id="subHubSiteSettings" class="block text-[11.5px] text-slate-500 dark:text-slate-400 truncate mt-0.5">Bakım modu, site kilidi, şifre ve yayın</span>
                 </div>
                 <span id="statusHubMaintenance" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-500/12 text-slate-500 dark:text-slate-300 shrink-0">Kapalı</span>
+                <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+              </button>
+
+              <button type="button" data-admin-hub-open="error-logs" class="admin-hub-row w-full px-3.5 py-3 flex items-center gap-3 text-left border-t border-slate-200/60 dark:border-slate-800/80">
+                <span class="w-9 h-9 rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                  <svg class="w-4.5 h-4.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                </span>
+                <div class="min-w-0 flex-1">
+                  <span id="lblHubErrorLogs" class="block text-sm font-bold text-slate-900 dark:text-white leading-tight">Sistem &amp; Hata Kayıtları</span>
+                  <span id="subHubErrorLogs" class="block text-[11.5px] text-slate-500 dark:text-slate-400 truncate mt-0.5">Kota, PDF, duyuru ve tüm site hataları</span>
+                </div>
+                <span id="countHubErrorLogs" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 shrink-0">Temiz</span>
                 <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
               </button>
             </div>
@@ -1845,6 +1854,35 @@
             <h4 id="adminExamsListHeading" class="px-1 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Yönetilen Sınavlar</h4>
             <div id="adminExamsList" class="space-y-2"></div>
           </div>
+        </div>
+
+        <!-- ==================== PANE 7: SİSTEM & HATA KAYITLARI ==================== -->
+        <div id="adminPaneErrorLogs" class="hidden space-y-3.5">
+          <div class="admin-glass-section p-3.5 sm:p-4 space-y-3">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <div class="min-w-0">
+                <h4 id="lblAdminErrorLogsTitle" class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">Anlık Hata &amp; Tanılama Kayıtları</h4>
+                <p id="lblAdminErrorLogsSub" class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Cihazda yerel saklanır — kota dolsa bile tüm hataları gösterir.</p>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button id="btnAdminCopyErrorLogs" type="button" class="ios-press min-h-[32px] px-3 py-1 rounded-full ios-pill-control text-[11px] font-bold text-blue-600 dark:text-blue-400 transition">Raporu Kopyala</button>
+                <button id="btnAdminClearErrorLogs" type="button" class="ios-press min-h-[32px] px-3 py-1 rounded-full bg-rose-500/12 hover:bg-rose-500/20 text-rose-600 dark:text-rose-300 text-[11px] font-bold transition">Temizle</button>
+              </div>
+            </div>
+
+            <div id="adminErrorSummaryStrip"></div>
+
+            <div class="relative w-full">
+              <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400 dark:text-slate-500">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+              </div>
+              <input id="adminErrorSearchInput" type="search" placeholder="Hata ara (kota, PDF, duyuru, 429, 500)..." class="w-full pl-8 pr-3 py-2 text-xs rounded-2xl ios-pill-control text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40">
+            </div>
+
+            <div id="adminErrorFilterChips" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5"></div>
+          </div>
+
+          <div id="adminErrorLogsList" class="space-y-2"></div>
         </div>
       </div>
     </div>

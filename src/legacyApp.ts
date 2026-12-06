@@ -622,6 +622,13 @@ export function initInonuApp() {
     const toast = document.getElementById('toastBanner');
     const text = String(msg || '').trim();
     if (!toast || !text) return;
+    if (/(hata|başarısız|silinemedi|yüklenemedi|kaydedilemedi|kota|quota|failed|error|yetkisiz|reddedildi|ulaşılamadı)/i.test(text)) {
+      window.__INONU_ERRORS__?.report({
+        source: 'Arayüz Bildirimi',
+        action: 'İşlem Hatası',
+        message: text,
+      });
+    }
     clearTimeout(toast._t);
     clearTimeout(toast._hideT);
     const pdfBanner = document.getElementById('pdfDownloadBanner');
@@ -8800,7 +8807,7 @@ export function initInonuApp() {
     return 'active';
   }
 
-  const ADMIN_TAB_ORDER = ['announcements', 'materials', 'cancellations', 'exams', 'students', 'site-settings'];
+  const ADMIN_TAB_ORDER = ['announcements', 'materials', 'cancellations', 'exams', 'students', 'site-settings', 'error-logs'];
 
   function syncAdminSegmentedControl(barId, indicatorId, attrName, activeValue, animate = true, extraClass = '') {
     const bar = document.getElementById(barId);
@@ -9043,6 +9050,12 @@ export function initInonuApp() {
     setTxt('lblHubStudents', isEn ? 'Student Settings & Add' : 'Öğrenci Ayarları & Ekleme');
     setTxt('subHubStudents', isEn ? 'Manage students & add new student' : 'Öğrenci listesi, ayarları ve yeni öğrenci ekle');
     setTxt('lblHubSiteSettings', isEn ? 'Site Settings' : 'Site Ayarları');
+    setTxt('lblHubErrorLogs', isEn ? 'System & Error Logs' : 'Sistem & Hata Kayıtları');
+    setTxt('subHubErrorLogs', isEn ? 'Quota, PDF, announcement & all site errors' : 'Kota, PDF, duyuru ve tüm site hataları');
+    setTxt('lblAdminErrorLogsTitle', isEn ? 'Live Error & Diagnostic Logs' : 'Anlık Hata & Tanılama Kayıtları');
+    setTxt('lblAdminErrorLogsSub', isEn ? 'Stored locally — shows all errors even if quota is exceeded.' : 'Cihazda yerel saklanır — kota dolsa bile tüm hataları gösterir.');
+    setTxt('btnAdminCopyErrorLogs', isEn ? 'Copy Report' : 'Raporu Kopyala');
+    setTxt('btnAdminClearErrorLogs', isEn ? 'Clear' : 'Temizle');
     setTxt('subHubSiteSettings', isEn ? 'Maintenance mode, site lock, password & sync' : 'Bakım modu, site kilidi, şifre ve yayın');
     setTxt('lblAdminRecentActivity', isEn ? 'Recent Activity' : 'Son İşlemler');
     setTxt('btnAdminClearHistory', isEn ? 'Clear' : 'Temizle');
@@ -9081,6 +9094,7 @@ export function initInonuApp() {
     setBadge('countHubMaterials', isEn ? `${matCount}` : `${matCount} PDF`);
     setBadge('countHubExams', `${examCount}`);
     setBadge('countHubStudents', `${stuCount}`);
+    window.__INONU_ERRORS__?.syncHubBadge();
 
     const lockedOnly = Boolean(siteRequireStudentLogin);
     const lockIconWrap = document.getElementById('adminQuickLockIconWrap');
@@ -9138,6 +9152,7 @@ export function initInonuApp() {
         exams: isEn ? 'Exam Countdowns' : 'Sınav Geri Sayımı',
         students: isEn ? 'Student Settings & Add' : 'Öğrenci Ayarları & Ekleme',
         'site-settings': isEn ? 'Site Settings' : 'Site Ayarları',
+        'error-logs': isEn ? 'System & Error Logs' : 'Sistem & Hata Kayıtları',
         'extras-feedback': isEn ? 'Anonymous Feedback' : 'Temsilciye İlet',
         'extras-polls': isEn ? 'Live Polls' : 'Canlı Anketler',
         'extras-overrides': isEn ? 'Lesson Overrides' : 'Saat / Amfi Değişikliği',
@@ -9195,8 +9210,9 @@ export function initInonuApp() {
     const pExm = document.getElementById('adminPaneExams');
     const pStu = document.getElementById('adminPaneStudents');
     const pSet = document.getElementById('adminPaneSiteSettings');
+    const pErr = document.getElementById('adminPaneErrorLogs');
 
-    const allPanes = [pHub, pAnn, pMat, pCan, pExm, pStu, pSet];
+    const allPanes = [pHub, pAnn, pMat, pCan, pExm, pStu, pSet, pErr];
     allPanes.forEach((p) => {
       if (!p) return;
       p.style.transition = '';
@@ -9282,6 +9298,13 @@ export function initInonuApp() {
       pSet.classList.toggle('hidden', nextTab !== 'site-settings');
       if (nextTab === 'site-settings') {
         replayAdminPaneEnter(pSet, dir);
+      }
+    }
+    if (pErr) {
+      pErr.classList.toggle('hidden', nextTab !== 'error-logs');
+      if (nextTab === 'error-logs') {
+        window.__INONU_ERRORS__?.renderAdminPane();
+        replayAdminPaneEnter(pErr, dir);
       }
     }
     if (nextTab === 'announcements' && adminCloudDirty.announcements) {
@@ -13139,6 +13162,7 @@ export function initInonuApp() {
           exams: 'adminPaneExams',
           students: 'adminPaneStudents',
           'site-settings': 'adminPaneSiteSettings',
+          'error-logs': 'adminPaneErrorLogs',
           'extras-feedback': 'adminPaneExtrasFeedback',
           'extras-polls': 'adminPaneExtrasPolls',
           'extras-overrides': 'adminPaneExtrasOverrides',
@@ -15295,6 +15319,9 @@ export function initInonuApp() {
           const api = window.__INONU_AUTH__;
           if (api && typeof api.loadSiteAccessSettings === 'function') {
             tasks.push(api.loadSiteAccessSettings().then((s) => applySiteAccessSettings(s)).catch(() => {}));
+          }
+          if (api && typeof api.syncStaticCacheWithRemoteDataJson === 'function') {
+            tasks.push(api.syncStaticCacheWithRemoteDataJson().catch(() => {}));
           }
           if ('serviceWorker' in navigator) {
             tasks.push(

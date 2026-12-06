@@ -1665,7 +1665,8 @@ body {
     animation: adminSheetOutMobile 0.22s cubic-bezier(0.32, 0.72, 0, 1) forwards !important;
   }
   .ios-safe-modal.ios-sheet-modal > #settingsMenuCard.ios-sheet-card,
-  .ios-safe-modal.ios-sheet-modal > #instructorModalCard.ios-sheet-card {
+  .ios-safe-modal.ios-sheet-modal > #instructorModalCard.ios-sheet-card,
+  .ios-sheet-modal > #adminModalCard.ios-sheet-card {
     overflow: hidden !important;
     padding-bottom: 0 !important;
   }
@@ -1681,7 +1682,8 @@ body {
   box-sizing: border-box;
 }
 #settingsMenuCard > .ios-sheet-grab,
-#instructorModalCard > .ios-sheet-grab {
+#instructorModalCard > .ios-sheet-grab,
+#adminModalCard > .ios-sheet-grab {
   padding: 8px 0 2px;
 }
 #settingsMenuHeader {

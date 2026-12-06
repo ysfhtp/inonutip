@@ -1,5 +1,6 @@
 // Cloudflare Worker + R2 Cloud Sync Layer (Replaces Firebase Firestore completely)
 // Endpoint: https://inonu-pdf-uploader.icinvpn81.workers.dev/api/store/*
+import { reportAppError } from './modules/errorMonitor.ts';
 
 export const CLOUDFLARE_STORE_BASE_URL = 'https://inonu-pdf-uploader.icinvpn81.workers.dev/';
 const DEFAULT_ADMIN_SESSION_SECRET = 'a9f4c8e27b1d60354e82f19c3b7a6d5084e1c2b9f07365a412d8e9b0c7f3a615';
@@ -151,9 +152,22 @@ export function handleFirestoreError(
     path,
   };
   if (isFirestoreUnavailableError(error)) {
+    reportAppError({
+      category: 'network',
+      source: 'Bulut Senkronizasyon',
+      action: `Bulut Erişilemiyor (${operationType})`,
+      message: errMessage,
+      url: path || undefined,
+    });
     console.warn(`Cloudflare store offline/unavailable (${operationType} ${path || ''}); using local cache.`);
     return errInfo;
   }
+  reportAppError({
+    source: 'Bulut Depolama',
+    action: `Veritabanı İşlem Hatası (${operationType})`,
+    message: errMessage,
+    url: path || undefined,
+  });
   console.warn('Cloudflare Store Operation Error:', JSON.stringify(errInfo));
   return errInfo;
 }
@@ -270,13 +284,30 @@ export async function cfStoreRequest<T = Record<string, unknown>>(
       body: options?.body !== undefined ? JSON.stringify(options.body) : undefined,
       signal: controller?.signal,
     });
-    const data = (await resp.json().catch(() => null)) as (T & { ok?: boolean }) | null;
+    const data = (await resp.json().catch(() => null)) as (T & { ok?: boolean; error?: string; message?: string }) | null;
+    const isOk = resp.ok && Boolean(data && data.ok !== false);
+    if (!isOk) {
+      reportAppError({
+        source: 'Cloudflare Store',
+        action: !resp.ok ? `Bulut HTTP Hatası (${method} ${cleanSub})` : `Bulut İşlemi Reddedildi (${method} ${cleanSub})`,
+        status: resp.status,
+        url,
+        message: String(data?.error || data?.message || (!resp.ok ? `HTTP ${resp.status} ${resp.statusText || 'Hata'}` : 'Sunucu ok:false döndürdü')),
+      });
+    }
     return {
-      ok: resp.ok && Boolean(data && data.ok !== false),
+      ok: isOk,
       status: resp.status,
       data,
     };
-  } catch {
+  } catch (err) {
+    reportAppError({
+      category: 'network',
+      source: 'Cloudflare Store',
+      action: `Bulut İsteği Başarısız (${method} ${cleanSub})`,
+      url,
+      message: err instanceof Error ? err.message : String(err || 'Bağlantı hatası'),
+    });
     return { ok: false, status: 0, data: null };
   } finally {
     if (timeoutId !== null) window.clearTimeout(timeoutId);
