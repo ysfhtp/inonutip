@@ -1662,7 +1662,7 @@ body {
     animation: adminSheetInMobile 0.34s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)) both !important;
   }
   .ios-sheet-card.modal-card-out {
-    animation: adminSheetOutMobile 0.20s cubic-bezier(0.4, 0, 1, 1) forwards !important;
+    animation: adminSheetOutMobile 0.22s cubic-bezier(0.32, 0.72, 0, 1) forwards !important;
   }
   .ios-safe-modal.ios-sheet-modal > #settingsMenuCard.ios-sheet-card,
   .ios-safe-modal.ios-sheet-modal > #instructorModalCard.ios-sheet-card {
@@ -1705,14 +1705,14 @@ body {
 }
 .ios-sheet-card.is-sheet-snapping {
   animation: none !important;
-  transition: transform 0.28s cubic-bezier(0.32, 0.72, 0, 1) !important;
+  transition: transform 0.36s cubic-bezier(0.18, 0.9, 0.3, 1.15) !important;
   will-change: transform;
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
 .ios-sheet-card.is-sheet-dismissing {
   animation: none !important;
-  transition: transform 0.21s cubic-bezier(0.32, 0.72, 0, 1) !important;
+  transition: transform 0.28s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.24s ease !important;
   will-change: transform;
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
@@ -2062,7 +2062,7 @@ body {
     animation: adminSheetInMobile 0.34s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)) both !important;
   }
   .admin-sheet-card.modal-card-out {
-    animation: adminSheetOutMobile 0.20s cubic-bezier(0.4, 0, 1, 1) forwards !important;
+    animation: adminSheetOutMobile 0.22s cubic-bezier(0.32, 0.72, 0, 1) forwards !important;
   }
 }
 .admin-sheet-card.is-dragging {
@@ -2075,14 +2075,14 @@ body {
 }
 .admin-sheet-card.is-snapping-back {
   animation: none !important;
-  transition: transform 0.26s cubic-bezier(0.32, 0.72, 0, 1) !important;
+  transition: transform 0.36s cubic-bezier(0.18, 0.9, 0.3, 1.15) !important;
   will-change: transform;
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
 .admin-sheet-card.is-dismissing {
   animation: none !important;
-  transition: transform 0.21s cubic-bezier(0.32, 0.72, 0, 1) !important;
+  transition: transform 0.28s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.24s ease !important;
   will-change: transform;
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;

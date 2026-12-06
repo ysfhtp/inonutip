@@ -28,6 +28,7 @@ export interface InonuFxApi {
     card: HTMLElement | null,
     onClosed?: () => void
   ) => boolean;
+  clearSharedOrigin: (modal: HTMLElement | null) => void;
   registerScrollCards: (root?: ParentNode) => void;
   triggerSpecularSweep: (el: HTMLElement | null) => void;
   triggerTabIconMorph: (btn: HTMLElement | null) => void;
@@ -244,16 +245,29 @@ export function openSharedElement(
   return true;
 }
 
+export function clearSharedOrigin(modal: HTMLElement | null): void {
+  if (!modal) return;
+  sharedOriginMap.delete(modal);
+  const prevTimer = sharedCloseTimers.get(modal);
+  if (prevTimer) {
+    window.clearTimeout(prevTimer);
+    sharedCloseTimers.delete(modal);
+  }
+}
+
 export function closeSharedElement(
   modal: HTMLElement | null,
   card: HTMLElement | null,
   onClosed?: () => void
 ): boolean {
-  if (!modal || !card || modal.classList.contains('hidden')) return false;
+  if (!modal || !card || modal.classList.contains('hidden')) {
+    clearSharedOrigin(modal);
+    return false;
+  }
   const stored = sharedOriginMap.get(modal);
   if (!stored || prefersReducedMotion()) return false;
   if (card.classList.contains('is-sheet-dismissing')) {
-    sharedOriginMap.delete(modal);
+    clearSharedOrigin(modal);
     return false;
   }
 
@@ -879,6 +893,7 @@ export function initVisualEffects(): void {
     rollText,
     openSharedElement,
     closeSharedElement,
+    clearSharedOrigin,
     registerScrollCards,
     triggerSpecularSweep,
     triggerTabIconMorph,

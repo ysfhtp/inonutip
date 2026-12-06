@@ -185,16 +185,35 @@ const STATIC_STORE_PREFIX = 'inonu_static_db_v1_';
 const STATIC_PDF_DB_NAME = 'inonu_tip_static_pdfs_v1';
 const STATIC_PDF_STORE_NAME = 'pdfs';
 
-// ==================== APP VERSION & AUTO-INCREMENT ====================
+export const APP_CODE_VERSION = '3.2.27';
+
+function compareSemver(a: string, b: string): number {
+  const pa = a.split('.').map((x) => parseInt(x, 10) || 0);
+  const pb = b.split('.').map((x) => parseInt(x, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const na = pa[i] || 0;
+    const nb = pb[i] || 0;
+    if (na > nb) return 1;
+    if (na < nb) return -1;
+  }
+  return 0;
+}
+
 export function getAppVersion(): string {
-  if (typeof localStorage === 'undefined') return '3.2.26';
+  if (typeof localStorage === 'undefined') return APP_CODE_VERSION;
   const v = localStorage.getItem('inonu_tip_d1_ios_v3_version');
-  if (v && /^[0-9]+\.[0-9]+\.[0-9]+$/.test(v)) return v;
-  return '3.2.26';
+  if (v && /^[0-9]+\.[0-9]+\.[0-9]+$/.test(v)) {
+    if (compareSemver(APP_CODE_VERSION, v) > 0) {
+      localStorage.setItem('inonu_tip_d1_ios_v3_version', APP_CODE_VERSION);
+      return APP_CODE_VERSION;
+    }
+    return v;
+  }
+  return APP_CODE_VERSION;
 }
 
 export function bumpAppVersion(): string {
-  if (typeof localStorage === 'undefined') return '3.2.26';
+  if (typeof localStorage === 'undefined') return APP_CODE_VERSION;
   const current = getAppVersion();
   const parts = current.split('.');
   const major = parts[0] || '3';

@@ -254,11 +254,14 @@ function attachSwipeToDismissSheet(spec: SheetSpec): void {
     card.classList.remove('is-sheet-dragging');
     const elapsed = Math.max(1, Date.now() - startTime);
     const velocity = currentDy / elapsed;
-    if (currentDy > 82 || (currentDy > 36 && velocity > 0.4)) {
+    if (currentDy > 68 || (currentDy > 26 && velocity > 0.32)) {
       dismissing = true;
+      (window.__INONU_FX__ as any)?.clearSharedOrigin?.(modal);
       getBridge()?.triggerHaptic('light');
+      card.classList.remove('is-sheet-snapping', 'modal-card-in', 'modal-card-out');
       card.classList.add('is-sheet-dismissing');
-      modal.style.transition = 'opacity 0.22s ease';
+      card.style.transition = 'transform 0.28s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.24s ease';
+      modal.style.transition = 'opacity 0.24s ease';
       setSheetDragInterpolation(null);
       requestAnimationFrame(() => {
         card.style.transform = 'translate3d(0, 105%, 0)';
@@ -274,13 +277,15 @@ function attachSwipeToDismissSheet(spec: SheetSpec): void {
         getBridge()?.syncModalScrollLock();
         syncSheetStackDepth();
         window.__INONU_BACK_NAV__?.sync('close');
-      }, 220);
+      }, 260);
     } else {
       setSheetDragInterpolation(null);
       syncSheetStackDepth();
+      card.classList.remove('is-sheet-dismissing');
       card.classList.add('is-sheet-snapping');
+      card.style.transition = 'transform 0.36s cubic-bezier(0.18, 0.9, 0.3, 1.15)';
       card.style.transform = 'translate3d(0, 0, 0)';
-      window.setTimeout(resetCardStyle, 290);
+      window.setTimeout(resetCardStyle, 360);
     }
   };
 
@@ -294,7 +299,6 @@ function initUniversalIosSheets(): void {
   const bridge = getBridge();
   if (!bridge) return;
 
-  // Date pickers (dailyDateModal, foodDateModal) & MBU/LAB groupModal stay centered modals
   const specs: SheetSpec[] = [
     { modalId: 'settingsMenuModal', cardId: 'settingsMenuCard', close: () => bridge.closeModalById('settingsMenuModal') },
     { modalId: 'noteModal', cardId: 'noteModalCard', close: () => bridge.closeModalById('noteModal') },
@@ -305,6 +309,12 @@ function initUniversalIosSheets(): void {
     { modalId: 'studentFeedbackModal', cardId: 'studentFeedbackCard', close: () => window.__INONU_FEEDBACK__?.close() },
     { modalId: 'pdfArchiveModal', cardId: 'pdfArchiveCard', close: () => window.__INONU_PDF_ARCHIVE__?.close() },
     { modalId: 'studyRoomsModal', cardId: 'studyRoomsCard', close: () => window.__INONU_STUDY_ROOMS__?.close() },
+    { modalId: 'groupModal', cardId: 'groupModalCard', close: () => bridge.closeModalById('groupModal') },
+    { modalId: 'authGate', cardId: 'authGateCard', close: () => bridge.closeModalById('authGate') },
+    { modalId: 'adminModal', cardId: 'adminModalCard', close: () => bridge.closeModalById('adminModal') },
+    { modalId: 'dailyDateModal', cardId: 'dailyDateModalCard', close: () => bridge.closeModalById('dailyDateModal') },
+    { modalId: 'foodDateModal', cardId: 'foodDateModalCard', close: () => bridge.closeModalById('foodDateModal') },
+    { modalId: 'adminDateTimeModal', cardId: 'adminDateTimeCard', close: () => bridge.closeModalById('adminDateTimeModal') },
   ];
 
   bindUniversalSheetSpecs = () => specs.forEach(attachSwipeToDismissSheet);

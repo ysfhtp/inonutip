@@ -1967,6 +1967,12 @@ export function initInonuApp() {
     const card = document.getElementById('instructorModalCard');
     activeInstructorModalName = '';
     activeDetailModalValue = '';
+    activeInstructorSearchQuery = '';
+    if (!modal || modal.classList.contains('hidden') || card?.classList.contains('is-sheet-dismissing')) {
+      (window.__INONU_FX__ as any)?.clearSharedOrigin?.(modal);
+      syncModalScrollLock();
+      return;
+    }
     if (window.__INONU_FX__?.closeSharedElement(modal, card, () => syncModalScrollLock())) {
       window.__INONU_BACK_NAV__?.sync('close');
       return;
@@ -1976,6 +1982,7 @@ export function initInonuApp() {
 
   let activeInstructorTimeFilter: 'all' | 'upcoming' | 'past' = 'all';
   let activeInstructorCommitteeFilter: number | null = null;
+  let activeInstructorSearchQuery = '';
 
   function extractInstructorTitleAndInitials(rawName: string, isEn: boolean) {
     const clean = String(rawName || '').trim();
@@ -2004,7 +2011,7 @@ export function initInonuApp() {
     return { badge, initials: initials || 'ÖÜ' };
   }
 
-  function renderSlotDetailModalContent(mode, value, resetFilters = true) {
+  function renderSlotDetailModalContent(mode, value, resetFilters = true, keepFocus = false) {
     const cleanVal = String(value || '').trim();
     if (!cleanVal) return;
     const modalMode = mode === 'code' ? 'code' : 'instructor';
@@ -2014,6 +2021,7 @@ export function initInonuApp() {
     if (resetFilters) {
       activeInstructorTimeFilter = 'all';
       activeInstructorCommitteeFilter = null;
+      activeInstructorSearchQuery = '';
     }
 
     const isEn = state.lang === 'en';
@@ -2230,17 +2238,67 @@ export function initInonuApp() {
       }
     }
 
-    // 4) Segmented Filter Bar (All | Upcoming | Past)
+    // 4) Filter & Quick Search Bar (Search Input + Committee Pills + Time Segments)
     if (filterBarEl) {
       if (matches.length > 0) {
         filterBarEl.classList.remove('hidden');
+        filterBarEl.className = 'space-y-2 pt-0.5';
+
+        const commChipsHtml = sortedCommittees.length > 0
+          ? `<div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5" role="group" aria-label="${isEn ? 'Committees' : 'Kurullar'}">
+              <button type="button" data-inst-k="all" class="ios-press text-xs px-2.5 py-1 rounded-full shrink-0 transition ${activeInstructorCommitteeFilter === null ? 'bg-blue-600 text-white font-bold shadow-xs' : 'bg-slate-500/10 hover:bg-slate-500/15 text-slate-700 dark:text-slate-300 font-semibold'}">
+                ${isEn ? 'All Committees' : 'Tüm Kurullar'} (${matches.length})
+              </button>
+              ${sortedCommittees.map(([kNo, count]) => {
+                const isSelected = activeInstructorCommitteeFilter === kNo;
+                const kLabel = kNo > 0 ? (isEn ? `Comm ${kNo}` : `Kurul ${kNo}`) : (isEn ? 'General' : 'Genel');
+                return `<button type="button" data-inst-k="${kNo}" class="ios-press text-xs px-2.5 py-1 rounded-full shrink-0 transition ${isSelected ? 'bg-blue-600 text-white font-bold shadow-xs' : 'bg-slate-500/10 hover:bg-slate-500/15 text-slate-700 dark:text-slate-300 font-semibold'}">
+                  ${kLabel} (${count})
+                </button>`;
+              }).join('')}
+            </div>`
+          : '';
+
         filterBarEl.innerHTML = `
+          <div class="relative w-full">
+            <div class="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-400 dark:text-slate-500">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+            </div>
+            <input id="inputInstQuickSearch" type="search" value="${escapeHtml(activeInstructorSearchQuery)}" placeholder="${isEn ? 'Search lessons, dates, or committees...' : 'Ders adı, kurul veya tarih ile ara...'}" class="w-full pl-8 pr-7 py-1.5 text-xs rounded-xl bg-slate-500/10 dark:bg-slate-800/80 border border-slate-200/60 dark:border-slate-700/60 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500/50" />
+            ${activeInstructorSearchQuery ? `<button type="button" id="btnClearInstQuickSearch" class="absolute inset-y-0 right-0 pr-2.5 flex items-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xs" aria-label="${isEn ? 'Clear' : 'Temizle'}">✕</button>` : ''}
+          </div>
+          ${commChipsHtml}
           <div class="admin-seg-group w-full grid grid-cols-3" role="tablist">
             <button type="button" data-inst-tf="all" class="admin-seg-chip ios-press text-center ${activeInstructorTimeFilter === 'all' ? 'is-active' : ''}">${isEn ? 'All' : 'Tümü'} (${matches.length})</button>
             <button type="button" data-inst-tf="upcoming" class="admin-seg-chip ios-press text-center ${activeInstructorTimeFilter === 'upcoming' ? 'is-active' : ''}">${isEn ? 'Upcoming' : 'Gelecek'} (${upcomingCount})</button>
             <button type="button" data-inst-tf="past" class="admin-seg-chip ios-press text-center ${activeInstructorTimeFilter === 'past' ? 'is-active' : ''}">${isEn ? 'Past' : 'Geçmiş'} (${pastCount})</button>
           </div>
         `;
+
+        const searchInp = filterBarEl.querySelector<HTMLInputElement>('#inputInstQuickSearch');
+        if (searchInp) {
+          searchInp.addEventListener('input', () => {
+            activeInstructorSearchQuery = searchInp.value;
+            renderSlotDetailModalContent(modalMode, cleanVal, false, true);
+          });
+        }
+        filterBarEl.querySelector('#btnClearInstQuickSearch')?.addEventListener('click', () => {
+          activeInstructorSearchQuery = '';
+          renderSlotDetailModalContent(modalMode, cleanVal, false);
+        });
+
+        filterBarEl.querySelectorAll<HTMLButtonElement>('[data-inst-k]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const rawK = btn.getAttribute('data-inst-k');
+            const kNo = rawK === 'all' ? null : Number(rawK);
+            if (kNo !== activeInstructorCommitteeFilter) {
+              triggerHaptic('selection');
+              activeInstructorCommitteeFilter = kNo;
+              renderSlotDetailModalContent(modalMode, cleanVal, false);
+            }
+          });
+        });
+
         filterBarEl.querySelectorAll<HTMLButtonElement>('[data-inst-tf]').forEach((btn) => {
           btn.addEventListener('click', () => {
             const tf = btn.getAttribute('data-inst-tf') as 'all' | 'upcoming' | 'past';
@@ -2260,6 +2318,7 @@ export function initInonuApp() {
     if (!listEl) return;
     listEl.innerHTML = '';
 
+    const qNorm = activeInstructorSearchQuery.trim().toLocaleLowerCase('tr-TR');
     const filteredMatches = matches.filter(({ day, slot }) => {
       if (activeInstructorCommitteeFilter !== null) {
         const kNo = Number(day?.kurulNo) || 0;
@@ -2271,6 +2330,20 @@ export function initInonuApp() {
         if (activeInstructorTimeFilter === 'past' && !isPastSlot) return false;
         if (activeInstructorTimeFilter === 'upcoming' && isPastSlot) return false;
       }
+      if (qNorm) {
+        const titleNorm = String(slot.title || '').toLocaleLowerCase('tr-TR');
+        const codeNorm = String(slot.code || '').toLocaleLowerCase('tr-TR');
+        const dateNorm = String(slot.date || '').toLocaleLowerCase('tr-TR');
+        const kStr = day?.kurulNo ? `kurul ${day.kurulNo} komite ${day.kurulNo}` : '';
+        if (
+          !titleNorm.includes(qNorm) &&
+          !codeNorm.includes(qNorm) &&
+          !dateNorm.includes(qNorm) &&
+          !kStr.includes(qNorm)
+        ) {
+          return false;
+        }
+      }
       return true;
     });
 
@@ -2279,6 +2352,13 @@ export function initInonuApp() {
       empty.className = 'text-xs text-slate-500 dark:text-slate-400 text-center py-6';
       empty.textContent = isEn ? 'No lessons in this filter.' : 'Bu filtrede ders bulunamadı.';
       listEl.appendChild(empty);
+      if (keepFocus) {
+        const inp = document.getElementById('inputInstQuickSearch') as HTMLInputElement | null;
+        if (inp) {
+          inp.focus();
+          inp.setSelectionRange(inp.value.length, inp.value.length);
+        }
+      }
       return;
     }
 
@@ -2353,6 +2433,13 @@ export function initInonuApp() {
       frag.appendChild(itemBtn);
     });
     listEl.appendChild(frag);
+    if (keepFocus) {
+      const inp = document.getElementById('inputInstQuickSearch') as HTMLInputElement | null;
+      if (inp) {
+        inp.focus();
+        inp.setSelectionRange(inp.value.length, inp.value.length);
+      }
+    }
   }
 
   function renderInstructorModalContent(instructorName) {
@@ -6452,6 +6539,12 @@ export function initInonuApp() {
   function closeNoteModal() {
     const modal = document.getElementById('noteModal');
     const card = document.getElementById('noteModalCard');
+    if (!modal || modal.classList.contains('hidden') || card?.classList.contains('is-sheet-dismissing')) {
+      (window.__INONU_FX__ as any)?.clearSharedOrigin?.(modal);
+      state.modalSlotKey = null;
+      syncModalScrollLock();
+      return;
+    }
     if (window.__INONU_FX__?.closeSharedElement(modal, card, () => {
       state.modalSlotKey = null;
       syncModalScrollLock();
@@ -6551,6 +6644,11 @@ export function initInonuApp() {
   function closeLessonPdfsModal() {
     const modal = document.getElementById('lessonPdfsModal');
     const card = document.getElementById('lessonPdfsModalCard');
+    if (!modal || modal.classList.contains('hidden') || card?.classList.contains('is-sheet-dismissing')) {
+      (window.__INONU_FX__ as any)?.clearSharedOrigin?.(modal);
+      syncModalScrollLock();
+      return;
+    }
     if (window.__INONU_FX__?.closeSharedElement(modal, card, () => syncModalScrollLock())) {
       window.__INONU_BACK_NAV__?.sync('close');
       return;
@@ -12603,7 +12701,7 @@ export function initInonuApp() {
       const sheetCard = document.getElementById('adminModalCard');
       const sheetOverlay = document.getElementById('adminModal');
       const scrollBody = document.getElementById('adminModalScrollBody');
-      if (!sheetCard || !sheetOverlay) return;
+      if (!sheetCard || !sheetOverlay || sheetCard.dataset.iosSheetBound === '1') return;
 
       let tracking = false;
       let dragging = false;
@@ -15197,6 +15295,18 @@ export function initInonuApp() {
           const api = window.__INONU_AUTH__;
           if (api && typeof api.loadSiteAccessSettings === 'function') {
             tasks.push(api.loadSiteAccessSettings().then((s) => applySiteAccessSettings(s)).catch(() => {}));
+          }
+          if ('serviceWorker' in navigator) {
+            tasks.push(
+              navigator.serviceWorker.getRegistration().then(async (reg) => {
+                if (reg) {
+                  await reg.update();
+                  if (reg.waiting) {
+                    reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+                  }
+                }
+              }).catch(() => {})
+            );
           }
           if (activeTab === 'daily') {
             tasks.push(

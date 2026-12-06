@@ -294,6 +294,7 @@ if (import.meta.env.DEV) {
       window.dispatchEvent(new CustomEvent('inonu-pwa-offline-ready'));
     },
     onNeedRefresh() {
+      void updateSW(true);
       window.dispatchEvent(
         new CustomEvent('inonu-pwa-update-available', {
           detail: { applyUpdate: () => updateSW(true) },
@@ -301,6 +302,27 @@ if (import.meta.env.DEV) {
       );
     },
   });
+
+  if ('serviceWorker' in navigator) {
+    let refreshing = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (refreshing) return;
+      refreshing = true;
+      window.location.reload();
+    });
+
+    navigator.serviceWorker.ready.then((reg) => {
+      setInterval(() => {
+        reg.update().catch(() => {});
+      }, 60 * 1000);
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          reg.update().catch(() => {});
+        }
+      });
+    }).catch(() => {});
+  }
 }
 
 createRoot(document.getElementById('root')!).render(<App />);
