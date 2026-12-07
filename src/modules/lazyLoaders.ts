@@ -485,6 +485,17 @@ export function initLazyModules(): void {
       });
   });
 
+  const preloadAdminModulesIfPermitted = () => {
+    const b = getBridge();
+    if (adminExtrasLoaded || !(b?.isAdmin() || b?.isProgramAdmin?.() || b?.isAssistant?.())) return;
+    void ensureAdminExtras().catch(() => {
+      // retry on next modal open
+    });
+  };
+  preloadAdminModulesIfPermitted();
+  window.addEventListener('inonu-bridge-ready', preloadAdminModulesIfPermitted);
+  window.addEventListener('inonu-program-admins-changed', preloadAdminModulesIfPermitted);
+
   // Tab-scoped lazy modules: load only when user opens that tab
   const checkTabLazyModules = (tabName?: string) => {
     const activeTab = tabName || getBridge()?.getState().activeTab || '';

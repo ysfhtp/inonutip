@@ -879,6 +879,15 @@ export function initAdminExtras(): void {
     getBridge()?.triggerHaptic('selection');
   });
 
+  const showExtrasWriteError = (err: unknown, fallback = 'İşlem buluta kaydedilemedi. Bağlantınızı kontrol edin.') => {
+    const raw = err instanceof Error ? err.message : String(err || '');
+    if (raw === 'CLOUDFLARE_AUTH_FAILED') {
+      getBridge()?.showToast('Bulut yazma yetkisi aktif değil. Çıkış yapıp Admin şifrenizle tekrar giriş yapın.');
+    } else {
+      getBridge()?.showToast(fallback);
+    }
+  };
+
   document.getElementById('adminBannerForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const text = bannerTextInp.value.trim();
@@ -890,21 +899,25 @@ export function initAdminExtras(): void {
       getBridge()?.showToast('Bitiş zamanı başlangıçtan sonra olmalıdır.');
       return;
     }
-    await saveEmergencyBanner({
-      active: bannerActiveDraft,
-      text,
-      tone: bannerToneDraft,
-      startAtMs: bannerStartAtDraft,
-      endAtMs: bannerEndAtDraft,
-    });
-    const status = getBannerRuntimeStatus(getLiveStore().banner);
-    getBridge()?.showToast(
-      status === 'scheduled'
-        ? 'Banner ileri tarihli olarak planlandı.'
-        : bannerActiveDraft
-          ? 'Acil banner yayınlandı.'
-          : 'Banner kapatıldı.',
-    );
+    try {
+      await saveEmergencyBanner({
+        active: bannerActiveDraft,
+        text,
+        tone: bannerToneDraft,
+        startAtMs: bannerStartAtDraft,
+        endAtMs: bannerEndAtDraft,
+      });
+      const status = getBannerRuntimeStatus(getLiveStore().banner);
+      getBridge()?.showToast(
+        status === 'scheduled'
+          ? 'Banner ileri tarihli olarak planlandı.'
+          : bannerActiveDraft
+            ? 'Acil banner yayınlandı.'
+            : 'Banner kapatıldı.',
+      );
+    } catch (err) {
+      showExtrasWriteError(err, 'Banner kaydedilemedi.');
+    }
   });
 
   // ==================== MAINTENANCE MODE & SCHEDULED CONTROLS (#9) ====================
@@ -1010,6 +1023,9 @@ export function initAdminExtras(): void {
   };
 
   maintToggleBtn.addEventListener('click', async () => {
+    const prevActive = maintActiveDraft;
+    const prevStart = maintStartAtDraft;
+    const prevEnd = maintEndAtDraft;
     maintActiveDraft = !maintActiveDraft;
     maintToggleBtn.setAttribute('aria-checked', maintActiveDraft ? 'true' : 'false');
     maintToggleBtn.classList.toggle('is-on', maintActiveDraft);
@@ -1028,26 +1044,34 @@ export function initAdminExtras(): void {
 
     const cur = getLiveStore().maintenance;
     maintDraftDirty = false;
-    await saveMaintenanceConfig({
-      active: maintActiveDraft,
-      title: maintTitleInp.value.trim() || cur.title || 'Sistem Bakımda',
-      message:
-        maintMsgInp.value.trim() ||
-        cur.message ||
-        'Kısa süreli bakım ve güncelleme çalışması yapılıyor. Lütfen daha sonra tekrar deneyin.',
-      allowedHashes: cur.allowedHashes,
-      allowedLabels: cur.allowedLabels,
-      startAtMs: nextStart,
-      endAtMs: nextEnd,
-    });
-    const statusAfter = getMaintenanceStatus(getLiveStore().maintenance);
-    getBridge()?.showToast(
-      !maintActiveDraft
-        ? 'Bakım modu kapatıldı.'
-        : statusAfter === 'scheduled'
-          ? 'Planlı bakım zamanlandı.'
-          : 'Bakım modu aktif edildi.'
-    );
+    try {
+      await saveMaintenanceConfig({
+        active: maintActiveDraft,
+        title: maintTitleInp.value.trim() || cur.title || 'Sistem Bakımda',
+        message:
+          maintMsgInp.value.trim() ||
+          cur.message ||
+          'Kısa süreli bakım ve güncelleme çalışması yapılıyor. Lütfen daha sonra tekrar deneyin.',
+        allowedHashes: cur.allowedHashes,
+        allowedLabels: cur.allowedLabels,
+        startAtMs: nextStart,
+        endAtMs: nextEnd,
+      });
+      const statusAfter = getMaintenanceStatus(getLiveStore().maintenance);
+      getBridge()?.showToast(
+        !maintActiveDraft
+          ? 'Bakım modu kapatıldı.'
+          : statusAfter === 'scheduled'
+            ? 'Planlı bakım zamanlandı.'
+            : 'Bakım modu aktif edildi.'
+      );
+    } catch (err) {
+      maintActiveDraft = prevActive;
+      maintStartAtDraft = prevStart;
+      maintEndAtDraft = prevEnd;
+      syncMaintenanceFormFromStore(true);
+      showExtrasWriteError(err, 'Bakım ayarı kaydedilemedi.');
+    }
   });
 
   document.getElementById('btnAdminMaintStartTrigger')?.addEventListener('click', () => {
@@ -1117,26 +1141,30 @@ export function initAdminExtras(): void {
     }
     const cur = getLiveStore().maintenance;
     maintDraftDirty = false;
-    await saveMaintenanceConfig({
-      active: maintActiveDraft,
-      title: maintTitleInp.value.trim() || 'Sistem Bakımda',
-      message:
-        maintMsgInp.value.trim() ||
-        'Kısa süreli bakım ve güncelleme çalışması yapılıyor. Lütfen daha sonra tekrar deneyin.',
-      allowedHashes: cur.allowedHashes,
-      allowedLabels: cur.allowedLabels,
-      startAtMs: maintStartAtDraft,
-      endAtMs: maintEndAtDraft,
-    });
-    const statusAfter = getMaintenanceStatus(getLiveStore().maintenance);
-    getBridge()?.triggerHaptic('success');
-    getBridge()?.showToast(
-      !maintActiveDraft
-        ? 'Bakım ayarları kaydedildi (kapalı).'
-        : statusAfter === 'scheduled'
-          ? 'Planlı bakım kaydedildi.'
-          : 'Bakım ayarları kaydedildi ve aktif edildi.'
-    );
+    try {
+      await saveMaintenanceConfig({
+        active: maintActiveDraft,
+        title: maintTitleInp.value.trim() || 'Sistem Bakımda',
+        message:
+          maintMsgInp.value.trim() ||
+          'Kısa süreli bakım ve güncelleme çalışması yapılıyor. Lütfen daha sonra tekrar deneyin.',
+        allowedHashes: cur.allowedHashes,
+        allowedLabels: cur.allowedLabels,
+        startAtMs: maintStartAtDraft,
+        endAtMs: maintEndAtDraft,
+      });
+      const statusAfter = getMaintenanceStatus(getLiveStore().maintenance);
+      getBridge()?.triggerHaptic('success');
+      getBridge()?.showToast(
+        !maintActiveDraft
+          ? 'Bakım ayarları kaydedildi (kapalı).'
+          : statusAfter === 'scheduled'
+            ? 'Planlı bakım kaydedildi.'
+            : 'Bakım ayarları kaydedildi ve aktif edildi.'
+      );
+    } catch (err) {
+      showExtrasWriteError(err, 'Bakım ayarları kaydedilemedi.');
+    }
   });
 
   document.getElementById('adminMaintAllowForm')?.addEventListener('submit', async (e) => {
@@ -1162,19 +1190,23 @@ export function initAdminExtras(): void {
     const masked = `••••••${cleaned.slice(-4)}`;
     const extraLbl = lblInp.value.trim().slice(0, 40);
     const label = extraLbl ? `${masked} · ${extraLbl}` : masked;
-    await saveMaintenanceConfig({
-      active: cur.active,
-      title: cur.title,
-      message: cur.message,
-      allowedHashes: [...cur.allowedHashes, h],
-      allowedLabels: [...cur.allowedLabels, label],
-      startAtMs: cur.startAtMs,
-      endAtMs: cur.endAtMs,
-    });
-    idInp.value = '';
-    lblInp.value = '';
-    getBridge()?.triggerHaptic('success');
-    getBridge()?.showToast('Numara bakım izin listesine eklendi.');
+    try {
+      await saveMaintenanceConfig({
+        active: cur.active,
+        title: cur.title,
+        message: cur.message,
+        allowedHashes: [...cur.allowedHashes, h],
+        allowedLabels: [...cur.allowedLabels, label],
+        startAtMs: cur.startAtMs,
+        endAtMs: cur.endAtMs,
+      });
+      idInp.value = '';
+      lblInp.value = '';
+      getBridge()?.triggerHaptic('success');
+      getBridge()?.showToast('Numara bakım izin listesine eklendi.');
+    } catch (err) {
+      showExtrasWriteError(err, 'İzinli numara eklenemedi.');
+    }
   });
 
   // ==================== POLLS FORM ====================
@@ -1206,15 +1238,20 @@ export function initAdminExtras(): void {
       getBridge()?.showToast('Soru ve en az 2 seçenek girin.');
       return;
     }
-    await saveLivePoll({
-      question,
-      options,
-      targetProg: pollProgDraft,
-      active: true,
-    });
-    qInp.value = '';
-    pollOptsWrap.querySelectorAll<HTMLInputElement>('[data-poll-opt-inp]').forEach((i) => (i.value = ''));
-    getBridge()?.showToast('Canlı anket yayınlandı.');
+    const lockedProg = getBridge()?.getProgramAdminLockedProg?.() || '';
+    try {
+      await saveLivePoll({
+        question,
+        options,
+        targetProg: lockedProg || pollProgDraft,
+        active: true,
+      });
+      qInp.value = '';
+      pollOptsWrap.querySelectorAll<HTMLInputElement>('[data-poll-opt-inp]').forEach((i) => (i.value = ''));
+      getBridge()?.showToast('Canlı anket yayınlandı.');
+    } catch (err) {
+      showExtrasWriteError(err, 'Anket yayınlanamadı.');
+    }
   });
 
   document.getElementById('btnAdminPollsExportCsv')?.addEventListener('click', () => {
@@ -1241,25 +1278,30 @@ export function initAdminExtras(): void {
       getBridge()?.showToast('Bitiş zamanı başlangıçtan sonra olmalıdır.');
       return;
     }
-    await saveLessonOverride({
-      date,
-      slotNo,
-      targetProg: ovProgDraft,
-      newDate: movedDate,
-      newTime: ovTimeInp.value.trim(),
-      newLocation: ovLocInp.value.trim(),
-      newInstructor: ovInstInp.value.trim(),
-      note: ovNoteInp.value.trim(),
-      startAtMs: ovStartAtDraft,
-      endAtMs: ovEndAtDraft,
-    });
-    getBridge()?.showToast(
-      ovStartAtDraft > Date.now()
-        ? 'Ders değişikliği ileri tarihli planlandı.'
-        : movedDate
-          ? `Ders ${movedDate} tarihine taşındı.`
-          : 'Ders değişikliği kaydedildi.',
-    );
+    const lockedProg = getBridge()?.getProgramAdminLockedProg?.() || '';
+    try {
+      await saveLessonOverride({
+        date,
+        slotNo,
+        targetProg: lockedProg || ovProgDraft,
+        newDate: movedDate,
+        newTime: ovTimeInp.value.trim(),
+        newLocation: ovLocInp.value.trim(),
+        newInstructor: ovInstInp.value.trim(),
+        note: ovNoteInp.value.trim(),
+        startAtMs: ovStartAtDraft,
+        endAtMs: ovEndAtDraft,
+      });
+      getBridge()?.showToast(
+        ovStartAtDraft > Date.now()
+          ? 'Ders değişikliği ileri tarihli planlandı.'
+          : movedDate
+            ? `Ders ${movedDate} tarihine taşındı.`
+            : 'Ders değişikliği kaydedildi.',
+      );
+    } catch (err) {
+      showExtrasWriteError(err, 'Ders değişikliği kaydedilemedi.');
+    }
   });
 
   // ==================== EXTRA LESSON FORM ====================
@@ -1275,21 +1317,26 @@ export function initAdminExtras(): void {
       getBridge()?.showToast('Tarih, ders adı ve saat zorunludur.');
       return;
     }
-    await saveExtraLesson({
-      date,
-      targetProg: exProgDraft,
-      title: titleInp.value.trim(),
-      time: timeInp.value.trim(),
-      location: locInp.value.trim(),
-      instructor: instInp.value.trim(),
-      note: noteInp.value.trim(),
-    });
-    titleInp.value = '';
-    timeInp.value = '';
-    locInp.value = '';
-    instInp.value = '';
-    noteInp.value = '';
-    getBridge()?.showToast('Ek / telafi ders eklendi.');
+    const lockedProg = getBridge()?.getProgramAdminLockedProg?.() || '';
+    try {
+      await saveExtraLesson({
+        date,
+        targetProg: lockedProg || exProgDraft,
+        title: titleInp.value.trim(),
+        time: timeInp.value.trim(),
+        location: locInp.value.trim(),
+        instructor: instInp.value.trim(),
+        note: noteInp.value.trim(),
+      });
+      titleInp.value = '';
+      timeInp.value = '';
+      locInp.value = '';
+      instInp.value = '';
+      noteInp.value = '';
+      getBridge()?.showToast('Ek / telafi ders eklendi.');
+    } catch (err) {
+      showExtrasWriteError(err, 'Ek ders eklenemedi.');
+    }
   });
 
   // ==================== RENDER ALL ADMIN LISTS + HUB COUNTS ====================
@@ -1510,86 +1557,90 @@ export function initAdminExtras(): void {
   scrollBody.addEventListener('click', async (e) => {
     const t = e.target as HTMLElement;
 
-    const fbToggle = t.closest<HTMLButtonElement>('[data-fb-toggle]');
-    if (fbToggle) {
-      const id = fbToggle.getAttribute('data-fb-toggle') || '';
-      const fb = getLiveStore().feedbacks.find((x) => x.id === id);
-      if (fb) {
-        const nextStatus = fb.status === 'resolved' ? 'pending' : 'resolved';
-        await updateStudentFeedback(id, { status: nextStatus });
-        getBridge()?.triggerHaptic('selection');
-        getBridge()?.showToast(nextStatus === 'resolved' ? 'Çözüldü olarak işaretlendi.' : 'Bekleyene alındı.');
+    try {
+      const fbToggle = t.closest<HTMLButtonElement>('[data-fb-toggle]');
+      if (fbToggle) {
+        const id = fbToggle.getAttribute('data-fb-toggle') || '';
+        const fb = getLiveStore().feedbacks.find((x) => x.id === id);
+        if (fb) {
+          const nextStatus = fb.status === 'resolved' ? 'pending' : 'resolved';
+          await updateStudentFeedback(id, { status: nextStatus });
+          getBridge()?.triggerHaptic('selection');
+          getBridge()?.showToast(nextStatus === 'resolved' ? 'Çözüldü olarak işaretlendi.' : 'Bekleyene alındı.');
+        }
+        return;
       }
-      return;
-    }
 
-    const fbSaveNote = t.closest<HTMLButtonElement>('[data-fb-save-note]');
-    if (fbSaveNote) {
-      const id = fbSaveNote.getAttribute('data-fb-save-note') || '';
-      const inp = scrollBody.querySelector<HTMLInputElement>(`[data-fb-note-inp="${CSS.escape(id)}"]`);
-      if (inp) {
-        await updateStudentFeedback(id, { adminNote: inp.value.trim() });
-        getBridge()?.triggerHaptic('selection');
-        getBridge()?.showToast('Geri dönüt öğrenciye iletildi.');
+      const fbSaveNote = t.closest<HTMLButtonElement>('[data-fb-save-note]');
+      if (fbSaveNote) {
+        const id = fbSaveNote.getAttribute('data-fb-save-note') || '';
+        const inp = scrollBody.querySelector<HTMLInputElement>(`[data-fb-note-inp="${CSS.escape(id)}"]`);
+        if (inp) {
+          await updateStudentFeedback(id, { adminNote: inp.value.trim() });
+          getBridge()?.triggerHaptic('selection');
+          getBridge()?.showToast('Geri dönüt öğrenciye iletildi.');
+        }
+        return;
       }
-      return;
-    }
 
-    const maintDelHash = t.closest<HTMLButtonElement>('[data-maint-del-hash]');
-    if (maintDelHash) {
-      const hashToRemove = maintDelHash.getAttribute('data-maint-del-hash') || '';
-      const cur = getLiveStore().maintenance;
-      const idx = cur.allowedHashes.indexOf(hashToRemove);
-      if (idx >= 0) {
-        const nextHashes = cur.allowedHashes.filter((_, i) => i !== idx);
-        const nextLabels = cur.allowedLabels.filter((_, i) => i !== idx);
-        await saveMaintenanceConfig({
-          active: cur.active,
-          title: cur.title,
-          message: cur.message,
-          allowedHashes: nextHashes,
-          allowedLabels: nextLabels,
-        });
-        getBridge()?.triggerHaptic('selection');
-        getBridge()?.showToast('Numara izinli listeden kaldırıldı.');
+      const maintDelHash = t.closest<HTMLButtonElement>('[data-maint-del-hash]');
+      if (maintDelHash) {
+        const hashToRemove = maintDelHash.getAttribute('data-maint-del-hash') || '';
+        const cur = getLiveStore().maintenance;
+        const idx = cur.allowedHashes.indexOf(hashToRemove);
+        if (idx >= 0) {
+          const nextHashes = cur.allowedHashes.filter((_, i) => i !== idx);
+          const nextLabels = cur.allowedLabels.filter((_, i) => i !== idx);
+          await saveMaintenanceConfig({
+            active: cur.active,
+            title: cur.title,
+            message: cur.message,
+            allowedHashes: nextHashes,
+            allowedLabels: nextLabels,
+          });
+          getBridge()?.triggerHaptic('selection');
+          getBridge()?.showToast('Numara izinli listeden kaldırıldı.');
+        }
+        return;
       }
-      return;
-    }
 
-    const fbDel = t.closest<HTMLButtonElement>('[data-fb-del]');
-    if (fbDel) {
-      await deleteStudentFeedback(fbDel.getAttribute('data-fb-del') || '');
-      getBridge()?.showToast('İleti silindi.');
-      return;
-    }
-
-    const pollToggle = t.closest<HTMLButtonElement>('[data-poll-toggle]');
-    if (pollToggle) {
-      const id = pollToggle.getAttribute('data-poll-toggle') || '';
-      const poll = getLiveStore().polls.find((p) => p.id === id);
-      if (poll) {
-        await saveLivePoll({ ...poll, active: !poll.active });
-        getBridge()?.showToast(poll.active ? 'Anket kapatıldı.' : 'Anket açıldı.');
+      const fbDel = t.closest<HTMLButtonElement>('[data-fb-del]');
+      if (fbDel) {
+        await deleteStudentFeedback(fbDel.getAttribute('data-fb-del') || '');
+        getBridge()?.showToast('İleti silindi.');
+        return;
       }
-      return;
-    }
-    const pollDel = t.closest<HTMLButtonElement>('[data-poll-del]');
-    if (pollDel) {
-      await deleteLivePoll(pollDel.getAttribute('data-poll-del') || '');
-      getBridge()?.showToast('Anket silindi.');
-      return;
-    }
-    const ovDel = t.closest<HTMLButtonElement>('[data-ov-del]');
-    if (ovDel) {
-      await deleteLessonOverride(ovDel.getAttribute('data-ov-del') || '');
-      getBridge()?.showToast('Ders değişikliği kaldırıldı.');
-      return;
-    }
-    const exDel = t.closest<HTMLButtonElement>('[data-ex-del]');
-    if (exDel) {
-      await deleteExtraLesson(exDel.getAttribute('data-ex-del') || '');
-      getBridge()?.showToast('Ek ders silindi.');
-      return;
+
+      const pollToggle = t.closest<HTMLButtonElement>('[data-poll-toggle]');
+      if (pollToggle) {
+        const id = pollToggle.getAttribute('data-poll-toggle') || '';
+        const poll = getLiveStore().polls.find((p) => p.id === id);
+        if (poll) {
+          await saveLivePoll({ ...poll, active: !poll.active });
+          getBridge()?.showToast(poll.active ? 'Anket kapatıldı.' : 'Anket açıldı.');
+        }
+        return;
+      }
+      const pollDel = t.closest<HTMLButtonElement>('[data-poll-del]');
+      if (pollDel) {
+        await deleteLivePoll(pollDel.getAttribute('data-poll-del') || '');
+        getBridge()?.showToast('Anket silindi.');
+        return;
+      }
+      const ovDel = t.closest<HTMLButtonElement>('[data-ov-del]');
+      if (ovDel) {
+        await deleteLessonOverride(ovDel.getAttribute('data-ov-del') || '');
+        getBridge()?.showToast('Ders değişikliği kaldırıldı.');
+        return;
+      }
+      const exDel = t.closest<HTMLButtonElement>('[data-ex-del]');
+      if (exDel) {
+        await deleteExtraLesson(exDel.getAttribute('data-ex-del') || '');
+        getBridge()?.showToast('Ek ders silindi.');
+        return;
+      }
+    } catch (err) {
+      showExtrasWriteError(err);
     }
   });
 

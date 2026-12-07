@@ -81,6 +81,17 @@ export function getCloudWriteSecret(explicitSecret?: string): string {
   return DEFAULT_ADMIN_SESSION_SECRET;
 }
 
+export function hasRealCloudWriteSecret(explicitSecret?: string): boolean {
+  const resolved = getCloudWriteSecret(explicitSecret);
+  return /^[a-f0-9]{64}$/.test(resolved) && resolved !== DEFAULT_ADMIN_SESSION_SECRET;
+}
+
+let lastCloudAdminWriteStatus = 0;
+
+export function getLastCloudWriteStatus(): number {
+  return lastCloudAdminWriteStatus;
+}
+
 // ==================== COMPATIBILITY QUOTA HELPERS (ALWAYS CLEAR ON CLOUDFLARE) ====================
 export function isFirestoreQuotaError(_error: unknown): boolean {
   return false;
@@ -293,6 +304,9 @@ export async function cfStoreRequest<T = Record<string, unknown>>(
     });
     const data = (await resp.json().catch(() => null)) as (T & { ok?: boolean; error?: string; message?: string }) | null;
     const isOk = resp.ok && Boolean(data && data.ok !== false);
+    if (options?.admin) {
+      lastCloudAdminWriteStatus = resp.status;
+    }
     if (!isOk) {
       reportAppError({
         source: 'Cloudflare Store',
@@ -308,6 +322,9 @@ export async function cfStoreRequest<T = Record<string, unknown>>(
       data,
     };
   } catch (err) {
+    if (options?.admin) {
+      lastCloudAdminWriteStatus = 0;
+    }
     reportAppError({
       category: 'network',
       source: 'Cloudflare Store',
@@ -551,6 +568,7 @@ export async function saveFirebaseSiteAccess(
   updatedAtMs: number,
 ): Promise<boolean> {
   const existing = (cachedSnapshot?.bundle?.config?.access || {}) as Record<string, unknown>;
+  const prevAccess = cachedSnapshot?.bundle?.config?.access ? { ...existing } : null;
   const payload: Record<string, unknown> & { requireStudentLogin: boolean; updatedAtMs: number } = {
     ...existing,
     requireStudentLogin: Boolean(requireStudentLogin),
@@ -564,6 +582,11 @@ export async function saveFirebaseSiteAccess(
     body: payload,
     admin: true,
   });
+  if (!res.ok) {
+    mutateCachedCloudSnapshot((draft) => {
+      draft.bundle.config.access = prevAccess as CloudStoreBundle['config']['access'];
+    });
+  }
   return res.ok;
 }
 
@@ -571,6 +594,7 @@ export async function saveCloudAccessConfigPatch(
   patch: Record<string, unknown>,
 ): Promise<boolean> {
   const existing = (cachedSnapshot?.bundle?.config?.access || {}) as Record<string, unknown>;
+  const prevAccess = cachedSnapshot?.bundle?.config?.access ? { ...existing } : null;
   const payload: Record<string, unknown> = {
     ...existing,
     ...patch,
@@ -587,6 +611,11 @@ export async function saveCloudAccessConfigPatch(
     body: payload,
     admin: true,
   });
+  if (!res.ok) {
+    mutateCachedCloudSnapshot((draft) => {
+      draft.bundle.config.access = prevAccess as CloudStoreBundle['config']['access'];
+    });
+  }
   return res.ok;
 }
 
@@ -621,6 +650,9 @@ export async function saveFirebaseAnnouncement(
 ): Promise<boolean> {
   if (!ann.id) return false;
   const id = String(ann.id).trim();
+  const prevAnn = cachedSnapshot?.bundle?.announcements?.[id]
+    ? { ...cachedSnapshot.bundle.announcements[id] }
+    : null;
   const payload = { ...ann, id, updatedAtMs: Date.now() };
   mutateCachedCloudSnapshot((draft) => {
     draft.bundle.announcements[id] = payload;
@@ -630,12 +662,21 @@ export async function saveFirebaseAnnouncement(
     body: payload,
     admin: true,
   });
+  if (!res.ok) {
+    mutateCachedCloudSnapshot((draft) => {
+      if (prevAnn) draft.bundle.announcements[id] = prevAnn;
+      else delete draft.bundle.announcements[id];
+    });
+  }
   return res.ok;
 }
 
 export async function deleteFirebaseAnnouncement(id: string): Promise<boolean> {
   const cleanId = String(id || '').trim();
   if (!cleanId) return false;
+  const prevAnn = cachedSnapshot?.bundle?.announcements?.[cleanId]
+    ? { ...cachedSnapshot.bundle.announcements[cleanId] }
+    : null;
   mutateCachedCloudSnapshot((draft) => {
     delete draft.bundle.announcements[cleanId];
   });
@@ -643,6 +684,11 @@ export async function deleteFirebaseAnnouncement(id: string): Promise<boolean> {
     method: 'DELETE',
     admin: true,
   });
+  if (!res.ok && prevAnn) {
+    mutateCachedCloudSnapshot((draft) => {
+      draft.bundle.announcements[cleanId] = prevAnn;
+    });
+  }
   return res.ok;
 }
 
@@ -696,6 +742,9 @@ export async function saveFirebaseCancelledLesson(
 ): Promise<boolean> {
   const cleanId = String(item.id || '').trim();
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)) return false;
+  const prevItem = cachedSnapshot?.bundle?.cancelledLessons?.[cleanId]
+    ? { ...cachedSnapshot.bundle.cancelledLessons[cleanId] }
+    : null;
   const payload: FirebaseCancelledLessonDoc = {
     id: cleanId,
     date: String(item.date || '').trim().slice(0, 20),
@@ -712,12 +761,21 @@ export async function saveFirebaseCancelledLesson(
     body: payload,
     admin: true,
   });
+  if (!res.ok) {
+    mutateCachedCloudSnapshot((draft) => {
+      if (prevItem) draft.bundle.cancelledLessons[cleanId] = prevItem;
+      else delete draft.bundle.cancelledLessons[cleanId];
+    });
+  }
   return res.ok;
 }
 
 export async function deleteFirebaseCancelledLesson(id: string): Promise<boolean> {
   const cleanId = String(id || '').trim();
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)) return false;
+  const prevItem = cachedSnapshot?.bundle?.cancelledLessons?.[cleanId]
+    ? { ...cachedSnapshot.bundle.cancelledLessons[cleanId] }
+    : null;
   mutateCachedCloudSnapshot((draft) => {
     delete draft.bundle.cancelledLessons[cleanId];
   });
@@ -725,6 +783,11 @@ export async function deleteFirebaseCancelledLesson(id: string): Promise<boolean
     method: 'DELETE',
     admin: true,
   });
+  if (!res.ok && prevItem) {
+    mutateCachedCloudSnapshot((draft) => {
+      draft.bundle.cancelledLessons[cleanId] = prevItem;
+    });
+  }
   return res.ok;
 }
 
@@ -1032,6 +1095,9 @@ export async function saveFirebaseExamCountdown(
 ): Promise<boolean> {
   const rec = normalizeExamCountdown(item.id, item as unknown as Record<string, unknown>);
   if (!rec) return false;
+  const prevItem = cachedSnapshot?.bundle?.examCountdowns?.[rec.id]
+    ? { ...cachedSnapshot.bundle.examCountdowns[rec.id] }
+    : null;
   const payload: FirebaseExamCountdownRecord = {
     ...rec,
     updatedAtMs: Math.max(1, Math.floor(rec.updatedAtMs || Date.now())),
@@ -1044,12 +1110,21 @@ export async function saveFirebaseExamCountdown(
     body: payload,
     admin: true,
   });
+  if (!res.ok) {
+    mutateCachedCloudSnapshot((draft) => {
+      if (prevItem) draft.bundle.examCountdowns[rec.id] = prevItem;
+      else delete draft.bundle.examCountdowns[rec.id];
+    });
+  }
   return res.ok;
 }
 
 export async function deleteFirebaseExamCountdown(id: string): Promise<boolean> {
   const cleanId = String(id || '').trim();
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)) return false;
+  const prevItem = cachedSnapshot?.bundle?.examCountdowns?.[cleanId]
+    ? { ...cachedSnapshot.bundle.examCountdowns[cleanId] }
+    : null;
   mutateCachedCloudSnapshot((draft) => {
     delete draft.bundle.examCountdowns[cleanId];
   });
@@ -1057,6 +1132,11 @@ export async function deleteFirebaseExamCountdown(id: string): Promise<boolean> 
     method: 'DELETE',
     admin: true,
   });
+  if (!res.ok && prevItem) {
+    mutateCachedCloudSnapshot((draft) => {
+      draft.bundle.examCountdowns[cleanId] = prevItem;
+    });
+  }
   return res.ok;
 }
 
@@ -1164,6 +1244,7 @@ export async function saveFirebaseLessonMaterial(
       },
       body: JSON.stringify(rec),
     });
+    lastCloudAdminWriteStatus = resp.status;
     if (!resp.ok) return false;
     mutateCachedCloudSnapshot((draft) => {
       draft.materials.items = [
@@ -1174,6 +1255,7 @@ export async function saveFirebaseLessonMaterial(
     });
     return true;
   } catch {
+    lastCloudAdminWriteStatus = 0;
     return false;
   }
 }
@@ -1190,6 +1272,7 @@ export async function deleteFirebaseLessonMaterial(id: string): Promise<boolean>
       method: 'DELETE',
       headers: { 'X-Admin-Secret': getCloudWriteSecret() },
     });
+    lastCloudAdminWriteStatus = resp.status;
     if (!resp.ok) return false;
     mutateCachedCloudSnapshot((draft) => {
       draft.materials.items = draft.materials.items.filter((m) => String(m?.id || '') !== cleanId);
@@ -1199,6 +1282,7 @@ export async function deleteFirebaseLessonMaterial(id: string): Promise<boolean>
     });
     return true;
   } catch {
+    lastCloudAdminWriteStatus = 0;
     return false;
   }
 }

@@ -37,7 +37,7 @@ export function initLivePolls(): void {
     const bridge = getBridge();
     const lang = bridge?.getState().lang === 'en' ? 'en' : 'tr';
     const isEn = lang === 'en';
-    const isAdmin = Boolean(bridge?.isAdmin());
+    const isAdmin = Boolean(bridge?.isAdmin() || bridge?.canAccessAdminTab?.('extras-polls'));
 
     const store = getLiveStore();
 

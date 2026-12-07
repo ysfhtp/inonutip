@@ -2967,7 +2967,7 @@ export function initInonuApp() {
         window.__INONU_IOS__.openStudentSlotMenu(slot, card);
       } else {
         const activeAdminSession = getActiveAuthSession();
-        if (activeAdminSession && activeAdminSession.isAdmin) {
+        if (activeAdminSession && (activeAdminSession.isAdmin || activeAdminSession.isProgramAdmin)) {
           openAdminSlotQuickModal(slot);
         }
       }
@@ -4918,7 +4918,7 @@ export function initInonuApp() {
           switchTab('daily');
         });
       }
-      if (getActiveAuthSession()?.isAdmin) {
+      if (getActiveAuthSession()?.isAdmin || canAccessAdminTab('exams')) {
         bindAdminLongPress(row, () => openAdminExamQuickModal(item));
       }
       examsContainer.appendChild(row);
@@ -7322,12 +7322,6 @@ export function initInonuApp() {
       typeof api.isAdminStudentHash === 'function' &&
       api.isAdminStudentHash(saved.hash)
     );
-    const adminSecret = (isAdmin && typeof saved.adminSecret === 'string' && /^[a-f0-9]{64}$/.test(saved.adminSecret))
-      ? saved.adminSecret
-      : '';
-    if (adminSecret && typeof api.setAdminWriteSecret === 'function') {
-      api.setAdminWriteSecret(adminSecret);
-    }
 
     const liveExtras = (window as any).__INONU_LIVE_EXTRAS__;
     const progRole = !isAdmin
@@ -7346,6 +7340,16 @@ export function initInonuApp() {
     const programAdminProgs = isProgramAdmin && Array.isArray(progRole?.progs) ? progRole.progs : [];
     const programAdminLockedProg = isProgramAdmin ? (progRole?.lockedProg || '') : '';
     const programAdminPermissions = isProgramAdmin && progRole?.permissions ? progRole.permissions : undefined;
+
+    const canUseCloudSecret = isAdmin || isProgramAdmin;
+    const adminSecret = (canUseCloudSecret && typeof saved.adminSecret === 'string' && /^[a-f0-9]{64}$/.test(saved.adminSecret))
+      ? saved.adminSecret
+      : '';
+    if (adminSecret && typeof api.setAdminWriteSecret === 'function') {
+      api.setAdminWriteSecret(adminSecret);
+    } else if (!canUseCloudSecret && typeof api.clearAdminWriteSecret === 'function') {
+      api.clearAdminWriteSecret();
+    }
 
     return {
       hash: saved.hash,
@@ -9017,7 +9021,7 @@ export function initInonuApp() {
       showToast(isEn ? 'Action undone.' : 'İşlem geri alındı.');
     } catch (err) {
       console.warn('Undo action failed:', err);
-      showToast(I18N[state.lang].adminSaveErrorToast);
+      showToast(getAdminSaveErrorMsg(err, I18N[state.lang].adminSaveErrorToast));
     }
   }
   function renderAdminRecentActivity() {
@@ -9257,6 +9261,16 @@ export function initInonuApp() {
     });
   }
 
+  function getAdminSaveErrorMsg(err, fallbackMsg) {
+    const raw = err instanceof Error ? err.message : String(err || '');
+    if (raw === 'CLOUDFLARE_AUTH_FAILED') {
+      return state.lang === 'en'
+        ? 'Cloud write permission expired or missing. Log out and sign in again with your Admin password.'
+        : 'Bulut yazma yetkisi aktif değil. Çıkış yapıp Admin şifrenizle yeniden giriş yapın (yönetici şifreyi yenilememişse güncellemeli).';
+    }
+    return fallbackMsg;
+  }
+
   function ensureAdminSecretReady() {
     const api = window.__INONU_AUTH__;
     const session = getActiveAuthSession();
@@ -9272,6 +9286,10 @@ export function initInonuApp() {
       return 'active';
     }
     if ((session.isProgramAdmin || session.isAssistant) && canAccessAdminTab(adminState.activeTab || 'hub')) {
+      if (session.adminSecret && typeof api.setAdminWriteSecret === 'function') {
+        api.setAdminWriteSecret(session.adminSecret);
+        return session.adminSecret;
+      }
       return 'active';
     }
     showToast('Bu işlem için yetkiniz bulunmuyor.');
@@ -10229,7 +10247,7 @@ export function initInonuApp() {
         } catch (err) {
           row.classList.remove('admin-row-exit');
           console.warn('Delete exam error:', err);
-          showToast(I18N[state.lang].adminSaveErrorToast);
+          showToast(getAdminSaveErrorMsg(err, I18N[state.lang].adminSaveErrorToast));
         }
       });
       listEl.appendChild(row);
@@ -10253,12 +10271,13 @@ export function initInonuApp() {
   }
   function openAdminSlotQuickModal(slot) {
     const session = getActiveAuthSession();
-    if (!session || !session.isAdmin || !slot) return;
+    if (!session || (!session.isAdmin && !session.isProgramAdmin) || !slot) return;
+    const lockedProg = session.programAdminLockedProg || '';
     adminQuickSlotTarget = slot;
     adminQuickAnnTarget = null;
     adminQuickExamTarget = null;
     const isEn = state.lang === 'en';
-    const prog = state.lang === 'en' ? 'en' : 'tr';
+    const prog = lockedProg || (state.lang === 'en' ? 'en' : 'tr');
     const cancelInfo = getCancelledLessonInfo(slot, prog);
     const isCancelled = Boolean(cancelInfo);
     const metaEl = document.getElementById('adminSlotQuickMeta');
@@ -10328,9 +10347,20 @@ export function initInonuApp() {
     if (annLbl) annLbl.textContent = isEn ? 'Post Announcement for Lesson' : 'Bu Ders İçin Duyuru Geç';
     if (closeLbl) closeLbl.textContent = isEn ? 'Cancel' : 'Vazgeç';
 
+    const btnToggleCancel = document.getElementById('btnAdminSlotQuickToggleCancel');
+    const btnQuickPdf = document.getElementById('btnAdminSlotQuickPdf');
+    const btnQuickAnn = document.getElementById('btnAdminSlotQuickAnn');
+    if (btnToggleCancel) btnToggleCancel.classList.toggle('hidden', !session.isAdmin && !canAccessAdminTab('cancellations'));
+    if (btnQuickPdf) btnQuickPdf.classList.toggle('hidden', !session.isAdmin && !canAccessAdminTab('materials'));
+    if (btnQuickAnn) btnQuickAnn.classList.toggle('hidden', !session.isAdmin && !canAccessAdminTab('announcements'));
+    if (reasonWrap && !session.isAdmin && !canAccessAdminTab('cancellations')) {
+      reasonWrap.classList.add('hidden');
+    }
+
     const delPdfWrap = document.getElementById('adminSlotQuickDeletePdfWrap');
+    const canDelPdf = session.isAdmin || canAccessAdminTab('materials');
     if (delPdfWrap) {
-      const slotMats = getSlotMaterials(slot);
+      const slotMats = canDelPdf ? getSlotMaterials(slot) : [];
       if (Array.isArray(slotMats) && slotMats.length > 0) {
         delPdfWrap.classList.remove('hidden');
         delPdfWrap.innerHTML = `<div class="text-[10px] font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400 px-1">${isEn ? 'Delete Lesson PDFs' : 'Ders PDF\'lerini Sil'}</div>`;
@@ -10378,7 +10408,11 @@ export function initInonuApp() {
   }
   function openAdminAnnQuickModal(ann) {
     const session = getActiveAuthSession();
-    if (!session || !session.isAdmin || !ann) return;
+    if (!session || (!session.isAdmin && !canAccessAdminTab('announcements')) || !ann) return;
+    if (!session.isAdmin && session.programAdminLockedProg && ann.targetProg && ann.targetProg !== session.programAdminLockedProg) {
+      showToast(state.lang === 'en' ? 'This announcement belongs to the other program.' : 'Bu duyuru diğer programa ait.');
+      return;
+    }
     adminQuickAnnTarget = ann;
     adminQuickSlotTarget = null;
     const isEn = state.lang === 'en';
@@ -10439,7 +10473,7 @@ export function initInonuApp() {
   }
   function openAdminExamQuickModal(exam) {
     const session = getActiveAuthSession();
-    if (!session || !session.isAdmin || !exam) return;
+    if (!session || (!session.isAdmin && !canAccessAdminTab('exams')) || !exam) return;
     adminQuickExamTarget = exam;
     adminQuickSlotTarget = null;
     adminQuickAnnTarget = null;
@@ -10787,7 +10821,7 @@ export function initInonuApp() {
           void queueAutoPushDataJsonToGitHub(false);
         } catch (err) {
           console.warn('Announcement toggle error:', err);
-          showToast(loc.adminSaveErrorToast);
+          showToast(getAdminSaveErrorMsg(err, loc.adminSaveErrorToast));
         }
       });
 
@@ -10863,7 +10897,7 @@ export function initInonuApp() {
           delBtn.disabled = false;
           row.classList.remove('admin-row-exit');
           console.warn('Announcement delete error:', err);
-          showToast(loc.adminSaveErrorToast);
+          showToast(getAdminSaveErrorMsg(err, loc.adminSaveErrorToast));
         }
       });
 
@@ -11412,7 +11446,7 @@ export function initInonuApp() {
           adminState.lastCancelAnimKey = '';
           adminState.lastCancelAnimType = '';
           console.warn('Toggle cancel lesson error:', err);
-          showToast(I18N[state.lang].adminSaveErrorToast);
+          showToast(getAdminSaveErrorMsg(err, I18N[state.lang].adminSaveErrorToast));
         } finally {
           actionBtn.disabled = false;
         }
@@ -11518,7 +11552,7 @@ export function initInonuApp() {
           adminState.lastCancelAnimKey = '';
           adminState.lastCancelAnimType = '';
           console.warn('Restore cancelled lesson error:', err);
-          showToast(I18N[state.lang].adminSaveErrorToast);
+          showToast(getAdminSaveErrorMsg(err, I18N[state.lang].adminSaveErrorToast));
         } finally {
           restoreBtn.disabled = false;
         }
@@ -12133,7 +12167,7 @@ export function initInonuApp() {
       if (scope === 'all' || scope === 'students') renderAdminStudentsList();
       return;
     }
-    if (session.isAdmin && session.adminSecret && typeof api.setAdminWriteSecret === 'function') {
+    if ((session.isAdmin || session.isProgramAdmin) && session.adminSecret && typeof api.setAdminWriteSecret === 'function') {
       api.setAdminWriteSecret(session.adminSecret);
     }
     if (options && options.markAllDirty) {
@@ -12709,6 +12743,7 @@ export function initInonuApp() {
         let verifiedAdminPwdVal = '';
         let verifiedProgramAdmin = false;
         let verifiedProgramAdminPwdSig = '';
+        let verifiedProgramAdminSecret = '';
         try {
           if (isAdminAttempt) {
             const pwdVal = authPwdInputEl ? authPwdInputEl.value : '';
@@ -12776,6 +12811,9 @@ export function initInonuApp() {
             }
             verifiedProgramAdmin = true;
             verifiedProgramAdminPwdSig = String(paRes.pwdSig || '');
+            verifiedProgramAdminSecret = (typeof paRes.writeSecret === 'string' && /^[a-f0-9]{64}$/.test(paRes.writeSecret))
+              ? paRes.writeSecret.toLowerCase()
+              : '';
           }
 
           let match = null;
@@ -12872,11 +12910,18 @@ export function initInonuApp() {
             name: match.name,
             source: match.source === 'custom' ? 'custom' : 'allowlist',
             isAdmin: Boolean(isAdminAttempt || match.isAdmin),
-            adminSecret: (isAdminAttempt && verifiedAdminSecret) ? verifiedAdminSecret : '',
+            adminSecret: (isAdminAttempt && verifiedAdminSecret)
+              ? verifiedAdminSecret
+              : (verifiedProgramAdmin && verifiedProgramAdminSecret)
+                ? verifiedProgramAdminSecret
+                : '',
             programAdminVerified: verifiedProgramAdmin,
             programAdminPwdSig: verifiedProgramAdminPwdSig,
             at: Date.now()
           });
+          if (verifiedProgramAdmin && verifiedProgramAdminSecret && typeof api.setAdminWriteSecret === 'function') {
+            api.setAdminWriteSecret(verifiedProgramAdminSecret);
+          }
           if (isAdminAttempt && verifiedAdminPwdVal) {
             storeAdminPasswordCredential(verifiedAdminPwdVal);
           }
@@ -13385,7 +13430,8 @@ export function initInonuApp() {
     const btnAdminQuickCancelToday = document.getElementById('btnAdminQuickCancelToday');
     if (btnAdminQuickCancelToday) {
       btnAdminQuickCancelToday.addEventListener('click', () => {
-        adminState.cancelProg = state.lang === 'en' ? 'en' : 'tr';
+        const lockedProg = getActiveAuthSession()?.programAdminLockedProg || '';
+        adminState.cancelProg = lockedProg || (state.lang === 'en' ? 'en' : 'tr');
         adminState.cancelDate = '';
         switchAdminTab('cancellations', true);
         const days = getAdminCancelScheduleDays(adminState.cancelProg);
@@ -13402,11 +13448,12 @@ export function initInonuApp() {
     const btnAdminQuickUrgentAnn = document.getElementById('btnAdminQuickUrgentAnn');
     if (btnAdminQuickUrgentAnn) {
       btnAdminQuickUrgentAnn.addEventListener('click', () => {
+        const lockedProg = getActiveAuthSession()?.programAdminLockedProg || '';
         adminState.editingAnnId = '';
         adminState.annTone = 'urgent';
         adminState.annActive = true;
         adminState.annTargetGroup = '';
-        adminState.annTargetProg = '';
+        adminState.annTargetProg = lockedProg || '';
         adminState.annExpiresAtMs = 0;
         const tInp = document.getElementById('adminAnnTitleInput');
         const mInp = document.getElementById('adminAnnMsgInput');
@@ -13956,7 +14003,7 @@ export function initInonuApp() {
           syncAdminHubSummary();
         } catch (err) {
           console.warn('Bulk day cancel error:', err);
-          showToast(I18N[state.lang].adminSaveErrorToast);
+          showToast(getAdminSaveErrorMsg(err, I18N[state.lang].adminSaveErrorToast));
         } finally {
           btnAdminCancelAllDay.disabled = false;
         }
@@ -13973,8 +14020,9 @@ export function initInonuApp() {
     const btnAdminExamCancelEdit = document.getElementById('btnAdminExamCancelEdit');
     if (btnAdminExamCancelEdit) {
       btnAdminExamCancelEdit.addEventListener('click', () => {
+        const lockedProg = getActiveAuthSession()?.programAdminLockedProg || '';
         adminState.editingExamId = '';
-        adminState.examProg = '';
+        adminState.examProg = lockedProg || '';
         ['adminExamTitleInput', 'adminExamDateInput', 'adminExamTimeInput', 'adminExamNoteInput'].forEach((id) => {
           const el = document.getElementById(id);
           if (el) el.value = '';
@@ -13998,6 +14046,8 @@ export function initInonuApp() {
           showToast(isEn ? 'Exam title and date are required.' : 'Sınav adı ve tarihi zorunludur.');
           return;
         }
+        const lockedProg = getActiveAuthSession()?.programAdminLockedProg || '';
+        const effExamProg = lockedProg || adminState.examProg || '';
         const btn = document.getElementById('btnAdminExamSubmit');
         if (btn) btn.disabled = true;
         try {
@@ -14008,7 +14058,7 @@ export function initInonuApp() {
             date,
             time,
             note,
-            targetProg: adminState.examProg || ''
+            targetProg: effExamProg
           }, secret === 'active' ? undefined : secret);
           applyLoadedExamCountdownsList([...managedExamsList.filter((x) => x.id !== saved.id), saved]);
           if (wasNew) {
@@ -14020,7 +14070,7 @@ export function initInonuApp() {
             });
           }
           adminState.editingExamId = '';
-          adminState.examProg = '';
+          adminState.examProg = lockedProg || '';
           ['adminExamTitleInput', 'adminExamDateInput', 'adminExamTimeInput', 'adminExamNoteInput'].forEach((id) => {
             const el = document.getElementById(id);
             if (el) el.value = '';
@@ -14029,7 +14079,7 @@ export function initInonuApp() {
           showToast(isEn ? 'Exam countdown saved.' : 'Sınav geri sayımı kaydedildi.');
         } catch (err) {
           console.warn('Exam save error:', err);
-          showToast(I18N[state.lang].adminSaveErrorToast);
+          showToast(getAdminSaveErrorMsg(err, I18N[state.lang].adminSaveErrorToast));
         } finally {
           if (btn) btn.disabled = false;
         }
@@ -14054,8 +14104,9 @@ export function initInonuApp() {
         const api = window.__INONU_AUTH__;
         const secret = ensureAdminSecretReady();
         if (!slot || !api || !secret) return;
+        const lockedProg = session.programAdminLockedProg || '';
         const isEn = state.lang === 'en';
-        const prog = state.lang === 'en' ? 'en' : 'tr';
+        const prog = lockedProg || (state.lang === 'en' ? 'en' : 'tr');
         const existing = getCancelledLessonInfo(slot, prog);
         const secArg = secret === 'active' ? undefined : secret;
         btnAdminSlotQuickToggleCancel.disabled = true;
@@ -14090,7 +14141,7 @@ export function initInonuApp() {
           closeAdminSlotQuickModal();
         } catch (err) {
           console.warn('Quick slot cancel error:', err);
-          showToast(I18N[state.lang].adminSaveErrorToast);
+          showToast(getAdminSaveErrorMsg(err, I18N[state.lang].adminSaveErrorToast));
         } finally {
           btnAdminSlotQuickToggleCancel.disabled = false;
         }
@@ -14168,11 +14219,16 @@ export function initInonuApp() {
         const ann = adminQuickAnnTarget;
         closeAdminSlotQuickModal();
         if (!ann) return;
+        const lockedProg = getActiveAuthSession()?.programAdminLockedProg || '';
         adminState.editingAnnId = ann.id;
         adminState.annTone = ann.tone || 'info';
         adminState.annActive = ann.active !== false;
+        adminState.annTargetScope = ann.targetStudentHash ? 'student' : 'group';
         adminState.annTargetGroup = ann.targetGroup || '';
-        adminState.annTargetProg = ann.targetProg || '';
+        adminState.annTargetLab = ann.targetLab || '';
+        adminState.annTargetProg = lockedProg || ann.targetProg || '';
+        adminState.annTargetStudentHash = ann.targetStudentHash || '';
+        adminState.annTargetStudentLabel = ann.targetStudentLabel || '';
         adminState.annExpiresAtMs = Number(ann.expiresAtMs) || 0;
         adminState.annPublishAtMs = Number(ann.publishAtMs) || 0;
         openAdminModal();
@@ -14186,7 +14242,7 @@ export function initInonuApp() {
         if (expInp) expInp.value = formatDateTimeLocalInput(adminState.annExpiresAtMs);
         if (pubInp) pubInp.value = formatDateTimeLocalInput(adminState.annPublishAtMs);
         syncAdminAnnPublishAtDisplay();
-        if (ann.targetGroup || ann.targetProg || adminState.annExpiresAtMs > 0 || adminState.annPublishAtMs > 0) {
+        if (ann.targetStudentHash || ann.targetGroup || ann.targetLab || ann.targetProg || adminState.annExpiresAtMs > 0 || adminState.annPublishAtMs > 0) {
           setAdminAnnTargetOpen(true);
         }
         syncAdminAnnFormUI(false);
@@ -14220,7 +14276,7 @@ export function initInonuApp() {
           void refreshDailyAnnouncements(true);
         } catch (err) {
           console.warn('Quick hide announcement error:', err);
-          showToast(I18N[state.lang].adminSaveErrorToast);
+          showToast(getAdminSaveErrorMsg(err, I18N[state.lang].adminSaveErrorToast));
         } finally {
           btnAdminAnnQuickHide.disabled = false;
         }
@@ -14248,7 +14304,7 @@ export function initInonuApp() {
           void queueAutoPushDataJsonToGitHub(false);
         } catch (err) {
           console.warn('Quick delete announcement error:', err);
-          showToast(I18N[state.lang].adminSaveErrorToast);
+          showToast(getAdminSaveErrorMsg(err, I18N[state.lang].adminSaveErrorToast));
         } finally {
           btnAdminAnnQuickDelete.disabled = false;
         }
@@ -14298,7 +14354,7 @@ export function initInonuApp() {
         adminState.annTone = 'warn';
         adminState.annActive = true;
         adminState.annTargetGroup = '';
-        adminState.annTargetProg = exam.targetProg || (isEn ? 'en' : 'tr');
+        adminState.annTargetProg = getActiveAuthSession()?.programAdminLockedProg || exam.targetProg || (isEn ? 'en' : 'tr');
         adminState.annExpiresAtMs = 0;
         openAdminModal();
         switchAdminTab('announcements', false);
@@ -14327,7 +14383,7 @@ export function initInonuApp() {
           showToast(state.lang === 'en' ? 'Exam deleted.' : 'Sınav silindi.');
         } catch (err) {
           console.warn('Quick delete exam error:', err);
-          showToast(I18N[state.lang].adminSaveErrorToast);
+          showToast(getAdminSaveErrorMsg(err, I18N[state.lang].adminSaveErrorToast));
         } finally {
           btnAdminExamQuickDelete.disabled = false;
         }
@@ -14426,7 +14482,7 @@ export function initInonuApp() {
           void queueAutoPushDataJsonToGitHub(false);
         } catch (err) {
           console.warn('Announcement save error:', err);
-          showToast(loc.adminSaveErrorToast);
+          showToast(getAdminSaveErrorMsg(err, loc.adminSaveErrorToast));
         } finally {
           if (btn) btn.disabled = false;
         }
@@ -14797,7 +14853,8 @@ export function initInonuApp() {
         if (!secret) return;
         const dateVal = (document.getElementById('adminMatDateSelect')?.value || state.selectedDate || '').trim();
         const slotVal = parseInt(document.getElementById('adminMatSlotSelect')?.value || '1', 10) || 1;
-        const targetProg = adminState.matProg === 'en' ? 'en' : 'tr';
+        const lockedProg = getActiveAuthSession()?.programAdminLockedProg || '';
+        const targetProg = lockedProg || (adminState.matProg === 'en' ? 'en' : 'tr');
         const titleVal = (document.getElementById('adminMatTitleInput')?.value || '').trim();
         const urlVal = (document.getElementById('adminMatUrlInput')?.value || '').trim();
         const isFile = adminState.matMode !== 'url';
@@ -15870,7 +15927,7 @@ export function initInonuApp() {
       if (!api || inonuAuthHooksBound) return;
       inonuAuthHooksBound = true;
       const session = getActiveAuthSession();
-      if (session && session.isAdmin && session.adminSecret && typeof api.setAdminWriteSecret === 'function') {
+      if (session && (session.isAdmin || session.isProgramAdmin) && session.adminSecret && typeof api.setAdminWriteSecret === 'function') {
         api.setAdminWriteSecret(session.adminSecret);
       }
       updateAuthSessionSummary();
@@ -16144,6 +16201,10 @@ export function initInonuApp() {
           group: s.group,
           prog: s.prog,
           isAdmin: Boolean(s.isAdmin),
+          isProgramAdmin: Boolean(s.isProgramAdmin),
+          programAdminProgs: s.programAdminProgs || [],
+          programAdminLockedProg: s.programAdminLockedProg || '',
+          programAdminPermissions: s.programAdminPermissions,
           isAssistant: Boolean(s.isAssistant),
           assistantPermissions: s.assistantPermissions,
         };
@@ -16165,6 +16226,7 @@ export function initInonuApp() {
         let verifiedAdminSecret = '';
         let verifiedProgramAdmin = false;
         let verifiedProgramAdminPwdSig = '';
+        let verifiedProgramAdminSecret = '';
         if (isAdminAttempt) {
           if (!adminPassword) {
             return { ok: false, needAdminPassword: true };
@@ -16192,6 +16254,9 @@ export function initInonuApp() {
           }
           verifiedProgramAdmin = true;
           verifiedProgramAdminPwdSig = String(paRes.pwdSig || '');
+          verifiedProgramAdminSecret = (typeof paRes.writeSecret === 'string' && /^[a-f0-9]{64}$/.test(paRes.writeSecret))
+            ? paRes.writeSecret.toLowerCase()
+            : '';
         }
         let match: any = null;
         if (typeof api.checkStudentLoginStatus === 'function') {
@@ -16221,11 +16286,18 @@ export function initInonuApp() {
           name: match.name,
           source: match.source === 'custom' ? 'custom' : 'allowlist',
           isAdmin: Boolean(isAdminAttempt || match.isAdmin),
-          adminSecret: (isAdminAttempt && verifiedAdminSecret) ? verifiedAdminSecret : '',
+          adminSecret: (isAdminAttempt && verifiedAdminSecret)
+            ? verifiedAdminSecret
+            : (verifiedProgramAdmin && verifiedProgramAdminSecret)
+              ? verifiedProgramAdminSecret
+              : '',
           programAdminVerified: verifiedProgramAdmin,
           programAdminPwdSig: verifiedProgramAdminPwdSig,
           at: Date.now()
         });
+        if (verifiedProgramAdmin && verifiedProgramAdminSecret && typeof api.setAdminWriteSecret === 'function') {
+          api.setAdminWriteSecret(verifiedProgramAdminSecret);
+        }
         if (isAdminAttempt && adminPassword) {
           storeAdminPasswordCredential(adminPassword);
         }
@@ -16288,7 +16360,9 @@ export function initInonuApp() {
         }
       },
       triggerAdminQuickAction: (action: 'urgent-ann' | 'cancel-today') => {
-        if (!getActiveAuthSession()?.isAdmin) return false;
+        const s = getActiveAuthSession();
+        const allowed = Boolean(s?.isAdmin || canAccessAdminTab(action === 'urgent-ann' ? 'announcements' : 'cancellations'));
+        if (!allowed) return false;
         openAdminModal();
         const id = action === 'urgent-ann' ? 'btnAdminQuickUrgentAnn' : 'btnAdminQuickCancelToday';
         document.getElementById(id)?.click();
@@ -16482,7 +16556,7 @@ export function initInonuApp() {
       },
       openAdminSlotQuickForSlot: (slot: any) => {
         const session = getActiveAuthSession();
-        if (!session || !session.isAdmin || !slot) return;
+        if (!session || (!session.isAdmin && !session.isProgramAdmin) || !slot) return;
         openAdminSlotQuickModal(slot);
       },
       getSlotAdminCancelInfo: (slot: any) => {
@@ -16575,7 +16649,7 @@ export function initInonuApp() {
             return true;
           } catch (err) {
             console.warn('Unified quick slot cancel error:', err);
-            showToast(I18N[state.lang].adminSaveErrorToast);
+            showToast(getAdminSaveErrorMsg(err, I18N[state.lang].adminSaveErrorToast));
             return false;
           }
         }
@@ -16594,7 +16668,7 @@ export function initInonuApp() {
             return true;
           } catch (err) {
             console.warn('Revert override error:', err);
-            showToast(I18N[state.lang].adminSaveErrorToast);
+            showToast(getAdminSaveErrorMsg(err, I18N[state.lang].adminSaveErrorToast));
             return false;
           }
         }
@@ -16781,6 +16855,19 @@ export function initInonuApp() {
     window.addEventListener('inonu-program-admins-changed', () => {
       updateAuthSessionSummary();
       updateAdminHeaderForTab(adminState.activeTab || 'hub');
+      syncAdminUnlockBarUI();
+      runWithStaggerSuppressed(() => renderDailyAnnouncements());
+      if (state.activeTab === 'info') renderInfoView();
+      const modalEl = document.getElementById('adminModal');
+      if (modalEl && !modalEl.classList.contains('hidden')) {
+        const s = getActiveAuthSession();
+        if (!s || (!s.isAdmin && !s.isProgramAdmin)) {
+          closeAdminModal();
+        } else if (!canAccessAdminTab(adminState.activeTab || 'hub')) {
+          switchAdminTab('hub', false);
+        }
+      }
+      window.dispatchEvent(new CustomEvent('inonu-ui-sync'));
     });
     setInterval(() => {
       if (document.hidden) return;

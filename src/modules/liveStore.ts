@@ -1,5 +1,8 @@
 import {
   cfStoreRequest,
+  getCloudWriteSecret,
+  getLastCloudWriteStatus,
+  hasRealCloudWriteSecret,
   mutateCachedCloudSnapshot,
   saveCloudAccessConfigPatch,
   subscribeCloudSnapshot,
@@ -369,6 +372,8 @@ export interface ProgramAdminsConfig {
   enPermissions: ProgramAdminPermissions;
   trPasswordHash: string;
   enPasswordHash: string;
+  trWrappedWriteSecret: string;
+  enWrappedWriteSecret: string;
   updatedAtMs: number;
 }
 
@@ -379,6 +384,8 @@ export const DEFAULT_PROGRAM_ADMINS_CONFIG: ProgramAdminsConfig = {
   enPermissions: { ...DEFAULT_PROGRAM_ADMIN_PERMISSIONS },
   trPasswordHash: '',
   enPasswordHash: '',
+  trWrappedWriteSecret: '',
+  enWrappedWriteSecret: '',
   updatedAtMs: 0,
 };
 
@@ -495,6 +502,8 @@ function createEmptyState(): LiveStoreSnapshot {
       enPermissions: { ...DEFAULT_PROGRAM_ADMIN_PERMISSIONS },
       trPasswordHash: '',
       enPasswordHash: '',
+      trWrappedWriteSecret: '',
+      enWrappedWriteSecret: '',
       updatedAtMs: 0,
     },
     auditLog: [],
@@ -543,6 +552,10 @@ function normalizeProgramAdminsConfig(raw: unknown): ProgramAdminsConfig {
     const s = String(v || '').trim().toLowerCase();
     return /^[a-f0-9]{64}$/.test(s) ? s : '';
   };
+  const cleanWrap = (v: unknown) => {
+    const s = String(v || '').trim().toLowerCase();
+    return /^[a-f0-9]{24}:[a-f0-9]{64,512}$/.test(s) ? s : '';
+  };
   return {
     trAdmins: normalizeProgramAdminEntries(o.trAdmins),
     enAdmins: normalizeProgramAdminEntries(o.enAdmins),
@@ -550,6 +563,8 @@ function normalizeProgramAdminsConfig(raw: unknown): ProgramAdminsConfig {
     enPermissions: normalizeProgramAdminPermissions(o.enPermissions),
     trPasswordHash: cleanSha(o.trPasswordHash),
     enPasswordHash: cleanSha(o.enPasswordHash),
+    trWrappedWriteSecret: cleanWrap(o.trWrappedWriteSecret),
+    enWrappedWriteSecret: cleanWrap(o.enWrappedWriteSecret),
     updatedAtMs: Math.max(0, Math.floor(Number(o.updatedAtMs) || 0)),
   };
 }
@@ -1236,6 +1251,7 @@ export function initLiveStore(): void {
       getProgramAdminPasswordSigForHash,
       verifyProgramAdminPassword,
       hasProgramAdminPassword,
+      hasProgramAdminWriteKey,
       isBannerCurrentlyActive,
       isLessonOverrideCurrentlyActive,
       recordAuditEntry,
@@ -1243,6 +1259,7 @@ export function initLiveStore(): void {
         window.dispatchEvent(new CustomEvent('inonu-open-override-editor', { detail: slot }));
       },
     };
+    window.dispatchEvent(new CustomEvent('inonu-program-admins-changed'));
   }
   if (started) return;
   started = true;
@@ -1251,6 +1268,10 @@ export function initLiveStore(): void {
 }
 
 // ==================== MUTATIONS ====================
+
+function throwCloudWriteFailure(status: number): never {
+  throw new Error(status === 401 ? 'CLOUDFLARE_AUTH_FAILED' : 'CLOUD_SAVE_FAILED');
+}
 
 export async function saveEmergencyBanner(
   input: {
@@ -1276,11 +1297,19 @@ export async function saveEmergencyBanner(
   mutateCachedCloudSnapshot((draft) => {
     draft.bundle.config.emergencyBanner = payload as unknown as Record<string, unknown>;
   });
-  await cfStoreRequest('config/emergencyBanner', {
+  const res = await cfStoreRequest('config/emergencyBanner', {
     method: 'PUT',
     body: payload,
     admin: true,
   });
+  if (!res.ok) {
+    state = { ...state, banner: prevBanner };
+    notify(false);
+    mutateCachedCloudSnapshot((draft) => {
+      draft.bundle.config.emergencyBanner = prevBanner as unknown as Record<string, unknown>;
+    });
+    throwCloudWriteFailure(res.status);
+  }
   if (!opts?.skipAudit) {
     void recordAuditEntry({
       category: 'notice',
@@ -1302,6 +1331,11 @@ export async function saveMaintenanceConfig(input: {
   startAtMs?: number;
   endAtMs?: number;
 }): Promise<MaintenanceConfig> {
+  const prevMaint = {
+    ...state.maintenance,
+    allowedHashes: [...state.maintenance.allowedHashes],
+    allowedLabels: [...state.maintenance.allowedLabels],
+  };
   const payload = normalizeMaintenance({
     ...input,
     startAtMs: input.startAtMs !== undefined ? input.startAtMs : state.maintenance.startAtMs,
@@ -1313,11 +1347,19 @@ export async function saveMaintenanceConfig(input: {
   mutateCachedCloudSnapshot((draft) => {
     draft.bundle.config.maintenance = payload as unknown as Record<string, unknown>;
   });
-  await cfStoreRequest('config/maintenance', {
+  const res = await cfStoreRequest('config/maintenance', {
     method: 'PUT',
     body: payload,
     admin: true,
   });
+  if (!res.ok) {
+    state = { ...state, maintenance: prevMaint };
+    notify(false);
+    mutateCachedCloudSnapshot((draft) => {
+      draft.bundle.config.maintenance = prevMaint as unknown as Record<string, unknown>;
+    });
+    throwCloudWriteFailure(res.status);
+  }
   return payload;
 }
 
@@ -1336,6 +1378,8 @@ export async function saveLivePoll(input: {
     .slice(0, 6);
   if (cleanOptions.length < 2) throw new Error('At least 2 options required');
   const id = input.id && /^[a-zA-Z0-9_-]{1,128}$/.test(input.id) ? input.id : makeSafeId('poll');
+  const prevPolls = state.polls;
+  const prevPoll = prevPolls.find((p) => p.id === id) || null;
   const now = Date.now();
   const counts = cleanOptions.map((_, i) =>
     Math.max(0, Math.floor(Number(input.counts?.[i]) || 0))
@@ -1357,24 +1401,45 @@ export async function saveLivePoll(input: {
   mutateCachedCloudSnapshot((draft) => {
     draft.bundle.livePolls[id] = payload as unknown as Record<string, unknown>;
   });
-  await cfStoreRequest(`collection/livePolls/${encodeURIComponent(id)}`, {
+  const res = await cfStoreRequest(`collection/livePolls/${encodeURIComponent(id)}`, {
     method: 'PUT',
     body: payload,
     admin: true,
   });
+  if (!res.ok) {
+    state = { ...state, polls: prevPolls };
+    notify(false);
+    mutateCachedCloudSnapshot((draft) => {
+      if (prevPoll) draft.bundle.livePolls[id] = prevPoll as unknown as Record<string, unknown>;
+      else delete draft.bundle.livePolls[id];
+    });
+    throwCloudWriteFailure(res.status);
+  }
   return payload;
 }
 
 export async function deleteLivePoll(id: string): Promise<void> {
+  const prevPolls = state.polls;
+  const prevPoll = prevPolls.find((p) => p.id === id) || null;
   state = { ...state, polls: state.polls.filter((p) => p.id !== id) };
   notify(false);
   mutateCachedCloudSnapshot((draft) => {
     delete draft.bundle.livePolls[id];
   });
-  await cfStoreRequest(`collection/livePolls/${encodeURIComponent(id)}`, {
+  const res = await cfStoreRequest(`collection/livePolls/${encodeURIComponent(id)}`, {
     method: 'DELETE',
     admin: true,
   });
+  if (!res.ok) {
+    state = { ...state, polls: prevPolls };
+    notify(false);
+    if (prevPoll) {
+      mutateCachedCloudSnapshot((draft) => {
+        draft.bundle.livePolls[id] = prevPoll as unknown as Record<string, unknown>;
+      });
+    }
+    throwCloudWriteFailure(res.status);
+  }
 }
 
 export async function voteLivePoll(pollId: string, optionIndex: number): Promise<boolean> {
@@ -1436,7 +1501,8 @@ export async function saveLessonOverride(
   const rawNewDate = String(input.newDate || '').trim().slice(0, 20);
   const newDate = rawNewDate && rawNewDate !== date ? rawNewDate : '';
   const id = makeOverrideId(date, slotNo, prog);
-  const prevOv = state.overrides.find((o) => o.id === id) || null;
+  const prevOverrides = state.overrides;
+  const prevOv = prevOverrides.find((o) => o.id === id) || null;
   const payload: LessonOverride = {
     id,
     date,
@@ -1458,11 +1524,20 @@ export async function saveLessonOverride(
   mutateCachedCloudSnapshot((draft) => {
     draft.bundle.lessonOverrides[id] = payload as unknown as Record<string, unknown>;
   });
-  await cfStoreRequest(`collection/lessonOverrides/${encodeURIComponent(id)}`, {
+  const res = await cfStoreRequest(`collection/lessonOverrides/${encodeURIComponent(id)}`, {
     method: 'PUT',
     body: payload,
     admin: true,
   });
+  if (!res.ok) {
+    state = { ...state, overrides: prevOverrides };
+    notify(true);
+    mutateCachedCloudSnapshot((draft) => {
+      if (prevOv) draft.bundle.lessonOverrides[id] = prevOv as unknown as Record<string, unknown>;
+      else delete draft.bundle.lessonOverrides[id];
+    });
+    throwCloudWriteFailure(res.status);
+  }
   if (!opts?.skipAudit) {
     void recordAuditEntry({
       category: 'schedule',
@@ -1476,16 +1551,27 @@ export async function saveLessonOverride(
 }
 
 export async function deleteLessonOverride(id: string, opts?: { skipAudit?: boolean }): Promise<void> {
-  const prevOv = state.overrides.find((o) => o.id === id) || null;
+  const prevOverrides = state.overrides;
+  const prevOv = prevOverrides.find((o) => o.id === id) || null;
   state = { ...state, overrides: state.overrides.filter((o) => o.id !== id) };
   notify(true);
   mutateCachedCloudSnapshot((draft) => {
     delete draft.bundle.lessonOverrides[id];
   });
-  await cfStoreRequest(`collection/lessonOverrides/${encodeURIComponent(id)}`, {
+  const res = await cfStoreRequest(`collection/lessonOverrides/${encodeURIComponent(id)}`, {
     method: 'DELETE',
     admin: true,
   });
+  if (!res.ok) {
+    state = { ...state, overrides: prevOverrides };
+    notify(true);
+    if (prevOv) {
+      mutateCachedCloudSnapshot((draft) => {
+        draft.bundle.lessonOverrides[id] = prevOv as unknown as Record<string, unknown>;
+      });
+    }
+    throwCloudWriteFailure(res.status);
+  }
   if (!opts?.skipAudit && prevOv) {
     void recordAuditEntry({
       category: 'schedule',
@@ -1508,6 +1594,8 @@ export async function saveExtraLesson(input: {
   note: string;
 }): Promise<ExtraLesson> {
   const id = input.id && /^[a-zA-Z0-9_-]{1,128}$/.test(input.id) ? input.id : makeSafeId('extra');
+  const prevExtras = state.extraLessons;
+  const prevEx = prevExtras.find((e) => e.id === id) || null;
   const payload: ExtraLesson = {
     id,
     date: String(input.date || '').trim().slice(0, 20),
@@ -1526,24 +1614,45 @@ export async function saveExtraLesson(input: {
   mutateCachedCloudSnapshot((draft) => {
     draft.bundle.extraLessons[id] = payload as unknown as Record<string, unknown>;
   });
-  await cfStoreRequest(`collection/extraLessons/${encodeURIComponent(id)}`, {
+  const res = await cfStoreRequest(`collection/extraLessons/${encodeURIComponent(id)}`, {
     method: 'PUT',
     body: payload,
     admin: true,
   });
+  if (!res.ok) {
+    state = { ...state, extraLessons: prevExtras };
+    notify(true);
+    mutateCachedCloudSnapshot((draft) => {
+      if (prevEx) draft.bundle.extraLessons[id] = prevEx as unknown as Record<string, unknown>;
+      else delete draft.bundle.extraLessons[id];
+    });
+    throwCloudWriteFailure(res.status);
+  }
   return payload;
 }
 
 export async function deleteExtraLesson(id: string): Promise<void> {
+  const prevExtras = state.extraLessons;
+  const prevEx = prevExtras.find((e) => e.id === id) || null;
   state = { ...state, extraLessons: state.extraLessons.filter((e) => e.id !== id) };
   notify(true);
   mutateCachedCloudSnapshot((draft) => {
     delete draft.bundle.extraLessons[id];
   });
-  await cfStoreRequest(`collection/extraLessons/${encodeURIComponent(id)}`, {
+  const res = await cfStoreRequest(`collection/extraLessons/${encodeURIComponent(id)}`, {
     method: 'DELETE',
     admin: true,
   });
+  if (!res.ok) {
+    state = { ...state, extraLessons: prevExtras };
+    notify(true);
+    if (prevEx) {
+      mutateCachedCloudSnapshot((draft) => {
+        draft.bundle.extraLessons[id] = prevEx as unknown as Record<string, unknown>;
+      });
+    }
+    throwCloudWriteFailure(res.status);
+  }
 }
 
 export async function saveQuickLink(input: {
@@ -1559,6 +1668,8 @@ export async function saveQuickLink(input: {
     cleanUrl = `https://${cleanUrl}`;
   }
   const id = input.id && /^[a-zA-Z0-9_-]{1,128}$/.test(input.id) ? input.id : makeSafeId('link');
+  const prevLinks = state.quickLinks;
+  const prevLink = prevLinks.find((l) => l.id === id) || null;
   const payload: QuickLink = {
     id,
     title: String(input.title || '').trim().slice(0, 80),
@@ -1576,24 +1687,45 @@ export async function saveQuickLink(input: {
   mutateCachedCloudSnapshot((draft) => {
     draft.bundle.quickLinks[id] = payload as unknown as Record<string, unknown>;
   });
-  await cfStoreRequest(`collection/quickLinks/${encodeURIComponent(id)}`, {
+  const res = await cfStoreRequest(`collection/quickLinks/${encodeURIComponent(id)}`, {
     method: 'PUT',
     body: payload,
     admin: true,
   });
+  if (!res.ok) {
+    state = { ...state, quickLinks: prevLinks };
+    notify(false);
+    mutateCachedCloudSnapshot((draft) => {
+      if (prevLink) draft.bundle.quickLinks[id] = prevLink as unknown as Record<string, unknown>;
+      else delete draft.bundle.quickLinks[id];
+    });
+    throwCloudWriteFailure(res.status);
+  }
   return payload;
 }
 
 export async function deleteQuickLink(id: string): Promise<void> {
+  const prevLinks = state.quickLinks;
+  const prevLink = prevLinks.find((l) => l.id === id) || null;
   state = { ...state, quickLinks: state.quickLinks.filter((l) => l.id !== id) };
   notify(false);
   mutateCachedCloudSnapshot((draft) => {
     delete draft.bundle.quickLinks[id];
   });
-  await cfStoreRequest(`collection/quickLinks/${encodeURIComponent(id)}`, {
+  const res = await cfStoreRequest(`collection/quickLinks/${encodeURIComponent(id)}`, {
     method: 'DELETE',
     admin: true,
   });
+  if (!res.ok) {
+    state = { ...state, quickLinks: prevLinks };
+    notify(false);
+    if (prevLink) {
+      mutateCachedCloudSnapshot((draft) => {
+        draft.bundle.quickLinks[id] = prevLink as unknown as Record<string, unknown>;
+      });
+    }
+    throwCloudWriteFailure(res.status);
+  }
 }
 
 // ==================== ANONYMOUS STUDENT FEEDBACK (#1) ====================
@@ -1633,7 +1765,8 @@ export async function updateStudentFeedback(
   id: string,
   patch: { status?: 'pending' | 'resolved'; adminNote?: string }
 ): Promise<void> {
-  const existing = state.feedbacks.find((f) => f.id === id);
+  const prevFeedbacks = state.feedbacks;
+  const existing = prevFeedbacks.find((f) => f.id === id);
   if (!existing) return;
   const updated: StudentFeedback = {
     ...existing,
@@ -1649,23 +1782,43 @@ export async function updateStudentFeedback(
   mutateCachedCloudSnapshot((draft) => {
     draft.bundle.studentFeedback[id] = updated as unknown as Record<string, unknown>;
   });
-  await cfStoreRequest(`collection/studentFeedback/${encodeURIComponent(id)}`, {
+  const res = await cfStoreRequest(`collection/studentFeedback/${encodeURIComponent(id)}`, {
     method: 'PUT',
     body: updated,
     admin: true,
   });
+  if (!res.ok) {
+    state = { ...state, feedbacks: prevFeedbacks };
+    notify(false);
+    mutateCachedCloudSnapshot((draft) => {
+      draft.bundle.studentFeedback[id] = existing as unknown as Record<string, unknown>;
+    });
+    throwCloudWriteFailure(res.status);
+  }
 }
 
 export async function deleteStudentFeedback(id: string): Promise<void> {
+  const prevFeedbacks = state.feedbacks;
+  const existing = prevFeedbacks.find((f) => f.id === id) || null;
   state = { ...state, feedbacks: state.feedbacks.filter((f) => f.id !== id) };
   notify(false);
   mutateCachedCloudSnapshot((draft) => {
     delete draft.bundle.studentFeedback[id];
   });
-  await cfStoreRequest(`collection/studentFeedback/${encodeURIComponent(id)}`, {
+  const res = await cfStoreRequest(`collection/studentFeedback/${encodeURIComponent(id)}`, {
     method: 'DELETE',
     admin: true,
   });
+  if (!res.ok) {
+    state = { ...state, feedbacks: prevFeedbacks };
+    notify(false);
+    if (existing) {
+      mutateCachedCloudSnapshot((draft) => {
+        draft.bundle.studentFeedback[id] = existing as unknown as Record<string, unknown>;
+      });
+    }
+    throwCloudWriteFailure(res.status);
+  }
 }
 
 // ==================== CAFETERIA LIVE RATING (#3) ====================
@@ -1849,7 +2002,7 @@ export async function trackContentRead(
   revision: number = 1
 ): Promise<void> {
   if (typeof window === 'undefined') return;
-  if (window.__INONU_BRIDGE__?.isAdmin()) return;
+  if (window.__INONU_BRIDGE__?.isAdmin() || window.__INONU_BRIDGE__?.isProgramAdmin?.()) return;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
 
   const statId = sanitizeStatId(rawStatId);
@@ -1915,8 +2068,8 @@ function getCurrentActor(): { actorName: string; actorRole: 'admin' | 'assistant
   if (session?.isAdmin) {
     return { actorName: session.name || 'Yönetici', actorRole: 'admin' };
   }
-  if (session?.isAssistant) {
-    return { actorName: session.name || 'Yardımcı Temsilci', actorRole: 'assistant' };
+  if (session?.isProgramAdmin || session?.isAssistant) {
+    return { actorName: session.name || 'Admin', actorRole: 'assistant' };
   }
   return { actorName: 'Yönetici', actorRole: 'admin' };
 }
@@ -2347,7 +2500,15 @@ export async function saveProgramAdminsConfig(
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('inonu-program-admins-changed'));
   }
-  await saveCloudAccessConfigPatch({ programAdmins: next });
+  const ok = await saveCloudAccessConfigPatch({ programAdmins: next });
+  if (!ok) {
+    state = { ...state, programAdmins: prev };
+    notify(false);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('inonu-program-admins-changed'));
+    }
+    throwCloudWriteFailure(getLastCloudWriteStatus());
+  }
   if (!opts?.skipAudit) {
     void recordAuditEntry({
       category: 'settings',
@@ -2435,6 +2596,72 @@ export async function hashProgramAdminPassword(prog: 'tr' | 'en', plainPassword:
     .join('');
 }
 
+function paBytesToHex(bytes: Uint8Array): string {
+  return Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function paHexToBytes(hex: string): Uint8Array {
+  const clean = hex.trim().toLowerCase();
+  const out = new Uint8Array(clean.length / 2);
+  for (let i = 0; i < out.length; i += 1) {
+    out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+async function derivePaWrapAesKey(prog: 'tr' | 'en', plainPassword: string): Promise<CryptoKey> {
+  const clean = String(plainPassword || '').trim();
+  const keyMat = new TextEncoder().encode(`inonu-tip-pa-wrap-v1|${prog}|${clean}`);
+  const rawHash = await crypto.subtle.digest('SHA-256', keyMat);
+  return crypto.subtle.importKey('raw', rawHash, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+}
+
+async function wrapWriteSecretWithPassword(
+  prog: 'tr' | 'en',
+  plainPassword: string,
+  writeSecret: string,
+): Promise<string> {
+  const cleanSecret = String(writeSecret || '').trim().toLowerCase();
+  if (!/^[a-f0-9]{64}$/.test(cleanSecret)) return '';
+  const aesKey = await derivePaWrapAesKey(prog, plainPassword);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const plainBytes = new TextEncoder().encode(cleanSecret);
+  const cipherBuf = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, aesKey, plainBytes);
+  return `${paBytesToHex(iv)}:${paBytesToHex(new Uint8Array(cipherBuf))}`;
+}
+
+async function unwrapWriteSecretWithPassword(
+  prog: 'tr' | 'en',
+  plainPassword: string,
+  wrapped: string,
+): Promise<string> {
+  const parts = String(wrapped || '').trim().toLowerCase().split(':');
+  if (parts.length !== 2 || !/^[a-f0-9]{24}$/.test(parts[0]) || !/^[a-f0-9]{64,512}$/.test(parts[1])) {
+    return '';
+  }
+  try {
+    const aesKey = await derivePaWrapAesKey(prog, plainPassword);
+    const iv = paHexToBytes(parts[0]);
+    const cipherBytes = paHexToBytes(parts[1]);
+    const ivBuf = new ArrayBuffer(iv.byteLength);
+    new Uint8Array(ivBuf).set(iv);
+    const cipherBuf = new ArrayBuffer(cipherBytes.byteLength);
+    new Uint8Array(cipherBuf).set(cipherBytes);
+    const plainBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: ivBuf }, aesKey, cipherBuf);
+    const decoded = new TextDecoder().decode(plainBuf).trim().toLowerCase();
+    return /^[a-f0-9]{64}$/.test(decoded) ? decoded : '';
+  } catch {
+    return '';
+  }
+}
+
+export function hasProgramAdminWriteKey(prog: 'tr' | 'en'): boolean {
+  const cfg = state.programAdmins;
+  return Boolean(prog === 'en' ? cfg.enWrappedWriteSecret : cfg.trWrappedWriteSecret);
+}
+
 export async function saveProgramAdminPassword(
   prog: 'tr' | 'en',
   plainPassword: string,
@@ -2443,13 +2670,21 @@ export async function saveProgramAdminPassword(
   if (clean.length < 4) {
     throw new Error('Admin şifresi en az 4 karakter olmalıdır.');
   }
+  if (!hasRealCloudWriteSecret()) {
+    throw new Error('Bulut yazma anahtarı aktif değil. Önce yönetici şifrenizle yeniden giriş yapın.');
+  }
   const hashed = await hashProgramAdminPassword(prog, clean);
-  const key = prog === 'en' ? 'enPasswordHash' : 'trPasswordHash';
+  const wrapped = await wrapWriteSecretWithPassword(prog, clean, getCloudWriteSecret());
+  if (!wrapped) {
+    throw new Error('Bulut yazma anahtarı şifrelenemedi.');
+  }
+  const hashKey = prog === 'en' ? 'enPasswordHash' : 'trPasswordHash';
+  const wrapKey = prog === 'en' ? 'enWrappedWriteSecret' : 'trWrappedWriteSecret';
   return saveProgramAdminsConfig(
-    { [key]: hashed },
+    { [hashKey]: hashed, [wrapKey]: wrapped },
     {
       auditLabel: `${prog.toUpperCase()} Admin Giriş Şifresi Güncellendi`,
-      auditDetail: `${prog.toUpperCase()} programı için admin giriş şifresi güncellendi`,
+      auditDetail: `${prog.toUpperCase()} programı için admin giriş şifresi ve bulut yazma anahtarı güncellendi`,
     },
   );
 }
@@ -2476,20 +2711,32 @@ export function hasProgramAdminPassword(authHash: string): boolean {
 export async function verifyProgramAdminPassword(
   authHash: string,
   plainPassword: string,
-): Promise<{ ok: boolean; pwdSig: string; noPasswordSet?: boolean }> {
+): Promise<{ ok: boolean; pwdSig: string; writeSecret?: string; missingWriteKey?: boolean; noPasswordSet?: boolean }> {
   const role = getProgramAdminRoleForHash(authHash);
   if (!role.isProgramAdmin) return { ok: false, pwdSig: '' };
   const cfg = state.programAdmins;
-  const checks: Array<{ prog: 'tr' | 'en'; expected: string }> = [];
-  if (role.progs.includes('tr') && cfg.trPasswordHash) checks.push({ prog: 'tr', expected: cfg.trPasswordHash });
-  if (role.progs.includes('en') && cfg.enPasswordHash) checks.push({ prog: 'en', expected: cfg.enPasswordHash });
+  const checks: Array<{ prog: 'tr' | 'en'; expected: string; wrapped: string }> = [];
+  if (role.progs.includes('tr') && cfg.trPasswordHash) {
+    checks.push({ prog: 'tr', expected: cfg.trPasswordHash, wrapped: cfg.trWrappedWriteSecret || '' });
+  }
+  if (role.progs.includes('en') && cfg.enPasswordHash) {
+    checks.push({ prog: 'en', expected: cfg.enPasswordHash, wrapped: cfg.enWrappedWriteSecret || '' });
+  }
   if (checks.length === 0) {
     return { ok: false, pwdSig: '', noPasswordSet: true };
   }
   for (const item of checks) {
     const hashed = await hashProgramAdminPassword(item.prog, plainPassword);
     if (hashed && hashed === item.expected) {
-      return { ok: true, pwdSig: getProgramAdminPasswordSigForHash(authHash) };
+      const unwrapped = item.wrapped
+        ? await unwrapWriteSecretWithPassword(item.prog, plainPassword, item.wrapped)
+        : '';
+      return {
+        ok: true,
+        pwdSig: getProgramAdminPasswordSigForHash(authHash),
+        writeSecret: unwrapped,
+        missingWriteKey: !unwrapped,
+      };
     }
   }
   return { ok: false, pwdSig: '' };

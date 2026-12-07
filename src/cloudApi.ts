@@ -60,6 +60,7 @@ import {
   setFirebaseQuotaExceeded,
   onFirebaseQuotaChange,
   setCloudWriteSecret,
+  getLastCloudWriteStatus,
   getCachedCloudSnapshot,
   mutateCachedCloudSnapshot,
 } from './firebaseSync.ts';
@@ -2922,10 +2923,11 @@ export async function saveCancelledLesson(
   };
 
   const map = readStaticJson<Record<string, CancelledLesson>>('cancelled_lessons', {});
+  const prev = map[id];
   map[id] = saved;
   writeStaticJson('cancelled_lessons', map);
   emitLocalTopic('cancelled_lessons', { action: 'save', id });
-  void saveFirebaseCancelledLesson(saved);
+  const fbOk = await saveFirebaseCancelledLesson(saved);
 
   if (await isApiBackendOnline()) {
     const resp = await fetch('/api/cancelled-lessons', {
@@ -2942,7 +2944,7 @@ export async function saveCancelledLesson(
       }),
     });
     if (!resp.ok) {
-      throw new Error('CANCELLED_LESSON_SAVE_FAILED');
+      throw new Error(resp.status === 401 ? 'CLOUDFLARE_AUTH_FAILED' : 'CANCELLED_LESSON_SAVE_FAILED');
     }
     const json = (await resp.json().catch(() => ({}))) as {
       cancelledLesson?: Record<string, unknown>;
@@ -2957,6 +2959,12 @@ export async function saveCancelledLesson(
         return mapped;
       }
     }
+  } else if (!fbOk) {
+    if (prev) map[id] = prev;
+    else delete map[id];
+    writeStaticJson('cancelled_lessons', map);
+    emitLocalTopic('cancelled_lessons', { action: 'revert', id });
+    throw new Error(getLastCloudWriteStatus() === 401 ? 'CLOUDFLARE_AUTH_FAILED' : 'CLOUD_SAVE_FAILED');
   }
 
   bumpAppVersion();
@@ -2972,12 +2980,13 @@ export async function deleteCancelledLesson(
   const secret = resolveAdminWriteSecret(adminSecret);
 
   const map = readStaticJson<Record<string, CancelledLesson>>('cancelled_lessons', {});
+  const prev = map[cleanId];
   if (map[cleanId]) {
     delete map[cleanId];
     writeStaticJson('cancelled_lessons', map);
   }
   emitLocalTopic('cancelled_lessons', { action: 'delete', id: cleanId });
-  void deleteFirebaseCancelledLesson(cleanId);
+  const fbOk = await deleteFirebaseCancelledLesson(cleanId);
 
   if (await isApiBackendOnline()) {
     const resp = await fetch(`/api/cancelled-lessons/${encodeURIComponent(cleanId)}`, {
@@ -2987,8 +2996,15 @@ export async function deleteCancelledLesson(
       },
     });
     if (!resp.ok) {
-      throw new Error('CANCELLED_LESSON_DELETE_FAILED');
+      throw new Error(resp.status === 401 ? 'CLOUDFLARE_AUTH_FAILED' : 'CANCELLED_LESSON_DELETE_FAILED');
     }
+  } else if (!fbOk) {
+    if (prev) {
+      map[cleanId] = prev;
+      writeStaticJson('cancelled_lessons', map);
+      emitLocalTopic('cancelled_lessons', { action: 'revert', id: cleanId });
+    }
+    throw new Error(getLastCloudWriteStatus() === 401 ? 'CLOUDFLARE_AUTH_FAILED' : 'CLOUD_SAVE_FAILED');
   }
 
   bumpAppVersion();
@@ -3073,7 +3089,7 @@ export async function saveAnnouncement(
   });
 
   if (await isApiBackendOnline()) {
-    const [, apiResp] = await Promise.all([
+    const [fbOk, apiResp] = await Promise.all([
       fbSavePromise,
       fetch('/api/announcements', {
         method: 'POST',
@@ -3114,9 +3130,22 @@ export async function saveAnnouncement(
         bumpAppVersion();
         return s;
       }
+    } else if (!fbOk) {
+      if (prev) map[id] = prev;
+      else delete map[id];
+      writeStaticJson('announcements', map);
+      emitLocalTopic('announcements', { action: 'revert', id });
+      throw new Error((apiResp?.status === 401 || getLastCloudWriteStatus() === 401) ? 'CLOUDFLARE_AUTH_FAILED' : 'CLOUD_SAVE_FAILED');
     }
   } else {
-    await fbSavePromise;
+    const fbOk = await fbSavePromise;
+    if (!fbOk) {
+      if (prev) map[id] = prev;
+      else delete map[id];
+      writeStaticJson('announcements', map);
+      emitLocalTopic('announcements', { action: 'revert', id });
+      throw new Error(getLastCloudWriteStatus() === 401 ? 'CLOUDFLARE_AUTH_FAILED' : 'CLOUD_SAVE_FAILED');
+    }
   }
 
   emitLocalTopic('announcements', { action: 'save', id });
@@ -3231,10 +3260,18 @@ export async function saveExamCountdown(
     updatedAtMs: Date.now(),
   };
   const map = readStaticJson<Record<string, CloudExamCountdown>>('exam_countdowns', {});
+  const prev = map[id];
   map[id] = saved;
   writeStaticJson('exam_countdowns', map);
   emitLocalTopic('exam_countdowns', { action: 'save', id });
-  await saveFirebaseExamCountdown(saved);
+  const fbOk = await saveFirebaseExamCountdown(saved);
+  if (!fbOk) {
+    if (prev) map[id] = prev;
+    else delete map[id];
+    writeStaticJson('exam_countdowns', map);
+    emitLocalTopic('exam_countdowns', { action: 'revert', id });
+    throw new Error(getLastCloudWriteStatus() === 401 ? 'CLOUDFLARE_AUTH_FAILED' : 'CLOUD_SAVE_FAILED');
+  }
   bumpAppVersion();
   return saved;
 }
@@ -3244,12 +3281,21 @@ export async function deleteExamCountdown(id: string, adminSecret?: string): Pro
   const cleanId = String(id || '').trim();
   if (!cleanId) return;
   const map = readStaticJson<Record<string, CloudExamCountdown>>('exam_countdowns', {});
+  const prev = map[cleanId];
   if (map[cleanId]) {
     delete map[cleanId];
     writeStaticJson('exam_countdowns', map);
   }
   emitLocalTopic('exam_countdowns', { action: 'delete', id: cleanId });
-  await deleteFirebaseExamCountdown(cleanId);
+  const fbOk = await deleteFirebaseExamCountdown(cleanId);
+  if (!fbOk) {
+    if (prev) {
+      map[cleanId] = prev;
+      writeStaticJson('exam_countdowns', map);
+      emitLocalTopic('exam_countdowns', { action: 'revert', id: cleanId });
+    }
+    throw new Error(getLastCloudWriteStatus() === 401 ? 'CLOUDFLARE_AUTH_FAILED' : 'CLOUD_SAVE_FAILED');
+  }
   bumpAppVersion();
 }
 
@@ -3261,14 +3307,15 @@ export async function deleteAnnouncement(id: string, adminSecret?: string): Prom
   // 1) Immediately mark deleted in local cache + tombstone so no stale snapshot/cache resurrects it
   markAnnouncementDeletedLocally(cleanId);
   const map = readStaticJson<Record<string, Record<string, unknown>>>('announcements', {});
+  const prev = map[cleanId];
   if (map[cleanId]) {
     delete map[cleanId];
     writeStaticJson('announcements', map);
   }
 
-  // 2) Await BOTH Firestore delete and backend API delete so deletion is complete before any refresh runs
+  // 2) Await BOTH Cloudflare store delete and backend API delete so deletion is complete before any refresh runs
   const fbDeletePromise = deleteFirebaseAnnouncement(cleanId).then(async (ok) => {
-    if (!ok && !isFirebaseQuotaExceeded()) {
+    if (!ok && !isFirebaseQuotaExceeded() && getLastCloudWriteStatus() !== 401) {
       const retryOk = await deleteFirebaseAnnouncement(cleanId);
       if (!retryOk) {
         reportAppError({
@@ -3284,7 +3331,7 @@ export async function deleteAnnouncement(id: string, adminSecret?: string): Prom
   });
 
   const apiDeletePromise = (async () => {
-    if (!(await isApiBackendOnline())) return false;
+    if (!(await isApiBackendOnline())) return null;
     try {
       const resp = await fetch(`/api/announcements/${encodeURIComponent(cleanId)}`, {
         method: 'DELETE',
@@ -3296,7 +3343,17 @@ export async function deleteAnnouncement(id: string, adminSecret?: string): Prom
     }
   })();
 
-  await Promise.allSettled([fbDeletePromise, apiDeletePromise]);
+  const [fbOk, apiOk] = await Promise.all([fbDeletePromise, apiDeletePromise]);
+  const backendOnline = apiOk !== null;
+  if ((!backendOnline && !fbOk) || (backendOnline && !apiOk && !fbOk)) {
+    clearAnnouncementDeletedLocally(cleanId);
+    if (prev) {
+      map[cleanId] = prev;
+      writeStaticJson('announcements', map);
+    }
+    emitLocalTopic('announcements', { action: 'revert', id: cleanId });
+    throw new Error(getLastCloudWriteStatus() === 401 ? 'CLOUDFLARE_AUTH_FAILED' : 'CLOUD_SAVE_FAILED');
+  }
 
   emitLocalTopic('announcements', { action: 'delete', id: cleanId });
   bumpAppVersion();
@@ -3771,6 +3828,8 @@ async function fetchCloudflareMaterialsIndex(): Promise<{ items: LessonMaterial[
   }
 }
 
+let lastCfMaterialWriteStatus = 0;
+
 async function saveCloudflareMaterialRecord(
   material: LessonMaterial,
   secret: string,
@@ -3798,6 +3857,7 @@ async function saveCloudflareMaterialRecord(
         updatedAtMs: material.updatedAtMs || Date.now(),
       }),
     });
+    lastCfMaterialWriteStatus = resp.status;
     if (!resp.ok) return false;
     const json = (await resp.json().catch(() => null)) as {
       ok?: boolean;
@@ -3827,6 +3887,7 @@ async function saveCloudflareMaterialRecord(
     }
     return true;
   } catch {
+    lastCfMaterialWriteStatus = 0;
     return false;
   }
 }
@@ -3843,6 +3904,7 @@ async function deleteCloudflareMaterialRecord(
       method: 'DELETE',
       headers: { 'X-Admin-Secret': secret },
     });
+    lastCfMaterialWriteStatus = resp.status;
     if (!resp.ok) return false;
     const json = (await resp.json().catch(() => null)) as {
       ok?: boolean;
@@ -3869,6 +3931,7 @@ async function deleteCloudflareMaterialRecord(
     }
     return true;
   } catch {
+    lastCfMaterialWriteStatus = 0;
     return false;
   }
 }
@@ -4133,13 +4196,33 @@ export async function saveLessonMaterial(
         return map[serverSaved.id];
       }
       if (!cloudSaved) {
-        throw new Error(json.error || 'MATERIAL_SAVE_FAILED');
+        if (prev) map[candidateId] = prev;
+        else delete map[candidateId];
+        writeStaticJson('materials', map);
+        emitLocalTopic('materials', { action: 'revert', id: candidateId });
+        throw new Error(json.error || (lastCfMaterialWriteStatus === 401 ? 'CLOUDFLARE_AUTH_FAILED' : 'MATERIAL_SAVE_FAILED'));
       }
     } catch (err) {
-      if (!cloudSaved) throw err;
+      if (!cloudSaved) {
+        if (prev) map[candidateId] = prev;
+        else delete map[candidateId];
+        writeStaticJson('materials', map);
+        emitLocalTopic('materials', { action: 'revert', id: candidateId });
+        throw err;
+      }
     }
-  } else if (!cloudSaved && isFirebaseWriteQuotaExceeded()) {
-    throw new Error('FIREBASE_QUOTA_EXCEEDED');
+  } else if (!cloudSaved) {
+    if (prev) map[candidateId] = prev;
+    else delete map[candidateId];
+    writeStaticJson('materials', map);
+    emitLocalTopic('materials', { action: 'revert', id: candidateId });
+    throw new Error(
+      isFirebaseWriteQuotaExceeded()
+        ? 'FIREBASE_QUOTA_EXCEEDED'
+        : (lastCfMaterialWriteStatus === 401 || getLastCloudWriteStatus() === 401)
+          ? 'CLOUDFLARE_AUTH_FAILED'
+          : 'CLOUD_SAVE_FAILED',
+    );
   }
 
   bumpAppVersion();
@@ -4155,6 +4238,7 @@ export async function deleteLessonMaterial(id: string, adminSecret?: string, exi
   markMaterialIdDeleted(cleanId);
 
   const map = readStaticJson<Record<string, Record<string, unknown>>>('materials', {});
+  const prevMat = map[cleanId];
   const existingUrl =
     (typeof existingPdfUrl === 'string' && existingPdfUrl.trim()) ||
     (typeof map[cleanId]?.pdfUrl === 'string' ? String(map[cleanId].pdfUrl) : '');
@@ -4190,15 +4274,32 @@ export async function deleteLessonMaterial(id: string, adminSecret?: string, exi
     void deleteServerPdfByUrl(existingUrl, secret);
   }
 
-  if (await isApiBackendOnline()) {
+  const backendOnline = await isApiBackendOnline();
+  let apiDeleted = false;
+  if (backendOnline) {
     try {
-      await fetch(`/api/materials/${encodeURIComponent(cleanId)}`, {
+      const resp = await fetch(`/api/materials/${encodeURIComponent(cleanId)}`, {
         method: 'DELETE',
         headers: { 'X-Admin-Secret': secret },
       });
+      apiDeleted = resp.ok;
     } catch {
-      // Best-effort delete
+      apiDeleted = false;
     }
+  }
+
+  if ((!backendOnline && !cfDeleted) || (backendOnline && !cfDeleted && !apiDeleted)) {
+    unmarkMaterialIdDeleted(cleanId);
+    if (prevMat) {
+      map[cleanId] = prevMat;
+      writeStaticJson('materials', map);
+    }
+    if (cachedCloudflareMaterials && prevMat) {
+      cachedCloudflareMaterials.deletedIds.delete(cleanId);
+      cachedCloudflareMaterials.items.push(mapServerMaterial(prevMat));
+    }
+    emitLocalTopic('materials', { action: 'revert', id: cleanId });
+    throw new Error(lastCfMaterialWriteStatus === 401 ? 'CLOUDFLARE_AUTH_FAILED' : 'CLOUD_SAVE_FAILED');
   }
 
   void deleteStaticPdfBlob(cleanId);

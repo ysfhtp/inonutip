@@ -6,6 +6,7 @@ import {
   getLiveStore,
   getProgramAdminsConfig,
   getStudentAdminMeta,
+  hasProgramAdminWriteKey,
   isStudentCurrentlyRestricted,
   recordAuditEntry,
   removeProgramAdmin,
@@ -330,6 +331,9 @@ export function initAdminPowerSuiteUI(): void {
               <button id="btnAdminPaSavePwd" type="button" class="ios-press vibrant-cta-btn min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-bold shrink-0">Kaydet</button>
             </div>
             <p id="lblPaPwdHint" class="text-[10.5px] text-slate-500 dark:text-slate-400 leading-snug">TR adminleri giriş yaparken öğrenci numaralarının ardından bu şifreyi girer.</p>
+            <div id="adminPaMissingKeyAlert" class="hidden rounded-xl bg-amber-500/12 border border-amber-500/30 px-2.5 py-2 text-[11px] font-medium text-amber-800 dark:text-amber-300 leading-snug">
+              Önceki şifrede bulut yazma anahtarı eksik. Seçtiğiniz adminlerin işlem yapabilmesi için mevcut şifreyi yukarıya yazıp bir kez <strong>Kaydet</strong> butonuna basın.
+            </div>
           </div>
 
           <!-- Add Admin by Student Number or Roster Search -->
@@ -614,12 +618,22 @@ export function initAdminPowerSuiteUI(): void {
     const pwdHint = document.getElementById('lblPaPwdHint');
     if (pwdHint) pwdHint.textContent = `${progLabel} adminleri giriş yaparken öğrenci numaralarının ardından bu şifreyi girer.`;
     const hasPwd = Boolean(activePaProg === 'en' ? cfg.enPasswordHash : cfg.trPasswordHash);
+    const hasWriteKey = hasProgramAdminWriteKey(activePaProg);
     const pwdBadge = document.getElementById('badgePaPwdStatus');
     if (pwdBadge) {
-      pwdBadge.textContent = hasPwd ? 'Şifre Tanımlı' : 'Şifre Belirlenmedi';
-      pwdBadge.className = hasPwd
-        ? 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-        : 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300';
+      if (hasPwd && !hasWriteKey) {
+        pwdBadge.textContent = 'Bulut Anahtarı Eksik';
+        pwdBadge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-700 dark:text-amber-300';
+      } else {
+        pwdBadge.textContent = hasPwd ? 'Şifre Tanımlı' : 'Şifre Belirlenmedi';
+        pwdBadge.className = hasPwd
+          ? 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+          : 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300';
+      }
+    }
+    const missingKeyAlert = document.getElementById('adminPaMissingKeyAlert');
+    if (missingKeyAlert) {
+      missingKeyAlert.classList.toggle('hidden', !(hasPwd && !hasWriteKey));
     }
 
     const addHeading = document.getElementById('lblPaAddHeading');
@@ -822,6 +836,8 @@ export function initAdminPowerSuiteUI(): void {
       getBridge()?.triggerHaptic('selection');
       getBridge()?.showToast(`${activePaProg.toUpperCase()} admin yetkisi kaldırıldı.`);
       renderProgramAdminsPane();
+    } catch (err) {
+      getBridge()?.showToast(err instanceof Error ? err.message : 'Admin kaldırılamadı.');
     } finally {
       btn.disabled = false;
     }
@@ -834,7 +850,8 @@ export function initAdminPowerSuiteUI(): void {
     if (!key) return;
     const cfg = getProgramAdminsConfig();
     const curPerms = activePaProg === 'en' ? cfg.enPermissions : cfg.trPermissions;
-    const nextVal = !curPerms[key];
+    const prevVal = Boolean(curPerms[key]);
+    const nextVal = !prevVal;
     // Animate switch toggle in-place smoothly without rebuilding the entire list
     btn.classList.toggle('is-on', nextVal);
     btn.setAttribute('aria-checked', nextVal ? 'true' : 'false');
@@ -842,6 +859,10 @@ export function initAdminPowerSuiteUI(): void {
     try {
       await saveProgramAdminPermissions(activePaProg, { [key]: nextVal });
       getBridge()?.triggerHaptic('selection');
+    } catch (err) {
+      btn.classList.toggle('is-on', prevVal);
+      btn.setAttribute('aria-checked', prevVal ? 'true' : 'false');
+      getBridge()?.showToast(err instanceof Error ? err.message : 'Yetki güncellenemedi.');
     } finally {
       btn.disabled = false;
     }
