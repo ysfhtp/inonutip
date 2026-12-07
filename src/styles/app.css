@@ -1488,10 +1488,11 @@ html.modal-open #appNav #dockContainer {
   max-width: min(calc(100vw - 2rem), 380px);
   padding: 0.55rem 1rem;
   border-radius: 1rem;
+  border: 1px solid var(--glass-chrome-border);
   text-align: center;
   line-height: 1.35;
   overflow-wrap: break-word;
-  transition: bottom 0.22s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1));
+  transition: bottom 0.24s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)), opacity 0.2s ease;
 }
 #toastBanner.toast-above-pdf-banner {
   bottom: calc(10.5rem + env(safe-area-inset-bottom, 0px));
@@ -2717,19 +2718,19 @@ html.dark .instructor-inline-btn:focus-visible {
   position: fixed;
   inset: 0;
   z-index: 0;
-  background: rgba(15, 23, 42, 0.36);
-  background-image: radial-gradient(circle at 50% 35%, rgba(255, 255, 255, 0.08) 0%, rgba(15, 23, 42, 0.44) 100%);
-  -webkit-backdrop-filter: saturate(145%) blur(18px);
-  backdrop-filter: saturate(145%) blur(18px);
+  background: var(--glass-backdrop-bg);
+  background-image: radial-gradient(circle at 50% 35%, rgba(255, 255, 255, 0.08) 0%, rgba(15, 23, 42, 0.22) 100%);
+  -webkit-backdrop-filter: saturate(155%) blur(18px);
+  backdrop-filter: saturate(155%) blur(18px);
   opacity: 0;
   will-change: opacity;
   transform: translateZ(0);
 }
 .dark .ios-ctx-backdrop {
-  background: rgba(0, 0, 0, 0.56);
-  background-image: radial-gradient(circle at 50% 32%, color-mix(in oklab, var(--palette-accent, #60a5fa) 12%, transparent) 0%, rgba(0, 0, 0, 0.66) 100%);
-  -webkit-backdrop-filter: saturate(145%) blur(20px);
-  backdrop-filter: saturate(145%) blur(20px);
+  background: var(--glass-backdrop-bg);
+  background-image: radial-gradient(circle at 50% 32%, color-mix(in oklab, var(--palette-accent, #60a5fa) 10%, transparent) 0%, rgba(0, 0, 0, 0.44) 100%);
+  -webkit-backdrop-filter: saturate(155%) blur(18px);
+  backdrop-filter: saturate(155%) blur(18px);
 }
 .ios-ctx-stack {
   position: relative;

@@ -63,17 +63,17 @@ function ensureViewerModal(): HTMLElement {
           <button id="pdfViewerMeta" type="button" class="text-[10.5px] text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 truncate tabular-nums text-left transition">Yükleniyor...</button>
         </div>
         <div class="pdf-viewer-controls">
-          <button id="btnPdfZoomOut" type="button" class="ios-press min-w-[32px] min-h-[32px] sm:min-w-[34px] sm:min-h-[34px] rounded-full ios-pill-control text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center justify-center" aria-label="Küçült">−</button>
+          <button id="btnPdfZoomOut" type="button" class="ios-press min-w-[32px] min-h-[32px] sm:min-w-[34px] sm:min-h-[34px] rounded-full ios-pill-control hover:bg-slate-500/15 text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center justify-center transition" aria-label="Küçült">−</button>
           <span id="pdfViewerZoomVal" class="text-[11px] font-bold text-slate-600 dark:text-slate-300 tabular-nums min-w-[38px] text-center">100%</span>
-          <button id="btnPdfZoomIn" type="button" class="ios-press min-w-[32px] min-h-[32px] sm:min-w-[34px] sm:min-h-[34px] rounded-full ios-pill-control text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center justify-center" aria-label="Büyüt">+</button>
-          <button id="btnPdfViewerShare" type="button" class="ios-press min-w-[32px] min-h-[32px] sm:min-w-[34px] sm:min-h-[34px] rounded-full ios-pill-control text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0" aria-label="Paylaş" title="Paylaş">
+          <button id="btnPdfZoomIn" type="button" class="ios-press min-w-[32px] min-h-[32px] sm:min-w-[34px] sm:min-h-[34px] rounded-full ios-pill-control hover:bg-slate-500/15 text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center justify-center transition" aria-label="Büyüt">+</button>
+          <button id="btnPdfViewerShare" type="button" class="ios-press min-w-[32px] min-h-[32px] sm:min-w-[34px] sm:min-h-[34px] rounded-full ios-pill-control hover:bg-slate-500/15 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0 transition" aria-label="Paylaş" title="Paylaş">
             <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 12v7a2 2 0 002 2h12a2 2 0 002-2v-7M16 6l-4-4-4 4M12 2v13"/></svg>
           </button>
           <button id="btnPdfViewerDownload" type="button" class="ios-press min-h-[32px] sm:min-h-[34px] px-2.5 sm:px-3 rounded-full vibrant-cta-btn text-[11px] font-bold flex items-center gap-1.5">
             <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
             <span id="lblPdfViewerDownload">İndir</span>
           </button>
-          <button id="btnClosePdfViewer" type="button" class="ios-press touch-target-44 w-8 h-8 rounded-full ios-pill-control text-slate-500 dark:text-slate-300 flex items-center justify-center shrink-0" aria-label="Kapat">✕</button>
+          <button id="btnClosePdfViewer" type="button" class="ios-press touch-target-44 w-8 h-8 rounded-full ios-pill-control hover:bg-slate-500/15 text-slate-500 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white flex items-center justify-center shrink-0 transition" aria-label="Kapat">✕</button>
         </div>
       </div>
 
@@ -303,7 +303,7 @@ function closePdfViewer(): void {
         currentLoadedBlob = null;
         getBridge()?.syncModalScrollLock();
       }
-    }, 260);
+    }, 235);
   }
   window.__INONU_BACK_NAV__?.sync('close');
   getBridge()?.syncModalScrollLock();

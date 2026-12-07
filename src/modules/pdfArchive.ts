@@ -49,7 +49,7 @@ export function initPdfArchive(): void {
             <p id="pdfArchSub" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">Tüm yüklenen ders notları tek yerde</p>
           </div>
         </div>
-        <button id="btnClosePdfArchive" type="button" class="ios-press touch-target-44 w-8 h-8 rounded-full ios-pill-control text-slate-500 dark:text-slate-300 flex items-center justify-center shrink-0" aria-label="Kapat">✕</button>
+        <button id="btnClosePdfArchive" type="button" class="ios-press touch-target-44 w-8 h-8 rounded-full ios-pill-control hover:bg-slate-500/15 text-slate-500 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white flex items-center justify-center shrink-0 transition" aria-label="Kapat">✕</button>
       </div>
 
       <div class="pdf-arch-controls">
@@ -240,7 +240,7 @@ export function initPdfArchive(): void {
         overlay.classList.add('hidden');
         getBridge()?.syncModalScrollLock();
       }
-    }, 280);
+    }, 235);
   };
 
   closeBtn.addEventListener('click', closeModal);

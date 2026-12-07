@@ -145,7 +145,7 @@
           </div>
         </div>
         <p id="authErrorMsg" role="alert" class="hidden rounded-2xl px-3.5 py-2.5 text-xs font-semibold leading-snug calc-status-fail"></p>
-        <button id="btnAuthSubmit" type="submit" class="ios-press w-full min-h-[44px] py-3 rounded-2xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-semibold shadow-sm transition">
+        <button id="btnAuthSubmit" type="submit" class="ios-press vibrant-cta-btn w-full min-h-[44px] py-3 rounded-2xl disabled:opacity-60 text-sm font-semibold transition">
           Giriş Yap
         </button>
       </form>
@@ -715,7 +715,7 @@
         Ders programını telefonuna uygulama gibi kurarak tam ekran ve çevrimdışı erişimle kullanabilirsin.
       </p>
       <div id="pwaInstallActionWrap" class="hidden pt-0.5">
-        <button id="btnInstallApp" type="button" class="ios-press inline-flex items-center gap-2 rounded-full bg-blue-600 hover:bg-blue-700 px-4 py-2 text-xs sm:text-sm font-semibold text-white shadow-sm transition">
+        <button id="btnInstallApp" type="button" class="ios-press vibrant-cta-btn inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs sm:text-sm font-semibold transition">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
           <span id="btnInstallAppLabel">Uygulamayı Yükle</span>
         </button>
@@ -785,7 +785,7 @@
 
       <div class="flex items-center justify-between pt-1">
         <button id="btnResetGroupFilter" type="button" class="ios-press px-3 py-1.5 rounded-full text-xs font-semibold text-rose-600 dark:text-rose-400">Sıfırla</button>
-        <button id="btnDoneGroupModal" type="button" class="ios-press px-4 py-1.5 rounded-full bg-blue-600 text-white text-xs font-semibold shadow-sm">Tamam</button>
+        <button id="btnDoneGroupModal" type="button" class="ios-press vibrant-cta-btn px-4 py-1.5 rounded-full text-xs font-semibold">Tamam</button>
       </div>
     </div>
   </div>
@@ -801,7 +801,7 @@
       <textarea id="noteModalTextarea" rows="4" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="Bu ders saati için notunuzu yazın..." class="w-full ios-pill-control rounded-2xl p-3 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/40"></textarea>
       <div class="flex items-center justify-end gap-2">
         <button id="btnDeleteNote" type="button" class="ios-press px-3 py-1.5 rounded-full text-rose-600 dark:text-rose-400 text-xs font-semibold">Sil</button>
-        <button id="btnSaveNote" type="button" class="ios-press px-4 py-1.5 rounded-full bg-blue-600 text-white text-xs font-semibold">Kaydet</button>
+        <button id="btnSaveNote" type="button" class="ios-press vibrant-cta-btn px-4 py-1.5 rounded-full text-xs font-semibold">Kaydet</button>
       </div>
     </div>
   </div>
@@ -1000,7 +1000,7 @@
         <input id="adminUnlockUsernameInput" type="text" name="username" autocomplete="username" value="inonu-tip-admin" readonly tabindex="-1" aria-hidden="true" class="sr-only" disabled>
         <div class="flex items-center gap-1.5 w-full sm:w-auto">
           <input id="adminUnlockPwdInput" name="password" type="password" autocomplete="current-password" disabled maxlength="64" placeholder="Yönetici şifresi" class="flex-1 sm:w-44 min-w-0 ios-pill-control rounded-full px-3.5 py-1.5 text-xs font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40">
-          <button id="btnAdminUnlockSubmit" type="submit" class="ios-press min-h-[36px] px-3.5 py-1.5 rounded-full bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shrink-0 transition">Kilidi Aç</button>
+          <button id="btnAdminUnlockSubmit" type="submit" class="ios-press vibrant-cta-amber min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-bold shrink-0 transition">Kilidi Aç</button>
         </div>
       </form>
 
@@ -1244,7 +1244,7 @@
               <div id="adminAnnLivePreview" class="ios-glass rounded-2xl px-3.5 py-2.5 space-y-1 border border-blue-500/20"></div>
             </div>
 
-            <button id="btnAdminAnnSubmit" type="submit" class="ios-press w-full min-h-[42px] py-2.5 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition">Duyuruyu Yayınla</button>
+            <button id="btnAdminAnnSubmit" type="submit" class="ios-press vibrant-cta-btn w-full min-h-[42px] py-2.5 rounded-2xl text-xs sm:text-sm font-semibold transition">Duyuruyu Yayınla</button>
           </form>
 
           <div class="space-y-2.5">
@@ -1429,7 +1429,7 @@
             </div>
 
             <div class="flex items-center gap-2">
-              <button id="btnAdminMatSubmit" type="submit" class="ios-press flex-1 min-w-0 min-h-[42px] py-2.5 px-3 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition truncate">PDF Materyalini Kaydet</button>
+              <button id="btnAdminMatSubmit" type="submit" class="ios-press vibrant-cta-btn flex-1 min-w-0 min-h-[42px] py-2.5 px-3 rounded-2xl text-xs sm:text-sm font-semibold transition truncate">PDF Materyalini Kaydet</button>
               <button id="btnAdminMatCancelUpload" type="button" class="hidden ios-press shrink-0 min-h-[42px] px-4 py-2.5 rounded-2xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs sm:text-sm font-bold whitespace-nowrap transition">İptal Et</button>
             </div>
           </form>
@@ -1514,7 +1514,7 @@
                   <button id="btnAdminEditActiveToggle" type="button" class="ios-press min-h-[38px] px-3.5 py-1.5 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">Hesap Aktif</button>
                   <button id="btnAdminDeleteCustomStudent" type="button" class="hidden ios-press min-h-[38px] px-3.5 py-1.5 rounded-full text-xs font-semibold bg-rose-500/15 text-rose-600 dark:text-rose-400">Öğrenciyi Sil</button>
                 </div>
-                <button id="btnAdminSaveStudentEdit" type="button" class="ios-press min-h-[40px] px-4 py-2 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm transition">Ayarları Kaydet</button>
+                <button id="btnAdminSaveStudentEdit" type="button" class="ios-press vibrant-cta-btn min-h-[40px] px-4 py-2 rounded-full text-xs font-semibold transition">Ayarları Kaydet</button>
               </div>
             </div>
 
@@ -1583,7 +1583,7 @@
                 </div>
               </div>
 
-              <button id="btnAdminSaveNewStudent" type="submit" class="ios-press w-full min-h-[42px] py-2.5 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition">Öğrenciyi Kaydet</button>
+              <button id="btnAdminSaveNewStudent" type="submit" class="ios-press vibrant-cta-btn w-full min-h-[42px] py-2.5 rounded-2xl text-xs sm:text-sm font-semibold transition">Öğrenciyi Kaydet</button>
             </form>
           </div>
         </div>
@@ -1679,7 +1679,7 @@
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                           <div class="space-y-1">
                             <span class="block text-[10.5px] font-semibold text-slate-500 dark:text-slate-400 px-0.5">Başlangıç (Boş = Hemen)</span>
-                            <button id="btnAdminMaintStartTrigger" type="button" class="ios-press w-full rounded-xl bg-white/70 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-700/70 px-3 py-2 flex items-center justify-between gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100">
+                            <button id="btnAdminMaintStartTrigger" type="button" class="ios-press w-full ios-pill-control hover:bg-slate-500/15 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100 transition">
                               <span id="lblAdminMaintStart" class="truncate tabular-nums">Hemen başla</span>
                               <svg class="w-3.5 h-3.5 text-amber-500 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
                             </button>
@@ -1687,7 +1687,7 @@
 
                           <div class="space-y-1">
                             <span class="block text-[10.5px] font-semibold text-slate-500 dark:text-slate-400 px-0.5">Bitiş (Otomatik Açılış)</span>
-                            <button id="btnAdminMaintEndTrigger" type="button" class="ios-press w-full rounded-xl bg-white/70 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-700/70 px-3 py-2 flex items-center justify-between gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100">
+                            <button id="btnAdminMaintEndTrigger" type="button" class="ios-press w-full ios-pill-control hover:bg-slate-500/15 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100 transition">
                               <span id="lblAdminMaintEnd" class="truncate tabular-nums">Manuel kapat</span>
                               <svg class="w-3.5 h-3.5 text-emerald-500 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
                             </button>
@@ -1706,7 +1706,7 @@
 
                       <div class="flex items-center justify-between gap-2 flex-wrap pt-0.5">
                         <span class="text-[10.5px] text-slate-500 dark:text-slate-400">Gizli giriş: Ayar ikonuna <strong>5 kez</strong> dokunun.</span>
-                        <button type="submit" class="ios-press px-4 py-2 rounded-full bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-sm shrink-0">Bakım Ayarlarını Kaydet</button>
+                        <button type="submit" class="ios-press vibrant-cta-amber px-4 py-2 rounded-full text-xs font-bold shrink-0">Bakım Ayarlarını Kaydet</button>
                       </div>
                     </form>
                   </div>
@@ -1734,7 +1734,7 @@
                         </div>
                         <div class="flex items-center justify-between gap-2">
                           <span class="text-[10.5px] text-slate-500 dark:text-slate-400">Numaralar şifreli (hash) saklanır.</span>
-                          <button type="submit" class="ios-press px-3.5 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm shrink-0">+ Ekle</button>
+                          <button type="submit" class="ios-press vibrant-cta-emerald px-3.5 py-1.5 rounded-full text-xs font-bold shrink-0">+ Ekle</button>
                         </div>
                       </form>
                       <div id="adminMaintAllowedList" class="space-y-1.5"></div>
@@ -1805,7 +1805,7 @@
                     <input id="adminGhPathInput" type="hidden" value="public/data.json">
                     <div class="flex items-center justify-between gap-2 flex-wrap">
                       <span id="adminGhHelpHint" class="text-[10.5px] text-slate-500 dark:text-slate-400">Token yalnızca tarayıcınızda saklanır.</span>
-                      <button id="btnAdminPushGitHubDataJson" type="button" class="ios-press min-h-[36px] px-4 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shrink-0">Şimdi Yayınla</button>
+                      <button id="btnAdminPushGitHubDataJson" type="button" class="ios-press vibrant-cta-emerald min-h-[36px] px-4 py-1.5 rounded-full text-xs font-bold transition shrink-0">Şimdi Yayınla</button>
                     </div>
                   </div>
                 </div>
@@ -1850,7 +1850,7 @@
               </div>
             </div>
 
-            <button id="btnAdminExamSubmit" type="submit" class="ios-press w-full min-h-[42px] py-2.5 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition">Sınavı Kaydet</button>
+            <button id="btnAdminExamSubmit" type="submit" class="ios-press vibrant-cta-btn w-full min-h-[42px] py-2.5 rounded-2xl text-xs sm:text-sm font-semibold transition">Sınavı Kaydet</button>
           </form>
 
           <div class="space-y-2">
@@ -2169,12 +2169,12 @@
           <button id="btnAdminDtToday" type="button" class="ios-press px-3 py-1.5 rounded-full ios-pill-control text-[11px] font-semibold text-blue-600 dark:text-blue-400">Bugün</button>
           <button id="btnAdminDtClear" type="button" class="ios-press px-3 py-1.5 rounded-full ios-pill-control text-[11px] font-semibold text-rose-600 dark:text-rose-400">Temizle</button>
         </div>
-        <button id="btnAdminDtConfirm" type="button" class="ios-press px-4 py-1.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm transition">Uygula</button>
+        <button id="btnAdminDtConfirm" type="button" class="ios-press vibrant-cta-btn px-4 py-1.5 rounded-full text-xs font-bold transition">Uygula</button>
       </div>
     </div>
   </div>
 
-  <div id="pdfDownloadBanner" class="hidden ios-glass rounded-2xl px-3.5 py-2.5 shadow-xl border border-blue-500/25">
+  <div id="pdfDownloadBanner" class="hidden ios-glass rounded-2xl px-3.5 py-2.5 border">
     <div class="flex items-center justify-between gap-2.5">
       <div class="flex items-center gap-2.5 min-w-0 flex-1">
         <span class="w-7 h-7 rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-300 flex items-center justify-center shrink-0">
@@ -2187,15 +2187,15 @@
       </div>
       <div class="flex items-center gap-1.5 shrink-0">
         <div id="pdfDownloadReadyActions" class="hidden flex items-center gap-1.5">
-          <a id="pdfDownloadOpenLink" href="#" target="_blank" rel="noopener noreferrer" class="ios-press inline-flex items-center px-3 py-1.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold whitespace-nowrap transition">Aç</a>
+          <a id="pdfDownloadOpenLink" href="#" target="_blank" rel="noopener noreferrer" class="ios-press vibrant-cta-btn inline-flex items-center px-3 py-1.5 rounded-full text-[11px] font-bold whitespace-nowrap transition">Aç</a>
           <button id="pdfDownloadShareBtn" type="button" class="ios-press inline-flex items-center px-2.5 py-1.5 rounded-full ios-pill-control text-slate-700 dark:text-slate-200 text-[11px] font-semibold whitespace-nowrap transition">Paylaş</button>
         </div>
-        <button id="btnClosePdfBanner" type="button" aria-label="Kapat" class="ios-press w-7 h-7 rounded-full ios-pill-control flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white">
+        <button id="btnClosePdfBanner" type="button" aria-label="Kapat" class="ios-press w-7 h-7 rounded-full ios-pill-control hover:bg-slate-500/15 flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition">
           <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"></path></svg>
         </button>
       </div>
     </div>
-    <div id="pdfDownloadProgressWrap" class="mt-2 w-full h-1.5 rounded-full bg-slate-200/70 dark:bg-slate-800 overflow-hidden">
+    <div id="pdfDownloadProgressWrap" class="mt-2 w-full h-1.5 rounded-full bg-slate-500/15 overflow-hidden">
       <div id="pdfDownloadProgressBar" class="h-full bg-blue-600 transition-all duration-150" style="width: 0%;"></div>
     </div>
   </div>

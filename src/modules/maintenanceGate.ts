@@ -81,7 +81,7 @@ export function initMaintenanceGate(): void {
 
         <div class="flex items-center gap-2 mt-3">
           <button id="btnMaintSecretBack" type="button" class="hidden ios-press px-3 py-2.5 rounded-2xl ios-pill-control text-xs font-bold text-slate-600 dark:text-slate-300">Geri</button>
-          <button id="btnMaintSecretSubmit" type="submit" class="ios-press flex-1 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white text-xs sm:text-sm font-bold shadow-sm transition">Giriş Yap</button>
+          <button id="btnMaintSecretSubmit" type="submit" class="ios-press vibrant-cta-amber flex-1 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition">Giriş Yap</button>
         </div>
       </form>
     </div>
@@ -295,15 +295,22 @@ export function initMaintenanceGate(): void {
         overlay.classList.remove('hidden');
         overlay.setAttribute('aria-hidden', 'false');
         requestAnimationFrame(() => overlay.classList.add('is-open'));
+      } else if (!overlay.classList.contains('is-open')) {
+        overlay.setAttribute('aria-hidden', 'false');
+        requestAnimationFrame(() => overlay.classList.add('is-open'));
       }
       bridge?.syncModalScrollLock();
     } else {
-      if (!overlay.classList.contains('hidden')) {
+      if (!overlay.classList.contains('hidden') && overlay.classList.contains('is-open')) {
         overlay.classList.remove('is-open');
         overlay.setAttribute('aria-hidden', 'true');
-        overlay.classList.add('hidden');
         setSecretVisible(false);
-        bridge?.syncModalScrollLock();
+        window.setTimeout(() => {
+          if (!overlay.classList.contains('is-open')) {
+            overlay.classList.add('hidden');
+            bridge?.syncModalScrollLock();
+          }
+        }, 230);
       }
     }
 

@@ -1059,7 +1059,7 @@ async function startServer() {
   });
 
   // ==================== INONU CAFETERIA (YEMEKHANE) LIVE PROXY ====================
-  const foodMemoryCache = new Map<string, { data: unknown; ts: number }>();
+  const foodMemoryCache = new Map<string, { data: unknown[]; ts: number }>();
   const FOOD_CACHE_TTL_MS = 20 * 60 * 1000;
 
   app.get('/api/food', async (req: Request, res: Response) => {
@@ -1079,9 +1079,10 @@ async function startServer() {
 
       const cacheKey = type === 'list' ? `list_${dateIso}` : 'announcements';
       const cached = foodMemoryCache.get(cacheKey);
-      if (cached && Date.now() - cached.ts < FOOD_CACHE_TTL_MS) {
+      if (cached && cached.data.length > 0 && Date.now() - cached.ts < FOOD_CACHE_TTL_MS) {
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
         res.setHeader('Cache-Control', 'public, max-age=600');
+        res.setHeader('X-Food-Source', 'cache');
         res.json(cached.data);
         return;
       }
@@ -1092,43 +1093,56 @@ async function startServer() {
           : 'https://panel.inonu.edu.tr/servlet/food?type=announcements';
 
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 6000);
+      const timeoutId = setTimeout(() => controller.abort(), 4500);
 
       try {
         const upstreamResp = await fetch(upstreamUrl, {
           signal: controller.signal,
           headers: {
             'User-Agent':
-              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
             Accept: 'application/json, text/plain, */*',
+            'Accept-Language': 'tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7',
+            Referer: 'https://panel.inonu.edu.tr/',
           },
         });
         clearTimeout(timeoutId);
 
         if (upstreamResp.ok) {
-          const json = await upstreamResp.json();
-          const safeData = Array.isArray(json) ? json : [];
-          foodMemoryCache.set(cacheKey, { data: safeData, ts: Date.now() });
-          res.setHeader('Content-Type', 'application/json; charset=utf-8');
-          res.setHeader('Cache-Control', 'public, max-age=600');
-          res.json(safeData);
-          return;
+          const rawText = await upstreamResp.text();
+          let parsed: unknown = null;
+          try {
+            parsed = JSON.parse(rawText);
+          } catch {
+            parsed = null;
+          }
+          if (Array.isArray(parsed)) {
+            if (parsed.length > 0 || !cached || cached.data.length === 0) {
+              foodMemoryCache.set(cacheKey, { data: parsed, ts: Date.now() });
+            }
+            const responseData = parsed.length > 0 ? parsed : (cached?.data.length ? cached.data : parsed);
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            res.setHeader('Cache-Control', 'public, max-age=600');
+            res.setHeader('X-Food-Source', parsed.length > 0 ? 'upstream' : (cached?.data.length ? 'cache' : 'upstream'));
+            res.json(responseData);
+            return;
+          }
         }
-      } catch (upstreamErr) {
+      } catch {
         clearTimeout(timeoutId);
-        if (cached) {
-          res.setHeader('Content-Type', 'application/json; charset=utf-8');
-          res.setHeader('Cache-Control', 'public, max-age=60');
-          res.json(cached.data);
-          return;
-        }
       }
 
-      res.setHeader('Content-Type', 'application/json; charset=utf-8');
-      res.json([]);
+      if (cached && cached.data.length > 0) {
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.setHeader('Cache-Control', 'public, max-age=120');
+        res.setHeader('X-Food-Source', 'cache');
+        res.json(cached.data);
+        return;
+      }
+
+      res.status(502).json({ ok: false, error: 'UPSTREAM_UNREACHABLE' });
     } catch {
-      res.setHeader('Content-Type', 'application/json; charset=utf-8');
-      res.json([]);
+      res.status(502).json({ ok: false, error: 'UPSTREAM_UNREACHABLE' });
     }
   });
 

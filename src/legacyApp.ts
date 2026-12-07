@@ -4841,17 +4841,47 @@ export function initInonuApp() {
     return formatISODate(dt);
   }
 
+  const FOOD_CACHE_MAX_ENTRIES = 90;
+  let serverFoodProxySkipUntil = 0;
+
+  function parseFoodJsonArray(rawText: string): any[] | null {
+    if (!rawText || typeof rawText !== 'string') return null;
+    const trimmed = rawText.trim();
+    if (!trimmed) return null;
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) return parsed;
+      if (parsed && typeof parsed === 'object' && typeof (parsed as any).contents === 'string') {
+        const inner = JSON.parse((parsed as any).contents.trim());
+        if (Array.isArray(inner)) return inner;
+      }
+    } catch {}
+    return null;
+  }
+
   function getFoodCacheMap() {
     return loadStore('food_cache_v1', {});
   }
 
   function setFoodCacheForDate(iso, items) {
+    if (!iso || !Array.isArray(items)) return;
     const cache = getFoodCacheMap();
+    const prev = cache[iso];
+    // Never overwrite a previously saved valid menu with an empty array
+    if (items.length === 0 && prev && Array.isArray(prev.items) && prev.items.length > 0) {
+      return;
+    }
     cache[iso] = { items, ts: Date.now() };
     const keys = Object.keys(cache);
-    if (keys.length > 35) {
-      keys.sort((a, b) => (cache[a].ts || 0) - (cache[b].ts || 0));
-      for (let i = 0; i < keys.length - 35; i++) {
+    if (keys.length > FOOD_CACHE_MAX_ENTRIES) {
+      // Evict empty entries first, then oldest entries so fetched daily & weekly menus stay saved
+      keys.sort((a, b) => {
+        const aHas = Array.isArray(cache[a]?.items) && cache[a].items.length > 0 ? 1 : 0;
+        const bHas = Array.isArray(cache[b]?.items) && cache[b].items.length > 0 ? 1 : 0;
+        if (aHas !== bHas) return aHas - bHas;
+        return (cache[a]?.ts || 0) - (cache[b]?.ts || 0);
+      });
+      for (let i = 0; i < keys.length - FOOD_CACHE_MAX_ENTRIES; i++) {
         delete cache[keys[i]];
       }
     }
@@ -4893,14 +4923,65 @@ export function initInonuApp() {
     return loc.foodOtherWeek;
   }
 
+  async function fetchFoodFromUrl(url: string, timeoutMs = 6000): Promise<any[] | null> {
+    const controller = new AbortController();
+    const tid = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, { signal: controller.signal });
+      clearTimeout(tid);
+      if (!res.ok) return null;
+      const text = await res.text();
+      return parseFoodJsonArray(text);
+    } catch {
+      clearTimeout(tid);
+      return null;
+    }
+  }
+
+  async function fetchFoodViaPublicProxies(targetUrl: string): Promise<any[] | null> {
+    const proxyUrls = [
+      `https://api.allorigins.win/raw?url=${encodeURIComponent(targetUrl)}`,
+      `https://api.codetabs.com/v1/proxy/?quest=${encodeURIComponent(targetUrl)}`,
+      `https://api.allorigins.win/get?url=${encodeURIComponent(targetUrl)}`,
+    ];
+    return new Promise((resolve) => {
+      let settled = false;
+      let remaining = proxyUrls.length;
+      let emptyFallback: any[] | null = null;
+      proxyUrls.forEach((pUrl) => {
+        fetchFoodFromUrl(pUrl, 6000)
+          .then((arr) => {
+            if (settled) return;
+            if (Array.isArray(arr)) {
+              if (arr.length > 0) {
+                settled = true;
+                resolve(arr);
+                return;
+              }
+              if (emptyFallback === null) emptyFallback = arr;
+            }
+          })
+          .finally(() => {
+            remaining -= 1;
+            if (!settled && remaining <= 0) {
+              settled = true;
+              resolve(emptyFallback);
+            }
+          });
+      });
+    });
+  }
+
   async function fetchFoodDay(iso) {
     const authApi = window.__INONU_AUTH__;
     const isStatic = authApi && typeof authApi.isStaticDeployment === 'function'
       ? await authApi.isStaticDeployment()
       : false;
 
-    // Tier 1: Same-origin API proxy (bypasses iframe sandboxing, CORS & network adblockers)
-    if (!isStatic) {
+    const targetUrl = `${INONU_PANEL_BASE}servlet/food?type=list&date=${encodeURIComponent(iso)}`;
+
+    // Tier 1: Same-origin API proxy (when backend can reach panel.inonu.edu.tr)
+    if (!isStatic && Date.now() >= serverFoodProxySkipUntil) {
       try {
         const controller = new AbortController();
         const tid = setTimeout(() => controller.abort(), 4500);
@@ -4910,63 +4991,35 @@ export function initInonuApp() {
         });
         clearTimeout(tid);
         if (res.ok) {
-          const data = await res.json();
+          const srcHeader = (res.headers.get('X-Food-Source') || '').toLowerCase();
+          const data = parseFoodJsonArray(await res.text());
           if (Array.isArray(data)) {
-            setFoodCacheForDate(iso, data);
-            return data;
+            if (data.length > 0 || srcHeader === 'upstream' || srcHeader === 'cache') {
+              setFoodCacheForDate(iso, data);
+              return data;
+            }
           }
+        } else if (res.status >= 500) {
+          // Backend cannot reach Inonu upstream right now — skip straight to direct fetch for 5 min
+          serverFoodProxySkipUntil = Date.now() + 5 * 60 * 1000;
         }
-      } catch (e) {
-        // Fall through to Tier 2
+      } catch {
+        serverFoodProxySkipUntil = Date.now() + 2 * 60 * 1000;
       }
     }
 
-    // Tier 2: Direct fetch from Inonu University panel
-    try {
-      const controller = new AbortController();
-      const tid = setTimeout(() => controller.abort(), 4500);
-      const res = await fetch(`${INONU_PANEL_BASE}servlet/food?type=list&date=${encodeURIComponent(iso)}`, {
-        signal: controller.signal,
-        headers: { Accept: 'application/json' },
-      });
-      clearTimeout(tid);
-      if (res.ok) {
-        const data = await res.json();
-        const items = Array.isArray(data) ? data : [];
-        setFoodCacheForDate(iso, items);
-        return items;
-      }
-    } catch (e) {
-      // Fall through to Tier 3
+    // Tier 2: Direct browser fetch from Inonu University panel (CORS simple request, no preflight)
+    const directItems = await fetchFoodFromUrl(targetUrl, 6500);
+    if (Array.isArray(directItems)) {
+      setFoodCacheForDate(iso, directItems);
+      return directItems;
     }
 
-    // Tier 3: CORS proxy mirrors for static hostings (GitHub Pages) or firewalled networks
-    const targetUrl = `${INONU_PANEL_BASE}servlet/food?type=list&date=${encodeURIComponent(iso)}`;
-    const proxies = [
-      `https://corsproxy.io/?url=${encodeURIComponent(targetUrl)}`,
-      `https://api.allorigins.win/raw?url=${encodeURIComponent(targetUrl)}`,
-    ];
-
-    for (const pUrl of proxies) {
-      try {
-        const controller = new AbortController();
-        const tid = setTimeout(() => controller.abort(), 4500);
-        const res = await fetch(pUrl, { signal: controller.signal });
-        clearTimeout(tid);
-        if (res.ok) {
-          const data = await res.json();
-          if (Array.isArray(data)) {
-            setFoodCacheForDate(iso, data);
-            return data;
-          }
-        }
-      } catch (e) {}
-    }
-
-    // Tier 4: Local storage cached copy if network is completely offline
-    const cached = getFoodCacheMap()[iso];
-    if (cached && Array.isArray(cached.items)) {
-      return cached.items;
+    // Tier 3: Free public CORS proxy mirrors (raced in parallel)
+    const proxyItems = await fetchFoodViaPublicProxies(targetUrl);
+    if (Array.isArray(proxyItems)) {
+      setFoodCacheForDate(iso, proxyItems);
+      return proxyItems;
     }
 
     throw new Error(`FOOD_FETCH_FAILED_${iso}`);
@@ -5928,29 +5981,44 @@ export function initInonuApp() {
     if (foodAnnouncementsLoaded && !force) return;
     foodAnnouncementsLoaded = true;
     try {
-      let data = null;
+      const cachedAnn = loadStore('food_announcements_v1', null);
+      if (Array.isArray(cachedAnn) && cachedAnn.length > 0) {
+        renderFoodAnnouncements(cachedAnn);
+      }
+
+      let data: any[] | null = null;
       const authApi = window.__INONU_AUTH__;
       const isStatic = authApi && typeof authApi.isStaticDeployment === 'function'
         ? await authApi.isStaticDeployment()
         : false;
-      if (!isStatic) {
+      if (!isStatic && Date.now() >= serverFoodProxySkipUntil) {
         try {
           const res = await fetch('/api/food?type=announcements', { signal: AbortSignal.timeout(3500) });
-          if (res.ok) data = await res.json();
-        } catch (e) {}
+          if (res.ok) {
+            const srcHeader = (res.headers.get('X-Food-Source') || '').toLowerCase();
+            const parsed = parseFoodJsonArray(await res.text());
+            if (Array.isArray(parsed) && (parsed.length > 0 || srcHeader === 'upstream' || srcHeader === 'cache')) {
+              data = parsed;
+            }
+          } else if (res.status >= 500) {
+            serverFoodProxySkipUntil = Date.now() + 5 * 60 * 1000;
+          }
+        } catch {}
       }
 
-      if (!data || !Array.isArray(data)) {
-        try {
-          const res = await fetch(`${INONU_PANEL_BASE}servlet/food?type=announcements`, { signal: AbortSignal.timeout(3500) });
-          if (res.ok) data = await res.json();
-        } catch (e) {}
+      const annUrl = `${INONU_PANEL_BASE}servlet/food?type=announcements`;
+      if (!data) {
+        data = await fetchFoodFromUrl(annUrl, 4500);
+      }
+      if (!data) {
+        data = await fetchFoodViaPublicProxies(annUrl);
       }
 
       if (Array.isArray(data) && data.length > 0) {
+        saveStore('food_announcements_v1', data);
         renderFoodAnnouncements(data);
       }
-    } catch (e) {}
+    } catch {}
   }
 
   let lastFoodRenderedISO = '';
@@ -6001,9 +6069,11 @@ export function initInonuApp() {
 
       let resolvedIso = todayIso;
       let resolvedItems: any[] | null = null;
+      let todayReachable = false;
 
       try {
         const todayItems = await fetchFoodDay(todayIso);
+        todayReachable = true;
         if (isStale()) return;
         if (Array.isArray(todayItems) && todayItems.length > 0) {
           resolvedIso = todayIso;
@@ -6011,7 +6081,7 @@ export function initInonuApp() {
         }
       } catch {}
 
-      if (resolvedItems === null) {
+      if (resolvedItems === null && todayReachable) {
         const waves = [
           [1, -1, 2, -2, 3, -3],
           [4, -4, 5, -5, 6, -6],
@@ -6021,10 +6091,12 @@ export function initInonuApp() {
         for (const offsets of waves) {
           if (isStale()) return;
           const candidates = offsets.map((delta) => shiftISODate(todayIso, delta));
+          let waveAnyReachable = false;
           const results = await Promise.all(
             candidates.map(async (iso) => {
               try {
                 const items = await fetchFoodDay(iso);
+                waveAnyReachable = true;
                 return { iso, items: Array.isArray(items) ? items : [] };
               } catch {
                 return { iso, items: [] as any[] };
@@ -6038,6 +6110,7 @@ export function initInonuApp() {
             resolvedItems = hit.items;
             break;
           }
+          if (!waveAnyReachable) break;
         }
       }
 
@@ -6158,11 +6231,19 @@ export function initInonuApp() {
         const entry = cache[w.iso];
         return entry && Array.isArray(entry.items) ? entry.items : null;
       });
+      const cachedWeekNormalized = cachedWeek.map((arr) => (Array.isArray(arr) ? arr : []));
       const hasFullWeekCached = cachedWeek.every((arr) => arr !== null);
+      const hasAnyWeekCached = cachedWeekNormalized.some((arr) => arr.length > 0);
       const bestWeekFallback = findBestCachedFoodWeekFallback(cache, weekdays);
 
       if (isOfflineNow) {
-        if (bestWeekFallback) {
+        if (hasAnyWeekCached) {
+          const maxTs = weekdays.reduce((acc, w) => Math.max(acc, Number(cache[w.iso]?.ts) || 0), 0);
+          renderFoodWeeklyItems(cachedWeekNormalized, weekdays, {
+            ts: maxTs || Date.now(),
+            isOfflineFallback: true,
+          });
+        } else if (bestWeekFallback) {
           renderFoodWeeklyItems(bestWeekFallback.weekResults, bestWeekFallback.weekdays, {
             ts: bestWeekFallback.ts,
             isOfflineFallback: true,
@@ -6175,8 +6256,9 @@ export function initInonuApp() {
         return;
       }
 
-      if (hasFullWeekCached && !forceRefresh) {
-        renderFoodWeeklyItems(cachedWeek, weekdays);
+      // Always keep previously fetched week visible in the background (even during refresh)
+      if (hasAnyWeekCached || (hasFullWeekCached && !forceRefresh)) {
+        renderFoodWeeklyItems(cachedWeekNormalized, weekdays);
       } else {
         renderFoodSkeleton(true);
       }
@@ -6185,24 +6267,39 @@ export function initInonuApp() {
       try {
         let anyLiveSuccess = false;
         const liveWeek = await Promise.all(
-          weekdays.map(async (w) => {
+          weekdays.map(async (w, idx) => {
+            const prevCachedDay = cachedWeekNormalized[idx];
             try {
               const res = await fetchFoodDay(w.iso);
               anyLiveSuccess = true;
-              return res;
-            } catch (dayErr) {
-              const c = cache[w.iso];
-              return c && Array.isArray(c.items) ? c.items : null;
+              if (Array.isArray(res) && res.length > 0) return res;
+              // Preserve previously cached day if live came back empty
+              return prevCachedDay.length > 0 ? prevCachedDay : [];
+            } catch {
+              return prevCachedDay.length > 0 ? prevCachedDay : null;
             }
           })
         );
         if (seq === foodFetchSeq && state.foodDateISO === targetIso && state.foodViewMode === 'weekly') {
-          if (anyLiveSuccess) {
-            const normalizedLive = liveWeek.map((arr) => (Array.isArray(arr) ? arr : []));
-            if (!hasFullWeekCached || forceRefresh || JSON.stringify(cachedWeek) !== JSON.stringify(normalizedLive)) {
+          const normalizedLive = liveWeek.map((arr, idx) =>
+            Array.isArray(arr) ? arr : cachedWeekNormalized[idx]
+          );
+          const liveHasAnyDishes = normalizedLive.some((arr) => arr.length > 0);
+
+          if (anyLiveSuccess && (liveHasAnyDishes || !bestWeekFallback)) {
+            const changed = JSON.stringify(cachedWeekNormalized) !== JSON.stringify(normalizedLive);
+            if (!hasAnyWeekCached || changed) {
               runWithStaggerSuppressed(() => renderFoodWeeklyItems(normalizedLive, weekdays));
             }
             if (forceRefresh) showToast(loc.foodRefreshedToast);
+          } else if (hasAnyWeekCached) {
+            const maxTs = weekdays.reduce((acc, w) => Math.max(acc, Number(cache[w.iso]?.ts) || 0), 0);
+            runWithStaggerSuppressed(() =>
+              renderFoodWeeklyItems(cachedWeekNormalized, weekdays, {
+                ts: maxTs || Date.now(),
+                isOfflineFallback: true,
+              })
+            );
           } else if (bestWeekFallback) {
             runWithStaggerSuppressed(() =>
               renderFoodWeeklyItems(bestWeekFallback.weekResults, bestWeekFallback.weekdays, {
@@ -6214,9 +6311,17 @@ export function initInonuApp() {
             renderFoodErrorCard();
           }
         }
-      } catch (err) {
+      } catch {
         if (seq === foodFetchSeq && state.foodDateISO === targetIso && state.foodViewMode === 'weekly') {
-          if (bestWeekFallback) {
+          if (hasAnyWeekCached) {
+            const maxTs = weekdays.reduce((acc, w) => Math.max(acc, Number(cache[w.iso]?.ts) || 0), 0);
+            runWithStaggerSuppressed(() =>
+              renderFoodWeeklyItems(cachedWeekNormalized, weekdays, {
+                ts: maxTs || Date.now(),
+                isOfflineFallback: true,
+              })
+            );
+          } else if (bestWeekFallback) {
             runWithStaggerSuppressed(() =>
               renderFoodWeeklyItems(bestWeekFallback.weekResults, bestWeekFallback.weekdays, {
                 ts: bestWeekFallback.ts,
@@ -6241,11 +6346,23 @@ export function initInonuApp() {
     foodRelBadgeEl.textContent = formatRelativeDay(dmy);
 
     const cachedEntry = cache[targetIso];
-    const hasCached = cachedEntry && Array.isArray(cachedEntry.items);
+    const hasCached = Boolean(cachedEntry && Array.isArray(cachedEntry.items));
+    const hasCachedDishes = Boolean(hasCached && cachedEntry.items.length > 0);
     const bestDayFallback = findBestCachedFoodDayFallback(cache, targetIso);
 
+    const warmRemainingWeekdays = () => {
+      const freshCache = getFoodCacheMap();
+      weekdays.forEach((w) => {
+        const existing = freshCache[w.iso];
+        const alreadyHasDishes = Boolean(existing && Array.isArray(existing.items) && existing.items.length > 0);
+        if (w.iso !== targetIso && !alreadyHasDishes) {
+          fetchFoodDay(w.iso).catch(() => {});
+        }
+      });
+    };
+
     if (isOfflineNow) {
-      if (hasCached) {
+      if (hasCachedDishes) {
         renderFoodItems(cachedEntry.items, targetIso, {
           ts: Number(cachedEntry.ts) || Date.now(),
           requestedIso: targetIso,
@@ -6262,26 +6379,24 @@ export function initInonuApp() {
       } else {
         renderFoodErrorCard();
       }
-      triggerFoodTransition(foodSlideDir !== 0 && (hasCached || Boolean(bestDayFallback)));
+      triggerFoodTransition(foodSlideDir !== 0 && (hasCachedDishes || Boolean(bestDayFallback)));
       if (refreshIcon) refreshIcon.classList.remove('animate-spin-ios');
       return;
     }
 
     if (prefetchedDaily && prefetchedDaily.iso === targetIso) {
-      renderFoodItems(prefetchedDaily.items, targetIso, null, foodSlideDir);
+      const effectiveItems =
+        prefetchedDaily.items.length > 0 ? prefetchedDaily.items : (hasCachedDishes ? cachedEntry.items : prefetchedDaily.items);
+      renderFoodItems(effectiveItems, targetIso, null, foodSlideDir);
       triggerFoodTransition(foodSlideDir !== 0);
       if (forceRefresh) showToast(loc.foodRefreshedToast);
       if (refreshIcon) refreshIcon.classList.remove('animate-spin-ios');
-      const freshCache = getFoodCacheMap();
-      weekdays.forEach((w) => {
-        if (w.iso !== targetIso && !freshCache[w.iso]) {
-          fetchFoodDay(w.iso).catch(() => {});
-        }
-      });
+      warmRemainingWeekdays();
       return;
     }
 
-    if (hasCached && !forceRefresh) {
+    // Keep previously fetched daily menu visible immediately (even during refresh)
+    if (hasCachedDishes || (hasCached && !forceRefresh)) {
       renderFoodItems(cachedEntry.items, targetIso, null, foodSlideDir);
       triggerFoodTransition(foodSlideDir !== 0);
     } else {
@@ -6290,29 +6405,29 @@ export function initInonuApp() {
     }
 
     try {
-      const items = await fetchFoodDay(targetIso);
+      const liveItems = await fetchFoodDay(targetIso);
       if (seq === foodFetchSeq && state.foodDateISO === targetIso && state.foodViewMode === 'daily') {
+        // Never wipe a previously saved valid menu with an empty live array
+        const finalItems = liveItems.length > 0 ? liveItems : (hasCachedDishes ? cachedEntry.items : liveItems);
         const prevStr = hasCached ? JSON.stringify(cachedEntry.items) : '';
-        const nextStr = JSON.stringify(items);
-        if (!hasCached || forceRefresh || prevStr !== nextStr) {
-          if (!hasCached && foodSlideDir !== 0) {
-            renderFoodItems(items, targetIso, null, foodSlideDir);
+        const nextStr = JSON.stringify(finalItems);
+        if (!hasCachedDishes && !hasCached) {
+          if (foodSlideDir !== 0) {
+            renderFoodItems(finalItems, targetIso, null, foodSlideDir);
           } else {
-            runWithStaggerSuppressed(() => renderFoodItems(items, targetIso));
+            runWithStaggerSuppressed(() => renderFoodItems(finalItems, targetIso));
           }
+        } else if (prevStr !== nextStr) {
+          runWithStaggerSuppressed(() => renderFoodItems(finalItems, targetIso));
         }
-        if (forceRefresh) showToast(loc.foodRefreshedToast);
+        if (forceRefresh && (liveItems.length > 0 || !hasCachedDishes)) {
+          showToast(loc.foodRefreshedToast);
+        }
       }
-      // Silently warm remaining weekdays of this week in the background
-      const freshCache = getFoodCacheMap();
-      weekdays.forEach((w) => {
-        if (w.iso !== targetIso && !freshCache[w.iso]) {
-          fetchFoodDay(w.iso).catch(() => {});
-        }
-      });
-    } catch (err) {
+      warmRemainingWeekdays();
+    } catch {
       if (seq === foodFetchSeq && state.foodDateISO === targetIso && state.foodViewMode === 'daily') {
-        if (hasCached) {
+        if (hasCachedDishes) {
           runWithStaggerSuppressed(() =>
             renderFoodItems(cachedEntry.items, targetIso, {
               ts: Number(cachedEntry.ts) || Date.now(),
