@@ -226,41 +226,15 @@ export function initInonuApp() {
     return nowStr >= start && nowStr <= end;
   }
 
-  function computeLiveSlotProgress(slotTime) {
-    const parts = String(slotTime || '').split('-');
-    if (parts.length !== 2) return null;
-    const [sh, sm] = parts[0].trim().split('.').map(Number);
-    const [eh, em] = parts[1].trim().split('.').map(Number);
-    if (!Number.isFinite(sh) || !Number.isFinite(sm) || !Number.isFinite(eh) || !Number.isFinite(em)) {
-      return null;
-    }
-    const startMin = sh * 60 + sm;
-    const endMin = eh * 60 + em;
-    const totalMin = Math.max(1, endMin - startMin);
-    const now = new Date();
-    const nowMin = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
-    const clampedElapsed = Math.max(0, Math.min(totalMin, nowMin - startMin));
-    const pct = Math.max(3, Math.min(100, Math.round((clampedElapsed / totalMin) * 100)));
-    const remainingMin = Math.max(0, Math.ceil(endMin - nowMin));
-    return { pct, remainingMin, totalMin };
-  }
-
-  function buildLiveProgressElement(slotTime) {
-    const prog = computeLiveSlotProgress(slotTime);
-    if (!prog) return null;
+  function createLiveSlotDot() {
     const isEn = state.lang === 'en';
-    const wrap = document.createElement('div');
-    wrap.className = 'live-progress-wrap';
-    wrap.innerHTML = `
-      <div class="live-progress-meta">
-        <span>${isEn ? 'In progress' : 'Ders işleniyor'}</span>
-        <span data-live-progress-label class="tabular-nums">${isEn ? `${prog.remainingMin} min left` : `${prog.remainingMin} dk kaldı`}</span>
-      </div>
-      <div class="live-progress-track">
-        <div class="live-progress-fill" data-live-progress-fill style="width:${prog.pct}%"></div>
-      </div>
-    `;
-    return wrap;
+    const liveLabel = isEn ? 'In progress' : 'Ders işleniyor';
+    const dot = document.createElement('span');
+    dot.className = 'live-slot-dot';
+    dot.setAttribute('role', 'status');
+    dot.setAttribute('aria-label', liveLabel);
+    dot.setAttribute('title', liveLabel);
+    return dot;
   }
 
   function isActualLabSlot(codeUpper, titleUpper) {
@@ -1163,45 +1137,27 @@ export function initInonuApp() {
   }
 
   function syncLiveSlotHighlightsInPlace() {
-    const isEn = state.lang === 'en';
     const cards = document.querySelectorAll('[data-slot-key]');
     cards.forEach((card) => {
       const slotDate = card.getAttribute('data-slot-date') || '';
       const slotTime = card.getAttribute('data-slot-time') || '';
       if (!slotDate || !slotTime) return;
-      const nowLive = isSlotCurrentlyLive({ date: slotDate, time: slotTime });
+      const isCancelled = card.getAttribute('data-slot-cancelled') === '1';
+      const nowLive = !isCancelled && isSlotCurrentlyLive({ date: slotDate, time: slotTime });
       const wasLive = card.getAttribute('data-slot-live') === '1';
-
-      if (nowLive) {
-        const prog = computeLiveSlotProgress(slotTime);
-        const existingWrap = card.querySelector('.live-progress-wrap');
-        if (prog && existingWrap) {
-          const fill = existingWrap.querySelector<HTMLElement>('[data-live-progress-fill]');
-          const lbl = existingWrap.querySelector<HTMLElement>('[data-live-progress-label]');
-          if (fill) fill.style.width = `${prog.pct}%`;
-          if (lbl) lbl.textContent = isEn ? `${prog.remainingMin} min left` : `${prog.remainingMin} dk kaldı`;
-        } else if (prog && !existingWrap) {
-          const rightColEl = card.querySelector('.flex-1.min-w-0');
-          const built = buildLiveProgressElement(slotTime);
-          if (rightColEl && built) rightColEl.appendChild(built);
-        }
-      }
 
       if (nowLive === wasLive) return;
       card.setAttribute('data-slot-live', nowLive ? '1' : '0');
       card.classList.toggle('ring-2', nowLive);
-      card.classList.toggle('ring-blue-500/50', nowLive);
+      card.classList.toggle('ring-emerald-500/45', nowLive);
+      card.classList.remove('ring-blue-500/50');
+
       const existingDot = card.querySelector('.live-slot-dot');
       if (nowLive && !existingDot) {
-        const metaRow = card.querySelector('.slot-meta-row');
-        if (metaRow) {
-          const liveDot = document.createElement('span');
-          liveDot.className = 'live-slot-dot w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse shrink-0';
-          metaRow.appendChild(liveDot);
-        }
+        const titleEl = card.querySelector('h3.slot-title-wrap');
+        if (titleEl) titleEl.append(createLiveSlotDot());
       } else if (!nowLive) {
-        if (existingDot) existingDot.remove();
-        card.querySelector('.live-progress-wrap')?.remove();
+        existingDot?.remove();
       }
     });
   }
@@ -2615,7 +2571,7 @@ export function initInonuApp() {
     card.setAttribute('data-slot-time', slot.time || '');
     card.setAttribute('data-slot-live', isLive ? '1' : '0');
     card.setAttribute('data-slot-cancelled', isCancelled ? '1' : '0');
-    card.className = `ios-glass slot-tilt-card rounded-[18px] px-3 py-2 ${isCancelled ? 'slot-card-cancelled' : (isLive ? 'ring-2 ring-blue-500/50' : '')} ${groupStatus === 'other' ? 'slot-card-dimmed' : (isSecondaryCourse ? 'slot-card-secondary' : '')}`;
+    card.className = `ios-glass slot-tilt-card rounded-[18px] px-3 py-2 ${isCancelled ? 'slot-card-cancelled' : (isLive ? 'ring-2 ring-emerald-500/45' : '')} ${groupStatus === 'other' ? 'slot-card-dimmed' : (isSecondaryCourse ? 'slot-card-secondary' : '')}`;
 
     const row = document.createElement('div');
     row.className = 'slot-card-row flex items-stretch gap-2.5';
@@ -2651,7 +2607,10 @@ export function initInonuApp() {
     titleEl.className = isCancelled
       ? 'slot-title-wrap text-[13.5px] sm:text-sm font-bold text-slate-600 dark:text-slate-300 line-through opacity-75 leading-snug'
       : 'slot-title-wrap text-[13.5px] sm:text-sm font-bold text-slate-900 dark:text-white leading-snug';
-    titleEl.textContent = slot.title;
+    titleEl.appendChild(document.createTextNode(slot.title));
+    if (isLive && !isCancelled) {
+      titleEl.appendChild(createLiveSlotDot());
+    }
     rightCol.appendChild(titleEl);
 
     if (isCancelled) {
@@ -2723,53 +2682,46 @@ export function initInonuApp() {
     const hasCode = Boolean(slot.code);
     const hasInstructor = Boolean(slot.instructor && String(slot.instructor).trim());
 
-    if (hasCode || hasInstructor || isLive) {
+    if (hasCode || hasInstructor) {
       const metaRow = document.createElement('div');
       metaRow.className = 'slot-meta-row flex items-center gap-1.5 mt-0.5 min-w-0';
-      if (hasCode || hasInstructor) {
-        const metaText = document.createElement('p');
-        metaText.className = 'text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate min-w-0';
-        if (hasCode) {
-          const codeBtn = document.createElement('button');
-          codeBtn.type = 'button';
-          codeBtn.className = 'instructor-inline-btn font-semibold';
-          codeBtn.textContent = slot.code;
-          codeBtn.setAttribute('title', state.lang === 'en' ? `View all ${slot.code} lessons` : `${slot.code} derslerini gör`);
-          codeBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            openCourseCodeModal(slot.code, codeBtn);
-          });
-          metaText.appendChild(codeBtn);
-        }
-        if (hasCode && hasInstructor) {
-          metaText.appendChild(document.createTextNode(' • '));
-        }
-        if (hasInstructor) {
-          const segments = splitInstructorNameSegments(slot.instructor);
-          segments.forEach((seg) => {
-            if (seg.clickable) {
-              const btn = document.createElement('button');
-              btn.type = 'button';
-              btn.className = 'instructor-inline-btn';
-              btn.textContent = seg.text;
-              btn.setAttribute('title', state.lang === 'en' ? `View all lessons by ${seg.text}` : `${seg.text} derslerini gör`);
-              btn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                openInstructorModal(seg.text, btn);
-              });
-              metaText.appendChild(btn);
-            } else {
-              metaText.appendChild(document.createTextNode(seg.text));
-            }
-          });
-        }
-        metaRow.appendChild(metaText);
+      const metaText = document.createElement('p');
+      metaText.className = 'text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate min-w-0';
+      if (hasCode) {
+        const codeBtn = document.createElement('button');
+        codeBtn.type = 'button';
+        codeBtn.className = 'instructor-inline-btn font-semibold';
+        codeBtn.textContent = slot.code;
+        codeBtn.setAttribute('title', state.lang === 'en' ? `View all ${slot.code} lessons` : `${slot.code} derslerini gör`);
+        codeBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openCourseCodeModal(slot.code, codeBtn);
+        });
+        metaText.appendChild(codeBtn);
       }
-      if (isLive) {
-        const liveDot = document.createElement('span');
-        liveDot.className = 'live-slot-dot w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse shrink-0';
-        metaRow.appendChild(liveDot);
+      if (hasCode && hasInstructor) {
+        metaText.appendChild(document.createTextNode(' • '));
       }
+      if (hasInstructor) {
+        const segments = splitInstructorNameSegments(slot.instructor);
+        segments.forEach((seg) => {
+          if (seg.clickable) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'instructor-inline-btn';
+            btn.textContent = seg.text;
+            btn.setAttribute('title', state.lang === 'en' ? `View all lessons by ${seg.text}` : `${seg.text} derslerini gör`);
+            btn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              openInstructorModal(seg.text, btn);
+            });
+            metaText.appendChild(btn);
+          } else {
+            metaText.appendChild(document.createTextNode(seg.text));
+          }
+        });
+      }
+      metaRow.appendChild(metaText);
       rightCol.appendChild(metaRow);
     }
 
@@ -2778,11 +2730,6 @@ export function initInonuApp() {
       notePreview.className = 'slot-title-wrap mt-1 text-[11px] text-amber-700 dark:text-amber-300 bg-amber-500/10 rounded-lg px-2 py-0.5';
       notePreview.textContent = noteText;
       rightCol.appendChild(notePreview);
-    }
-
-    if (isLive && !isCancelled) {
-      const liveProgEl = buildLiveProgressElement(slot.time);
-      if (liveProgEl) rightCol.appendChild(liveProgEl);
     }
 
     if (options.showDayFooter) {
@@ -15866,28 +15813,86 @@ export function initInonuApp() {
       },
       openDateTimePicker: (opts: any) => openAdminDateTimeModal(opts),
       getLiveSummary: () => {
-        const todayStr = formatDMY(getTodayDateObj());
+        const todayDate = getTodayDateObj();
+        const todayStr = formatDMY(todayDate);
         const days = getScheduleDays();
         const todayObj = days.find((d) => d.date === todayStr) || null;
         const nowTime = getCurrentActiveTimeString();
+        const prog = state.lang === 'en' ? 'en' : 'tr';
+        const liveExtras = (window as any).__INONU_LIVE_EXTRAS__;
+
+        const enrichSlot = (slot: any, kurulNo?: number) => {
+          const ov = liveExtras?.getLessonOverrideForSlot
+            ? liveExtras.getLessonOverrideForSlot(slot.date, slot.slotNo, prog)
+            : null;
+          let start = slot.start || '';
+          let end = slot.end || '';
+          if (ov?.newTime) {
+            const tm = String(ov.newTime).match(/(\d{1,2}:\d{2})\s*[-–]\s*(\d{1,2}:\d{2})/);
+            if (tm) {
+              start = tm[1].padStart(5, '0');
+              end = tm[2].padStart(5, '0');
+            }
+          }
+          return {
+            title: slot.title,
+            start,
+            end,
+            location: (ov?.newLocation || slot.location || '').trim(),
+            instructor: (ov?.newInstructor || slot.instructor || '').trim(),
+            date: slot.date || '',
+            code: slot.code || '',
+            kurulNo: Number(kurulNo) || 0,
+          };
+        };
+
         let liveSlot: any = null;
         let nextSlot: any = null;
+        let todayTotalCount = 0;
+        let todayRemainingCount = 0;
+
         if (todayObj && Array.isArray(todayObj.slots)) {
           const filtered = filterSlotsForGroupPreference(todayObj.slots);
           const visibleSlots = Array.isArray(filtered?.visibleSlots) ? filtered.visibleSlots : todayObj.slots;
           for (const slot of visibleSlots) {
             if (getCancelledLessonInfo(slot)) continue;
-            if (isSlotCurrentlyLive(slot)) {
-              liveSlot = slot;
-              break;
+            todayTotalCount += 1;
+            const enriched = enrichSlot(slot, todayObj.kurulNo);
+            const sStart = enriched.start;
+            const sEnd = enriched.end;
+            const isLive = Boolean(sStart && sEnd && nowTime >= sStart && nowTime < sEnd);
+            if (!liveSlot && isLive) {
+              liveSlot = enriched;
+              todayRemainingCount += 1;
+              continue;
             }
-            if (!nextSlot && slot.start && slot.start > nowTime) {
-              nextSlot = slot;
+            if (sStart && sStart > nowTime) {
+              todayRemainingCount += 1;
+              if (!nextSlot) {
+                nextSlot = enriched;
+              }
             }
           }
         }
+
+        // If today has no remaining upcoming slot, find the first valid slot of the next upcoming school day
+        if (!nextSlot) {
+          const todayMidnight = new Date(todayDate.getFullYear(), todayDate.getMonth(), todayDate.getDate()).getTime();
+          for (const dayObj of days) {
+            const dt = parseDMY(dayObj.date);
+            if (!dt || dt.getTime() <= todayMidnight) continue;
+            if (!Array.isArray(dayObj.slots) || dayObj.slots.length === 0) continue;
+            const filtered = filterSlotsForGroupPreference(dayObj.slots);
+            const visibleSlots = Array.isArray(filtered?.visibleSlots) ? filtered.visibleSlots : dayObj.slots;
+            const firstActive = visibleSlots.find((s: any) => s && !getCancelledLessonInfo(s));
+            if (firstActive) {
+              nextSlot = enrichSlot(firstActive, dayObj.kurulNo);
+              break;
+            }
+          }
+        }
+
         const todayIso = getTodayIso();
-        const prog = state.lang === 'en' ? 'en' : 'tr';
         const upcomingExams = (Array.isArray(managedExamsList) ? managedExamsList : [])
           .filter((ex: any) => ex && ex.date && ex.date >= todayIso && (!ex.program || ex.program === prog) && !/DEĞERLENDİRME|EVALUATION/i.test(ex.title || ''))
           .sort((a: any, b: any) => String(a.date).localeCompare(String(b.date)));
@@ -15902,9 +15907,11 @@ export function initInonuApp() {
         }
         return {
           todayStr,
-          liveSlot: liveSlot ? { title: liveSlot.title, start: liveSlot.start, end: liveSlot.end, location: liveSlot.location || '', instructor: liveSlot.instructor || '' } : null,
-          nextSlot: nextSlot ? { title: nextSlot.title, start: nextSlot.start, end: nextSlot.end, location: nextSlot.location || '', instructor: nextSlot.instructor || '' } : null,
+          liveSlot,
+          nextSlot,
           nextExam: nextExam ? { title: nextExam.title, date: nextExam.date, time: nextExam.time || '', daysLeft: nextExamDays } : null,
+          todayRemainingCount,
+          todayTotalCount,
         };
       },
     };

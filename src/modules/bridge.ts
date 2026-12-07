@@ -4,6 +4,9 @@ export interface LiveSlotSummary {
   end: string;
   location: string;
   instructor: string;
+  date?: string;
+  code?: string;
+  kurulNo?: number;
 }
 
 export interface NextExamSummary {
@@ -115,6 +118,8 @@ export interface InonuBridge {
     liveSlot: LiveSlotSummary | null;
     nextSlot: LiveSlotSummary | null;
     nextExam: NextExamSummary | null;
+    todayRemainingCount?: number;
+    todayTotalCount?: number;
   };
 }
 

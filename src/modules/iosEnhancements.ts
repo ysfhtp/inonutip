@@ -657,7 +657,7 @@ function initStudentSlotContextMenu(): {
     peekCardEl.style.removeProperty('opacity');
     menuEl.style.removeProperty('transform');
     menuEl.style.removeProperty('opacity');
-    peekCardEl.classList.remove('slot-card-cancelled', 'slot-card-dimmed', 'slot-card-secondary', 'ring-2', 'ring-blue-500/50');
+    peekCardEl.classList.remove('slot-card-cancelled', 'slot-card-dimmed', 'slot-card-secondary', 'ring-2', 'ring-blue-500/50', 'ring-emerald-500/45');
     getBridge()?.syncModalScrollLock();
   };
 
@@ -1280,7 +1280,7 @@ function initStudentSlotContextMenu(): {
     if (originEl && originEl.isConnected) {
       const stateClasses = [
         originEl.classList.contains('slot-card-cancelled') ? 'slot-card-cancelled' : '',
-        originEl.classList.contains('ring-2') ? 'ring-2 ring-blue-500/50' : '',
+        originEl.classList.contains('ring-2') ? 'ring-2 ring-emerald-500/45' : '',
       ]
         .filter(Boolean)
         .join(' ');

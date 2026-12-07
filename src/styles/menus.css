@@ -2868,5 +2868,6 @@
   .quota-metric-row,
   .quota-bars-swap {
     animation: none !important;
+    transition: none !important;
   }
 }
