@@ -40,6 +40,12 @@ export interface BridgeScheduleSlot {
   location?: string;
   code?: string;
   group?: string;
+  _overridden?: boolean;
+  _overrideId?: string;
+  _overrideOrigDate?: string;
+  _overrideOrigSlotNo?: number;
+  _overrideMovedAway?: boolean;
+  _overrideMovedHere?: boolean;
 }
 
 export interface BridgeScheduleDay {
@@ -47,6 +53,19 @@ export interface BridgeScheduleDay {
   kurulNo: number;
   haftaNo: number;
   slots: BridgeScheduleSlot[];
+}
+
+export interface AdminStudentRecord {
+  authHash: string;
+  name: string;
+  maskedId: string;
+  last4: string;
+  mbu: string;
+  lab: string;
+  lang: 'tr' | 'en';
+  active: boolean;
+  source?: string;
+  updatedAtMs?: number;
 }
 
 export interface InonuBridge {
@@ -67,10 +86,35 @@ export interface InonuBridge {
     group: string;
     prog: string;
     isAdmin: boolean;
+    isProgramAdmin?: boolean;
+    programAdminProgs?: ('tr' | 'en')[];
+    programAdminLockedProg?: '' | 'tr' | 'en';
+    programAdminPermissions?: {
+      announcements?: boolean;
+      cancellations?: boolean;
+      materials?: boolean;
+      exams?: boolean;
+      overrides?: boolean;
+      extraLessons?: boolean;
+      polls?: boolean;
+      feedback?: boolean;
+    };
+    isAssistant?: boolean;
+    assistantPermissions?: {
+      announcements?: boolean;
+      materials?: boolean;
+      cancellations?: boolean;
+      overrides?: boolean;
+    };
   } | null;
   openAuthModal: () => void;
+  logoutSession?: () => void;
   loginWithStudentId: (studentId: string, adminPassword?: string) => Promise<{ ok: boolean; needAdminPassword?: boolean; error?: string }>;
   isAdmin: () => boolean;
+  isProgramAdmin?: () => boolean;
+  getProgramAdminLockedProg?: () => '' | 'tr' | 'en';
+  isAssistant?: () => boolean;
+  canAccessAdminTab?: (tabKey: string) => boolean;
   isSiteLocked: () => boolean;
   switchTab: (tabName: string) => void;
   jumpToToday: () => void;
@@ -87,6 +131,10 @@ export interface InonuBridge {
   showToast: (msg: string) => void;
   syncModalScrollLock: () => void;
   refreshDailyView: () => void;
+  refreshInfoView?: () => void;
+  refreshAdminStudents?: () => void;
+  getAdminStudents?: () => AdminStudentRecord[];
+  getEditingStudent?: () => AdminStudentRecord | null;
   getScheduleDays: (prog?: 'tr' | 'en') => BridgeScheduleDay[];
   getAllMaterials: () => BridgeMaterialItem[];
   openMaterial: (mat: BridgeMaterialItem) => void;
@@ -102,9 +150,16 @@ export interface InonuBridge {
   openFoodPhotoForDish?: (dish: BridgeFoodDish, originEl?: HTMLElement | null, sourcePhotoRect?: DOMRect | null) => void;
   openAdminSlotQuickForSlot?: (slot: BridgeScheduleSlot) => void;
   getSlotAdminCancelInfo?: (slot: BridgeScheduleSlot) => { isCancelled: boolean; reason: string };
+  getSlotAdminOverrideInfo?: (slot: BridgeScheduleSlot) => {
+    hasOverride: boolean;
+    id: string;
+    summary: string;
+    origDate: string;
+    origSlotNo: number;
+  };
   runAdminSlotQuickAction?: (
     slot: BridgeScheduleSlot,
-    action: 'toggle-cancel' | 'override' | 'add-pdf' | 'announce',
+    action: 'toggle-cancel' | 'override' | 'revert-override' | 'add-pdf' | 'announce',
     reason?: string
   ) => Promise<boolean>;
   openDateTimePicker: (opts: {

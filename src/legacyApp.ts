@@ -2098,10 +2098,16 @@ export function initInonuApp() {
     const filterBarEl = document.getElementById('instructorFilterBar');
     const listEl = document.getElementById('instructorLessonsList');
 
+    const instrOverride =
+      modalMode === 'instructor'
+        ? (window as any).__INONU_LIVE_EXTRAS__?.getInstructorOverride?.(cleanVal) || null
+        : null;
+
     const displayName =
-      avesisProfile && avesisApi
+      (instrOverride?.displayName && modalMode === 'instructor' ? instrOverride.displayName : '') ||
+      (avesisProfile && avesisApi
         ? avesisApi.formatName(avesisProfile) || cleanVal
-        : cleanVal;
+        : cleanVal);
     const { badge: parsedTitleBadge, initials } = extractInstructorTitleAndInitials(displayName, isEn);
 
     if (avatarEl) {
@@ -2112,6 +2118,8 @@ export function initInonuApp() {
     if (badgeEl) {
       if (modalMode === 'code') {
         badgeEl.textContent = isEn ? 'Course Code' : 'Ders Kodu';
+      } else if (instrOverride && (isEn ? instrOverride.titleEn || instrOverride.titleTr : instrOverride.titleTr)) {
+        badgeEl.textContent = isEn ? instrOverride.titleEn || instrOverride.titleTr : instrOverride.titleTr;
       } else if (avesisProfile) {
         badgeEl.textContent =
           (isEn ? avesisProfile.titleEn || avesisProfile.titleTr : avesisProfile.titleTr) ||
@@ -2123,9 +2131,10 @@ export function initInonuApp() {
     if (titleEl) titleEl.textContent = displayName;
     if (subtitleEl) {
       const deptLine =
-        modalMode === 'instructor' && avesisProfile && avesisApi
+        (modalMode === 'instructor' && instrOverride?.department) ||
+        (modalMode === 'instructor' && avesisProfile && avesisApi
           ? avesisApi.buildDepartmentLine(avesisProfile)
-          : '';
+          : '');
       if (deptLine) {
         subtitleEl.textContent = deptLine;
         subtitleEl.classList.remove('hidden');
@@ -2140,8 +2149,13 @@ export function initInonuApp() {
         : `${matches.length} Ders Saati • TR`;
     }
     if (avesisHeaderLinkEl) {
-      if (modalMode === 'instructor' && avesisProfile?.url) {
-        avesisHeaderLinkEl.href = avesisProfile.url;
+      const customAvesisUrl =
+        modalMode === 'instructor' && instrOverride?.avesisUrl && /^https?:\/\//i.test(instrOverride.avesisUrl)
+          ? instrOverride.avesisUrl
+          : '';
+      const finalAvesisUrl = customAvesisUrl || (modalMode === 'instructor' ? avesisProfile?.url || '' : '');
+      if (finalAvesisUrl) {
+        avesisHeaderLinkEl.href = finalAvesisUrl;
         if (avesisLinkTextEl) {
           avesisLinkTextEl.textContent = isEn ? 'Open AVESİS Profile' : 'AVESİS Profilini Aç';
         }
@@ -2201,9 +2215,25 @@ export function initInonuApp() {
       }
     }
 
-    // Render Profile Summary: 3-stat grid + Committee Distribution + Uploaded PDFs
+    // Render Profile Summary: Custom Office/Email/Note + 3-stat grid + Committee Distribution + Uploaded PDFs
     if (summaryEl) {
       summaryEl.innerHTML = '';
+      if (instrOverride && (instrOverride.office || instrOverride.email || instrOverride.note)) {
+        const infoCard = document.createElement('div');
+        infoCard.className = 'ios-pill-control rounded-2xl p-3 space-y-1.5 text-xs mb-2.5';
+        const rowsHtml: string[] = [];
+        if (instrOverride.office) {
+          rowsHtml.push(`<div class="flex items-center gap-2"><span class="text-[10.5px] font-bold uppercase tracking-wider text-slate-400 shrink-0">${isEn ? 'Office' : 'Ofis'}:</span><span class="font-semibold text-slate-800 dark:text-slate-100">${escapeHtml(instrOverride.office)}</span></div>`);
+        }
+        if (instrOverride.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(instrOverride.email)) {
+          rowsHtml.push(`<div class="flex items-center gap-2"><span class="text-[10.5px] font-bold uppercase tracking-wider text-slate-400 shrink-0">${isEn ? 'Email' : 'E-posta'}:</span><a href="mailto:${escapeHtml(instrOverride.email)}" class="font-semibold text-blue-600 dark:text-blue-400 hover:underline truncate">${escapeHtml(instrOverride.email)}</a></div>`);
+        }
+        if (instrOverride.note) {
+          rowsHtml.push(`<p class="text-[11.5px] text-slate-600 dark:text-slate-300 leading-snug pt-0.5">${escapeHtml(instrOverride.note)}</p>`);
+        }
+        infoCard.innerHTML = rowsHtml.join('');
+        summaryEl.appendChild(infoCard);
+      }
       if (matches.length > 0) {
         // 1) Stat Grid
         const statGrid = document.createElement('div');
@@ -2565,50 +2595,81 @@ export function initInonuApp() {
     const isSecondaryCourse = groupStatus !== 'other' && isSecondaryCourseSlot(slot);
     const [startTime = '', endTime = ''] = (slot.time || '').split('-');
 
+    const isMovedAway = Boolean(!isCancelled && slot._overrideMovedAway);
+    const isMovedHere = Boolean(!isCancelled && slot._overrideMovedHere);
+    const isSameDayOverride = Boolean(!isCancelled && slot._overridden && !isMovedAway && !isMovedHere);
+    const timeChanged = Boolean(isSameDayOverride && slot._overrideOrigTime && slot._overrideOrigTime !== slot.time);
+
     const card = document.createElement('div');
     card.setAttribute('data-slot-key', key);
     card.setAttribute('data-slot-date', slot.date || '');
     card.setAttribute('data-slot-time', slot.time || '');
-    card.setAttribute('data-slot-live', isLive ? '1' : '0');
+    card.setAttribute('data-slot-live', isLive && !isMovedAway ? '1' : '0');
     card.setAttribute('data-slot-cancelled', isCancelled ? '1' : '0');
-    card.className = `ios-glass slot-tilt-card rounded-[18px] px-3 py-2 ${isCancelled ? 'slot-card-cancelled' : (isLive ? 'ring-2 ring-emerald-500/45' : '')} ${groupStatus === 'other' ? 'slot-card-dimmed' : (isSecondaryCourse ? 'slot-card-secondary' : '')}`;
+    const cardStateRing = isCancelled
+      ? 'slot-card-cancelled'
+      : isMovedAway
+        ? 'ring-1 ring-amber-500/35 opacity-90'
+        : isMovedHere
+          ? 'ring-1 ring-amber-500/45'
+          : isLive
+            ? 'ring-2 ring-emerald-500/45'
+            : '';
+    card.className = `ios-glass slot-tilt-card rounded-[18px] px-3 py-2 ${cardStateRing} ${groupStatus === 'other' ? 'slot-card-dimmed' : (isSecondaryCourse ? 'slot-card-secondary' : '')}`;
 
     const row = document.createElement('div');
     row.className = 'slot-card-row flex items-stretch gap-2.5';
 
     const leftCol = document.createElement('div');
-    leftCol.className = 'w-[48px] shrink-0 text-right flex flex-col justify-center';
+    leftCol.className = 'w-[52px] shrink-0 text-right flex flex-col justify-center';
+
+    if (timeChanged && slot._overrideOrigTime) {
+      const oldTimeEl = document.createElement('div');
+      oldTimeEl.className = 'text-[9.5px] font-semibold tabular-nums text-slate-400 dark:text-slate-500 line-through leading-tight mb-0.5';
+      oldTimeEl.textContent = String(slot._overrideOrigTime).split('-')[0] || slot._overrideOrigTime;
+      leftCol.appendChild(oldTimeEl);
+    }
 
     const startEl = document.createElement('div');
-    startEl.className = 'text-[13px] font-bold tabular-nums text-slate-900 dark:text-white leading-tight';
+    startEl.className = isMovedAway
+      ? 'text-[13px] font-bold tabular-nums text-slate-500 dark:text-slate-400 line-through opacity-75 leading-tight'
+      : timeChanged || isMovedHere
+        ? 'text-[13px] font-bold tabular-nums text-amber-600 dark:text-amber-400 leading-tight'
+        : 'text-[13px] font-bold tabular-nums text-slate-900 dark:text-white leading-tight';
     startEl.textContent = startTime;
 
     const endEl = document.createElement('div');
-    endEl.className = 'text-[11px] font-medium tabular-nums text-slate-500 dark:text-slate-400 leading-tight';
+    endEl.className = isMovedAway
+      ? 'text-[11px] font-medium tabular-nums text-slate-400 dark:text-slate-500 line-through opacity-75 leading-tight'
+      : timeChanged || isMovedHere
+        ? 'text-[11px] font-semibold tabular-nums text-amber-600/85 dark:text-amber-300/85 leading-tight'
+        : 'text-[11px] font-medium tabular-nums text-slate-500 dark:text-slate-400 leading-tight';
     endEl.textContent = endTime;
 
     const slotNoEl = document.createElement('div');
-    slotNoEl.className = `text-[10px] font-bold leading-tight mt-0.5 ${isCancelled ? 'text-rose-600 dark:text-rose-400' : (slot._isExtraLesson ? 'text-emerald-600 dark:text-emerald-400' : accent.slotText)}`;
+    slotNoEl.className = `text-[10px] font-bold leading-tight mt-0.5 ${isCancelled ? 'text-rose-600 dark:text-rose-400' : (isMovedAway || isMovedHere ? 'text-amber-600 dark:text-amber-400' : (slot._isExtraLesson ? 'text-emerald-600 dark:text-emerald-400' : accent.slotText))}`;
     slotNoEl.textContent = slot._isExtraLesson
       ? (state.lang === 'en' ? 'EXTRA' : 'EK DERS')
-      : I18N[state.lang].slotLabel(slot.slotNo);
+      : isMovedHere
+        ? (state.lang === 'en' ? 'MOVED' : 'TAŞINDI')
+        : I18N[state.lang].slotLabel(slot.slotNo);
 
     leftCol.appendChild(startEl);
     leftCol.appendChild(endEl);
     leftCol.appendChild(slotNoEl);
 
     const dividerBar = document.createElement('div');
-    dividerBar.className = `w-1 rounded-full shrink-0 ${isCancelled ? 'bg-rose-500/80 dark:bg-rose-400/80' : accent.barBg} my-0.5`;
+    dividerBar.className = `w-1 rounded-full shrink-0 ${isCancelled ? 'bg-rose-500/80 dark:bg-rose-400/80' : (isMovedAway || isMovedHere || isSameDayOverride ? 'bg-amber-500/85 dark:bg-amber-400/85' : accent.barBg)} my-0.5`;
 
     const rightCol = document.createElement('div');
     rightCol.className = 'flex-1 min-w-0 flex flex-col justify-center';
 
     const titleEl = document.createElement('h3');
-    titleEl.className = isCancelled
+    titleEl.className = isCancelled || isMovedAway
       ? 'slot-title-wrap text-[13.5px] sm:text-sm font-bold text-slate-600 dark:text-slate-300 line-through opacity-75 leading-snug'
       : 'slot-title-wrap text-[13.5px] sm:text-sm font-bold text-slate-900 dark:text-white leading-snug';
     titleEl.appendChild(document.createTextNode(slot.title));
-    if (isLive && !isCancelled) {
+    if (isLive && !isCancelled && !isMovedAway) {
       titleEl.appendChild(createLiveSlotDot());
     }
     rightCol.appendChild(titleEl);
@@ -2630,21 +2691,102 @@ export function initInonuApp() {
       rightCol.appendChild(cancelWrap);
     }
 
-    if (!isCancelled && slot._overridden) {
+    if (isMovedAway) {
+      const movedWrap = document.createElement('div');
+      movedWrap.className = 'mt-1 flex items-center flex-wrap gap-1.5';
+      const movedBadge = document.createElement('span');
+      movedBadge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30';
+      movedBadge.textContent = state.lang === 'en' ? 'MOVED TO ANOTHER DAY' : 'BAŞKA GÜNE ALINDI';
+      movedWrap.appendChild(movedBadge);
+
+      const targetSummary = [
+        slot._overrideNewDate ? (state.lang === 'en' ? `New: ${slot._overrideNewDate}` : `Yeni: ${slot._overrideNewDate}`) : '',
+        slot._overrideNewTime || '',
+        slot._overrideNewLocation || '',
+      ].filter(Boolean).join(' · ');
+
+      if (targetSummary && slot._overrideNewDate) {
+        const jumpBtn = document.createElement('button');
+        jumpBtn.type = 'button';
+        jumpBtn.className = 'ios-press inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/20 hover:bg-amber-500/30 text-amber-800 dark:text-amber-200 text-[10.5px] font-bold tabular-nums transition';
+        jumpBtn.textContent = `${targetSummary} →`;
+        jumpBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          triggerHaptic('selection');
+          state.selectedDate = slot._overrideNewDate;
+          renderDailyView();
+        });
+        movedWrap.appendChild(jumpBtn);
+      }
+      if (slot._overrideNote) {
+        const noteSpan = document.createElement('span');
+        noteSpan.className = 'text-[11px] font-medium text-amber-700/90 dark:text-amber-300/90 leading-snug';
+        noteSpan.textContent = slot._overrideNote;
+        movedWrap.appendChild(noteSpan);
+      }
+      rightCol.appendChild(movedWrap);
+    } else if (isMovedHere) {
+      const movedInWrap = document.createElement('div');
+      movedInWrap.className = 'mt-1 flex items-center flex-wrap gap-1.5';
+      const movedInBadge = document.createElement('span');
+      movedInBadge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border bg-amber-500/18 text-amber-800 dark:text-amber-200 border-amber-500/35';
+      movedInBadge.textContent = state.lang === 'en' ? 'RESCHEDULED LESSON' : 'DEĞİŞTİRİLMİŞ DERS';
+      movedInWrap.appendChild(movedInBadge);
+
+      const origSummary = [
+        slot._overrideOrigDate ? (state.lang === 'en' ? `From: ${slot._overrideOrigDate}` : `Eski: ${slot._overrideOrigDate}`) : '',
+        slot._overrideOrigTime || '',
+      ].filter(Boolean).join(' · ');
+      if (origSummary) {
+        const origSpan = document.createElement('span');
+        origSpan.className = 'text-[10.5px] font-semibold tabular-nums text-slate-500 dark:text-slate-400 line-through';
+        origSpan.textContent = origSummary;
+        movedInWrap.appendChild(origSpan);
+      }
+      const newDetail = [
+        slot.location ? `${state.lang === 'en' ? 'New Room' : 'Yeni Yer'}: ${slot.location}` : '',
+        slot._overrideNote || '',
+      ].filter(Boolean).join(' · ');
+      if (newDetail) {
+        const detSpan = document.createElement('span');
+        detSpan.className = 'text-[11px] font-bold text-amber-700 dark:text-amber-300 leading-snug';
+        detSpan.textContent = newDetail;
+        movedInWrap.appendChild(detSpan);
+      }
+      rightCol.appendChild(movedInWrap);
+    } else if (isSameDayOverride) {
       const ovWrap = document.createElement('div');
       ovWrap.className = 'mt-1 flex items-center flex-wrap gap-1.5';
       const ovBadge = document.createElement('span');
       ovBadge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30';
-      const ovLbl = slot._overrideLocationChanged
-        ? (state.lang === 'en' ? 'ROOM CHANGED' : 'YER DEĞİŞTİ')
-        : (state.lang === 'en' ? 'UPDATED' : 'DEĞİŞTİRİLDİ');
+      const ovLbl =
+        timeChanged && slot._overrideLocationChanged
+          ? (state.lang === 'en' ? 'TIME & ROOM CHANGED' : 'SAAT & YER DEĞİŞTİ')
+          : timeChanged
+            ? (state.lang === 'en' ? 'TIME CHANGED' : 'SAAT DEĞİŞTİ')
+            : slot._overrideLocationChanged
+              ? (state.lang === 'en' ? 'ROOM CHANGED' : 'YER DEĞİŞTİ')
+              : (state.lang === 'en' ? 'UPDATED' : 'DEĞİŞTİRİLDİ');
       ovBadge.textContent = ovLbl;
       ovWrap.appendChild(ovBadge);
-      const ovDetail = [slot.location, slot._overrideNote].filter(Boolean).join(' · ');
-      if (ovDetail) {
+
+      if (timeChanged && slot._overrideOrigTime) {
+        const oldT = document.createElement('span');
+        oldT.className = 'text-[10.5px] font-medium tabular-nums text-slate-400 dark:text-slate-500 line-through';
+        oldT.textContent = slot._overrideOrigTime;
+        ovWrap.appendChild(oldT);
+      }
+      const newParts = [
+        timeChanged ? `${state.lang === 'en' ? 'New' : 'Yeni'}: ${slot.time}` : '',
+        slot._overrideLocationChanged && slot.location
+          ? `${state.lang === 'en' ? 'New Room' : 'Yeni Yer'}: ${slot.location}`
+          : (!slot._overrideLocationChanged && slot.location ? slot.location : ''),
+        slot._overrideNote || '',
+      ].filter(Boolean);
+      if (newParts.length > 0) {
         const detSpan = document.createElement('span');
-        detSpan.className = 'text-[11px] font-semibold text-amber-700 dark:text-amber-300 leading-snug';
-        detSpan.textContent = ovDetail;
+        detSpan.className = 'text-[11px] font-bold text-amber-700 dark:text-amber-300 leading-snug tabular-nums';
+        detSpan.textContent = newParts.join(' · ');
         ovWrap.appendChild(detSpan);
       }
       rightCol.appendChild(ovWrap);
@@ -3142,16 +3284,64 @@ export function initInonuApp() {
     const rawWithOverrides = dayObj.slots.map((s) => {
       const ov = liveExtras?.getLessonOverrideForSlot ? liveExtras.getLessonOverrideForSlot(dayObj.date, s.slotNo, activeProg) : null;
       if (!ov) return s;
+      const isMovedAway = Boolean(ov.newDate && ov.newDate !== dayObj.date);
+      if (isMovedAway) {
+        return {
+          ...s,
+          _overridden: true,
+          _overrideId: ov.id,
+          _overrideOrigDate: dayObj.date,
+          _overrideOrigSlotNo: s.slotNo,
+          _overrideMovedAway: true,
+          _overrideNewDate: ov.newDate,
+          _overrideNewTime: ov.newTime || s.time,
+          _overrideNewLocation: ov.newLocation || s.location || '',
+          _overrideNote: ov.note || '',
+        };
+      }
       return {
         ...s,
         time: ov.newTime || s.time,
         location: ov.newLocation || s.location || '',
         instructor: ov.newInstructor || s.instructor,
         _overridden: true,
+        _overrideId: ov.id,
+        _overrideOrigDate: dayObj.date,
+        _overrideOrigSlotNo: s.slotNo,
+        _overrideOrigTime: s.time || '',
+        _overrideOrigLocation: s.location || '',
         _overrideLocationChanged: Boolean(ov.newLocation),
         _overrideNote: ov.note || '',
       };
     });
+
+    const movedInRaw = liveExtras?.getMovedOverridesForTargetDate
+      ? liveExtras.getMovedOverridesForTargetDate(dayObj.date, activeProg)
+      : [];
+    const mappedMovedIn = movedInRaw.map((ov: any, mIdx: number) => {
+      const origDay = days.find((d) => d.date === ov.date);
+      const origSlot = origDay?.slots?.find((s) => Number(s.slotNo) === Number(ov.slotNo));
+      return {
+        ...(origSlot || {}),
+        date: dayObj.date,
+        slotNo: origSlot ? origSlot.slotNo : (80 + mIdx),
+        time: ov.newTime || origSlot?.time || '',
+        title: origSlot?.title || (state.lang === 'en' ? `Moved Lesson #${ov.slotNo}` : `Taşınan Ders #${ov.slotNo}`),
+        instructor: ov.newInstructor || origSlot?.instructor || '',
+        location: ov.newLocation || origSlot?.location || '',
+        code: origSlot?.code || '',
+        group: origSlot?.group || '',
+        _overridden: true,
+        _overrideId: ov.id,
+        _overrideMovedHere: true,
+        _overrideOrigDate: ov.date,
+        _overrideOrigSlotNo: ov.slotNo,
+        _overrideOrigTime: origSlot?.time || '',
+        _overrideLocationChanged: Boolean(ov.newLocation),
+        _overrideNote: ov.note || '',
+      };
+    });
+
     const extraForDay = liveExtras?.getExtraLessonsForDate ? liveExtras.getExtraLessonsForDate(dayObj.date, activeProg) : [];
     const mappedExtras = extraForDay.map((ex, eIdx) => ({
       date: dayObj.date,
@@ -3166,16 +3356,45 @@ export function initInonuApp() {
       _extraNote: ex.note || '',
     }));
 
+    const parseSlotStartMinutes = (timeStr, fallbackSlotNo) => {
+      const m = String(timeStr || '').match(/(\d{1,2})[.:](\d{2})/);
+      if (m) {
+        const hh = Number(m[1]);
+        const mm = Number(m[2]);
+        if (Number.isFinite(hh) && Number.isFinite(mm) && hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59) {
+          return hh * 60 + mm;
+        }
+      }
+      const sn = Number(fallbackSlotNo) || 0;
+      if (sn >= 1 && sn <= 4) return 8 * 60 + 30 + (sn - 1) * 55;
+      if (sn >= 5 && sn <= 12) return 13 * 60 + 10 + (sn - 5) * 55;
+      return 24 * 60 + sn;
+    };
+
     const { visibleSlots, hiddenCount } = filterSlotsForGroupPreference(rawWithOverrides);
-    const combinedSlots = [...visibleSlots, ...mappedExtras];
-    const hasMorning = visibleSlots.some((s) => s.slotNo <= 4);
+    const { visibleSlots: visibleMovedIn } = filterSlotsForGroupPreference(mappedMovedIn);
+    const combinedSlots = [...visibleSlots, ...visibleMovedIn, ...mappedExtras]
+      .map((slot, origIdx) => ({
+        slot,
+        origIdx,
+        startMin: parseSlotStartMinutes(slot.time, slot.slotNo),
+      }))
+      .sort((a, b) => {
+        if (a.startMin !== b.startMin) return a.startMin - b.startMin;
+        return a.origIdx - b.origIdx;
+      })
+      .map((entry) => entry.slot);
+
+    const LUNCH_SPLIT_MIN = 12 * 60 + 30;
+    const hasMorning = combinedSlots.some((s) => parseSlotStartMinutes(s.time, s.slotNo) < LUNCH_SPLIT_MIN);
     let lunchInserted = false;
 
     const baseDelay = isTabSwitchRender ? 45 : 0;
     const dailySlideCls = dailyDir > 0 ? 'day-card-slide-next' : (dailyDir < 0 ? 'day-card-slide-prev' : '');
     const frag = document.createDocumentFragment();
     combinedSlots.forEach((slot, idx) => {
-      if (!lunchInserted && hasMorning && slot.slotNo >= 5 && !slot._isExtraLesson) {
+      const slotStartMin = parseSlotStartMinutes(slot.time, slot.slotNo);
+      if (!lunchInserted && hasMorning && slotStartMin >= LUNCH_SPLIT_MIN) {
         lunchInserted = true;
         const prevSlot = dayObj.slots.find((s) => s.slotNo === 4);
         const slot5 = dayObj.slots.find((s) => s.slotNo === 5) || slot;
@@ -4510,131 +4729,9 @@ export function initInonuApp() {
   function renderInfoView() {
     const days = getScheduleDays();
     const loc = I18N[state.lang];
-    const inpMbu = document.getElementById('inpMbuKatilim');
-    const inpAra = document.getElementById('inpAraSinav');
-    const inpTeorik = document.getElementById('inpTeorikSinav');
-    const inpPratik = document.getElementById('inpPratikSinav');
-    const out = document.getElementById('outKurulNotu');
-    const hintEl = document.getElementById('calcKurulHint');
-    const inpKurulOrt = document.getElementById('inpKurulOrt');
-    const inpHedefYil = document.getElementById('inpHedefYil');
-    const btnSyncKurulOrt = document.getElementById('btnSyncKurulOrt');
-    const finalNeedBox = document.getElementById('finalNeedBox');
-
-    if (inpMbu) inpMbu.value = state.calcMbu;
-    if (inpAra) inpAra.value = state.calcAra;
-    if (inpTeorik) inpTeorik.value = state.calcTeorik;
-    if (inpPratik) inpPratik.value = state.calcPratik;
-    if (inpHedefYil) inpHedefYil.value = state.calcHedefYil;
-
-    const clampScore = (v, maxV = 100) => Math.max(0, Math.min(maxV, Number.isFinite(v) ? v : 0));
-
-    const parseOptionalScore = (raw, maxV = 100) => {
-      const trimmed = String(raw || '').trim();
-      if (!trimmed) return null;
-      const parsed = parseFloat(trimmed);
-      return Number.isFinite(parsed) ? clampScore(parsed, maxV) : null;
-    };
-
-    const updateCalc = (fromManualKurulOrt = false) => {
-      const parsedMbu = parseOptionalScore(inpMbu ? inpMbu.value : '', 100);
-      const parsedAra = parseOptionalScore(inpAra ? inpAra.value : '', 100);
-      const parsedTeorik = parseOptionalScore(inpTeorik ? inpTeorik.value : '', 109);
-      const parsedPratik = parseOptionalScore(inpPratik ? inpPratik.value : '', 100);
-
-      const m = parsedMbu !== null ? parsedMbu : state.calcMbu;
-      const a = parsedAra !== null ? parsedAra : state.calcAra;
-      const t = parsedTeorik !== null ? parsedTeorik : state.calcTeorik;
-      const p = parsedPratik !== null ? parsedPratik : state.calcPratik;
-
-      if (parsedMbu !== null) { state.calcMbu = m; saveStore('calcMbu', m); }
-      if (parsedAra !== null) { state.calcAra = a; saveStore('calcAra', a); }
-      if (parsedTeorik !== null) { state.calcTeorik = t; saveStore('calcTeorik', t); }
-      if (parsedPratik !== null) { state.calcPratik = p; saveStore('calcPratik', p); }
-
-      const mbuVal = m > 4 ? (m / 100) * 4 : Math.min(4, m);
-      const araVal = (a / 100) * 13.8;
-      const teorikVal = (t / 109) * 78.2;
-      const pratikVal = p > 4 ? (p / 100) * 4 : Math.min(4, p);
-
-      const kurulScore = mbuVal + araVal + teorikVal + pratikVal;
-      fxRollText(out, kurulScore.toFixed(2));
-
-      const currentWithoutTeorik = mbuVal + araVal + pratikVal;
-      const neededTeorikPoints = Math.max(0, 60 - currentWithoutTeorik);
-      const neededCorrectQuestions = Math.ceil((neededTeorikPoints / 78.2) * 109);
-
-      if (kurulScore >= 60) {
-        hintEl.textContent = loc.calcKurulHintPassed || 'Kurulda 60 barajı aşılıyor.';
-      } else if (neededCorrectQuestions > 109) {
-        hintEl.textContent = loc.calcKurulHintImpossible || 'Kurulda 60 için gereken doğru sayısı 109’u aşıyor.';
-      } else {
-        hintEl.textContent = state.lang === 'en'
-          ? `Need at least ${neededCorrectQuestions} correct answers on Theoretical (out of 109) to reach 60.0.`
-          : `Kurulda 60.0 ortalama için Teorik Sınavda en az ${neededCorrectQuestions} doğru yapmalısın.`;
-      }
-
-      if (!fromManualKurulOrt && state.calcKurulOrt === null) {
-        inpKurulOrt.value = kurulScore.toFixed(2);
-      } else if (!fromManualKurulOrt && inpKurulOrt.value === '' && state.calcKurulOrt !== null) {
-        inpKurulOrt.value = Number(state.calcKurulOrt).toFixed(2);
-      }
-
-      const parsedKurulOrt = parseOptionalScore(inpKurulOrt.value, 100);
-      const parsedHedef = parseOptionalScore(inpHedefYil.value, 100);
-      const kurulOrt = parsedKurulOrt !== null ? parsedKurulOrt : (state.calcKurulOrt !== null ? state.calcKurulOrt : kurulScore);
-      const hedef = parsedHedef !== null ? parsedHedef : state.calcHedefYil;
-      if (parsedHedef !== null) {
-        state.calcHedefYil = hedef;
-        saveStore('calcHedefYil', hedef);
-      }
-
-      if (state.calcKurulOrt !== null) {
-        btnSyncKurulOrt.classList.remove('hidden');
-      } else {
-        btnSyncKurulOrt.classList.add('hidden');
-      }
-
-      const reqFinal = (hedef - kurulOrt * 0.6) / 0.4;
-      const projAt50 = (kurulOrt * 0.6 + 50 * 0.4).toFixed(2);
-
-      finalNeedBox.classList.remove('calc-status-pass', 'calc-status-warn', 'calc-status-fail');
-      if (reqFinal <= 50) {
-        finalNeedBox.classList.add('calc-status-pass');
-        finalNeedBox.textContent = loc.finalStatusEasy(Math.max(0, reqFinal).toFixed(1), projAt50);
-      } else if (reqFinal <= 100) {
-        finalNeedBox.classList.add(reqFinal <= 75 ? 'calc-status-pass' : 'calc-status-warn');
-        finalNeedBox.textContent = loc.finalStatusNeed(reqFinal.toFixed(1), hedef.toFixed(0));
-      } else {
-        finalNeedBox.classList.add('calc-status-fail');
-        finalNeedBox.textContent = loc.finalStatusHard(reqFinal.toFixed(1), hedef.toFixed(0));
-      }
-    };
-
-    if (state.calcKurulOrt !== null) {
-      inpKurulOrt.value = Number(state.calcKurulOrt).toFixed(2);
-    }
-    updateCalc(false);
-
-    if (inpMbu) inpMbu.oninput = () => updateCalc(false);
-    if (inpAra) inpAra.oninput = () => updateCalc(false);
-    if (inpTeorik) inpTeorik.oninput = () => updateCalc(false);
-    if (inpPratik) inpPratik.oninput = () => updateCalc(false);
-    if (inpHedefYil) inpHedefYil.oninput = () => updateCalc(true);
-    if (inpKurulOrt) inpKurulOrt.oninput = () => {
-      const v = parseOptionalScore(inpKurulOrt.value, 100);
-      state.calcKurulOrt = v;
-      saveStore('calcKurulOrt', v);
-      updateCalc(true);
-    };
-    if (btnSyncKurulOrt) btnSyncKurulOrt.onclick = () => {
-      state.calcKurulOrt = null;
-      saveStore('calcKurulOrt', null);
-      updateCalc(false);
-    };
-
     const examsContainer = document.getElementById('examsListContainer');
     const countdownBanner = document.getElementById('examCountdownBanner');
+    if (!examsContainer) return;
     examsContainer.innerHTML = '';
 
     const toMinutes = (t) => {
@@ -7072,17 +7169,24 @@ export function initInonuApp() {
     const container = document.getElementById('dailyAnnouncementsContainer');
     if (!container) return;
     const loc = I18N[state.lang];
+    const isEn = state.lang === 'en';
     container.innerHTML = '';
 
     const session = getActiveAuthSession();
     const studentGroup = state.myMbuGroup || (session ? session.group : '');
+    const studentLab = state.myLabGroup || '';
     const activeProg = state.lang === 'en' ? 'en' : 'tr';
     const isAdminAllPreview = Boolean(session && session.isAdmin && !state.myMbuGroup);
     const nowMs = Date.now();
     const visibleAnns = (activeAnnouncementsList || []).filter((ann) => {
       if (ann.publishAtMs && Number(ann.publishAtMs) > nowMs) return false;
       if (ann.expiresAtMs && Number(ann.expiresAtMs) > 0 && Number(ann.expiresAtMs) <= nowMs) return false;
+      if (ann.targetStudentHash) {
+        if (isAdminAllPreview) return true;
+        return Boolean(session?.hash && session.hash.toLowerCase() === String(ann.targetStudentHash).toLowerCase());
+      }
       if (ann.targetGroup && !isAdminAllPreview && ann.targetGroup !== studentGroup) return false;
+      if (ann.targetLab && !isAdminAllPreview && ann.targetLab !== studentLab) return false;
       if (ann.targetProg && ann.targetProg !== activeProg) return false;
       return true;
     });
@@ -7118,6 +7222,17 @@ export function initInonuApp() {
       const badgeLabel =
         tone === 'urgent' ? loc.adminAnnBadgeUrgent : tone === 'warn' ? loc.adminAnnBadgeWarn : loc.adminAnnBadgeInfo;
 
+      const scopeChips = [];
+      if (ann.targetStudentHash) {
+        scopeChips.push(isEn ? 'Personal' : 'Sana Özel');
+      } else {
+        if (ann.targetGroup) scopeChips.push(`MBU ${ann.targetGroup}`);
+        if (ann.targetLab) scopeChips.push(`LAB ${ann.targetLab}`);
+      }
+      const scopeBadgeHtml = scopeChips.length > 0
+        ? `<span class="px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 shrink-0">${escapeHtml(scopeChips.join(' · '))}</span>`
+        : '';
+
       const card = document.createElement('div');
       card.dataset.annId = String(ann.id || '');
       card.className = `ios-glass ${suppressEntryStagger ? '' : 'ios-stagger-item '}rounded-2xl px-3.5 py-3 space-y-1`;
@@ -7126,14 +7241,15 @@ export function initInonuApp() {
       }
       card.innerHTML = `
         <div class="flex items-center justify-between gap-2">
-          <div class="flex items-center gap-2 min-w-0">
+          <div class="flex items-center gap-1.5 min-w-0 flex-wrap">
             <span class="px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${badgeCls}">${escapeHtml(badgeLabel)}</span>
+            ${scopeBadgeHtml}
             <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">${escapeHtml(ann.title)}</h4>
           </div>
         </div>
         <p class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line">${escapeHtml(ann.message)}</p>
       `;
-      if (session && session.isAdmin) {
+      if (session && (session.isAdmin || canAccessAdminTab('announcements'))) {
         bindAdminLongPress(card, () => openAdminAnnQuickModal(ann));
       }
       container.appendChild(card);
@@ -7196,17 +7312,49 @@ export function initInonuApp() {
       api.setAdminWriteSecret(adminSecret);
     }
 
+    const progRole = !isAdmin
+      ? ((window as any).__INONU_LIVE_EXTRAS__?.getProgramAdminRoleForHash?.(saved.hash) || null)
+      : null;
+    const isProgramAdmin = Boolean(!isAdmin && progRole && progRole.isProgramAdmin);
+    const programAdminProgs = isProgramAdmin && Array.isArray(progRole?.progs) ? progRole.progs : [];
+    const programAdminLockedProg = isProgramAdmin ? (progRole?.lockedProg || '') : '';
+    const programAdminPermissions = isProgramAdmin && progRole?.permissions ? progRole.permissions : undefined;
+
     return {
       hash: saved.hash,
       cloudKey,
       last4: typeof saved.last4 === 'string' ? saved.last4 : '••••',
       group: resolvedGroup,
       prog: resolvedProg,
-      name: saved.name.trim(),
+      name: saved.name.trim().toLocaleUpperCase('tr-TR'),
       source,
       isAdmin,
+      isProgramAdmin,
+      programAdminProgs,
+      programAdminLockedProg,
+      programAdminPermissions,
+      isAssistant: isProgramAdmin,
+      assistantPermissions: programAdminPermissions,
       adminSecret
     };
+  }
+
+  function canAccessAdminTab(tabKey) {
+    const session = getActiveAuthSession();
+    if (!session) return false;
+    if (session.isAdmin) return true;
+    if (!session.isProgramAdmin || !session.programAdminPermissions) return false;
+    if (!tabKey || tabKey === 'hub') return true;
+    const p = session.programAdminPermissions;
+    if (tabKey === 'announcements') return Boolean(p.announcements);
+    if (tabKey === 'cancellations') return Boolean(p.cancellations);
+    if (tabKey === 'materials') return Boolean(p.materials);
+    if (tabKey === 'exams') return Boolean(p.exams);
+    if (tabKey === 'extras-overrides') return Boolean(p.overrides);
+    if (tabKey === 'extras-extra-lessons') return Boolean(p.extraLessons);
+    if (tabKey === 'extras-polls') return Boolean(p.polls);
+    if (tabKey === 'extras-feedback') return Boolean(p.feedback);
+    return false;
   }
 
   function updateAuthSessionSummary() {
@@ -7220,11 +7368,25 @@ export function initInonuApp() {
     const welcomeTextEl = document.getElementById('dailyWelcomeText');
     const welcomeGroupEl = document.getElementById('dailyWelcomeGroupPill');
     const adminCardEl = document.getElementById('adminSettingsCard');
+    const adminCardTitleEl = document.getElementById('adminCardTitle');
+    const adminCardDescEl = document.getElementById('adminCardDesc');
+    const btnOpenAdminEl = document.getElementById('btnOpenAdminModal');
     const loc = I18N[state.lang];
+    const isEn = state.lang === 'en';
     const session = getActiveAuthSession();
 
     if (adminCardEl) {
-      adminCardEl.classList.toggle('hidden', !session || !session.isAdmin);
+      adminCardEl.classList.toggle('hidden', !session || (!session.isAdmin && !session.isProgramAdmin));
+      if (session?.isAdmin) {
+        if (adminCardTitleEl) adminCardTitleEl.textContent = loc.adminCardTitle;
+        if (adminCardDescEl) adminCardDescEl.textContent = loc.adminCardDesc;
+        if (btnOpenAdminEl) btnOpenAdminEl.textContent = loc.adminOpenBtn;
+      } else if (session?.isProgramAdmin) {
+        const progTag = (session.programAdminProgs || []).map((p) => p.toUpperCase()).join(' & ') || 'TR';
+        if (adminCardTitleEl) adminCardTitleEl.textContent = isEn ? `Admin Settings (${progTag})` : `Admin Ayarları (${progTag})`;
+        if (adminCardDescEl) adminCardDescEl.textContent = isEn ? 'Restricted program management tools' : `${progTag} programı için kısıtlı yönetim araçları`;
+        if (btnOpenAdminEl) btnOpenAdminEl.textContent = isEn ? 'Admin Settings' : 'Admin Ayarları';
+      }
     }
 
     if (!session) {
@@ -7251,7 +7413,12 @@ export function initInonuApp() {
     if (descEl) {
       const maskedHtml = `<span class="masked-id-dots">•••••••</span><span class="font-mono font-bold">${escapeHtml(session.last4)}</span>`;
       const groupText = loc.authWelcomeGroupBadge ? loc.authWelcomeGroupBadge(session.group) : `Grup ${session.group}`;
-      const adminTag = session.isAdmin ? ` • ${loc.authAdminPwdBadge}` : '';
+      const progTag = (session.programAdminProgs || []).map((p) => p.toUpperCase()).join('+');
+      const adminTag = session.isAdmin
+        ? ` • ${loc.authAdminPwdBadge}`
+        : session.isProgramAdmin
+          ? ` • ${progTag} ADMIN`
+          : '';
       descEl.innerHTML = session.name
         ? `${escapeHtml(session.name)} • ${maskedHtml} • ${escapeHtml(groupText)}${escapeHtml(adminTag)}`
         : `${maskedHtml} • ${escapeHtml(groupText)}${escapeHtml(adminTag)}`;
@@ -8650,9 +8817,14 @@ export function initInonuApp() {
     editingAnnId: '',
     annTone: 'info',
     annActive: true,
+    annTargetScope: 'group',
     annTargetGroup: '',
+    annTargetLab: '',
     annTargetProg: '',
+    annTargetStudentHash: '',
+    annTargetStudentLabel: '',
     annExpiresAtMs: 0,
+    annPublishAtMs: 0,
     annListFilter: '',
     cancelProg: 'tr',
     cancelDate: '',
@@ -8712,6 +8884,24 @@ export function initInonuApp() {
     list.unshift(item);
     saveAdminHistory(list);
     renderAdminRecentActivity();
+    const uType = String(entry.undoType || '');
+    const cat =
+      uType.includes('slot') || uType.includes('day')
+        ? 'schedule'
+        : uType.includes('ann') || uType.includes('exam')
+          ? 'notice'
+          : 'settings';
+    window.dispatchEvent(
+      new CustomEvent('inonu-record-audit', {
+        detail: {
+          category: cat,
+          actionLabel: item.label,
+          detail: item.sub,
+          undoType: uType ? `legacy_${uType}` : '',
+          undoData: item.undoData,
+        },
+      }),
+    );
   }
   function formatRelativeShort(ts) {
     const diffSec = Math.max(0, Math.floor((Date.now() - Number(ts || 0)) / 1000));
@@ -9015,15 +9205,22 @@ export function initInonuApp() {
   function ensureAdminSecretReady() {
     const api = window.__INONU_AUTH__;
     const session = getActiveAuthSession();
-    if (!api || !session || !session.isAdmin) {
+    if (!api || !session) {
       showToast('Yönetici oturumu aktif değil. Lütfen yönetici numarasıyla tekrar giriş yapın.');
       return '';
     }
-    if (session.adminSecret && typeof api.setAdminWriteSecret === 'function') {
-      api.setAdminWriteSecret(session.adminSecret);
-      return session.adminSecret;
+    if (session.isAdmin) {
+      if (session.adminSecret && typeof api.setAdminWriteSecret === 'function') {
+        api.setAdminWriteSecret(session.adminSecret);
+        return session.adminSecret;
+      }
+      return 'active';
     }
-    return 'active';
+    if ((session.isProgramAdmin || session.isAssistant) && canAccessAdminTab(adminState.activeTab || 'hub')) {
+      return 'active';
+    }
+    showToast('Bu işlem için yetkiniz bulunmuyor.');
+    return '';
   }
 
   const ADMIN_TAB_ORDER = ['announcements', 'materials', 'cancellations', 'exams', 'students', 'site-settings', 'error-logs'];
@@ -9342,10 +9539,31 @@ export function initInonuApp() {
     const isHub = !tabKey || tabKey === 'hub';
     const isEn = state.lang === 'en';
     const loc = I18N[state.lang];
+    const session = getActiveAuthSession();
     const backBtn = document.getElementById('btnAdminBackToHub');
+    const backLbl = document.getElementById('lblAdminBackBtn');
     const brandIcon = document.getElementById('adminHeaderBrandIcon');
     const badgeEl = document.getElementById('adminModalBadge');
     const titleEl = document.getElementById('adminModalTitle');
+
+    const progTag = (session?.programAdminProgs || []).map((p) => p.toUpperCase()).join(' & ') || 'TR';
+    const hubTitle = session?.isAdmin
+      ? loc.adminModalTitle
+      : (isEn ? `Admin Settings (${progTag})` : `Admin Ayarları (${progTag})`);
+
+    if (backLbl) {
+      backLbl.textContent = session?.isAdmin
+        ? (isEn ? 'Manager' : 'Yönetici')
+        : 'Admin';
+    }
+    if (badgeEl) {
+      badgeEl.classList.toggle('hidden', !isHub);
+      if (session?.isAdmin) {
+        badgeEl.textContent = loc.adminModalBadge;
+      } else if (session?.isProgramAdmin) {
+        badgeEl.textContent = `•••••••${session.last4 || '••••'} • ${progTag} ADMİN`;
+      }
+    }
 
     if (backBtn) {
       const wasHidden = backBtn.classList.contains('hidden');
@@ -9361,10 +9579,9 @@ export function initInonuApp() {
       brandIcon.classList.toggle('hidden', !isHub);
       brandIcon.classList.toggle('flex', isHub);
     }
-    if (badgeEl) badgeEl.classList.toggle('hidden', !isHub);
     if (titleEl) {
       const titles = {
-        hub: loc.adminModalTitle,
+        hub: hubTitle,
         announcements: isEn ? 'Announcements' : 'Duyurular',
         cancellations: isEn ? 'Cancellations' : 'Ders İptali',
         materials: isEn ? 'Lesson PDFs' : "Ders PDF'leri",
@@ -9377,8 +9594,10 @@ export function initInonuApp() {
         'extras-overrides': isEn ? 'Lesson Overrides' : 'Saat / Amfi Değişikliği',
         'extras-extra-lessons': isEn ? 'Extra Lessons' : 'Ek / Telafi Ders',
         'extras-banner': isEn ? 'Emergency Banner' : 'Acil / Bakım Bannerı',
+        'extras-program-admins': isEn ? 'TR & EN Admin Settings' : 'Admin Ayarları (TR & EN)',
+        'extras-audit': isEn ? 'Audit Log & Export' : 'İşlem Geçmişi & Excel',
       };
-      const nextTitle = titles[tabKey] || loc.adminModalTitle;
+      const nextTitle = titles[tabKey] || hubTitle;
       if (titleEl.textContent !== nextTitle) {
         titleEl.textContent = nextTitle;
         titleEl.classList.remove('admin-title-swap');
@@ -9406,7 +9625,8 @@ export function initInonuApp() {
   }
 
   function switchAdminTab(tabKey, animate = true) {
-    const nextTab = tabKey || 'hub';
+    const requestedTab = tabKey || 'hub';
+    const nextTab = canAccessAdminTab(requestedTab) ? requestedTab : 'hub';
     const prevTab = adminState.activeTab || 'hub';
     let dir = 'up';
     if (animate && prevTab !== nextTab) {
@@ -9453,12 +9673,33 @@ export function initInonuApp() {
         });
       }
     }
+    const lockedProg = getActiveAuthSession()?.programAdminLockedProg || '';
+    const applyLockedProgBar = (barId, attrName) => {
+      const bar = document.getElementById(barId);
+      if (!bar) return;
+      bar.querySelectorAll(`[${attrName}]`).forEach((btn) => {
+        const val = btn.getAttribute(attrName) || '';
+        const shouldDisable = Boolean(lockedProg && val !== lockedProg);
+        (btn as HTMLButtonElement).disabled = shouldDisable;
+        btn.classList.toggle('opacity-40', shouldDisable);
+        btn.classList.toggle('pointer-events-none', shouldDisable);
+      });
+    };
+
     if (pAnn) {
       pAnn.classList.toggle('hidden', nextTab !== 'announcements');
       if (nextTab === 'announcements') {
+        if (lockedProg) {
+          adminState.annTargetProg = lockedProg;
+          adminState.annListFilter = lockedProg;
+        }
+        applyLockedProgBar('adminAnnTargetProgChips', 'data-ann-target-prog');
+        applyLockedProgBar('adminAnnListFilterChips', 'data-ann-list-filter');
+        syncAdminAnnFormUI(false);
         syncAdminAnnExpiresDisplay();
         syncAdminAnnPublishAtDisplay();
         renderAdminAnnLivePreview();
+        renderAdminAnnouncementsList(false);
         replayAdminPaneEnter(pAnn, dir);
       }
     }
@@ -9466,6 +9707,12 @@ export function initInonuApp() {
     if (pMat) {
       pMat.classList.toggle('hidden', nextTab !== 'materials');
       if (nextTab === 'materials') {
+        if (lockedProg) {
+          adminState.matProg = lockedProg;
+          adminState.matListFilterProg = lockedProg;
+        }
+        applyLockedProgBar('adminMatProgChips', 'data-mat-prog');
+        applyLockedProgBar('adminMatListFilterChips', 'data-mat-list-filter');
         if (adminState.materials.length === 0 && lessonMaterialsMap && Object.keys(lessonMaterialsMap).length > 0) {
           adminState.materials = Object.values(lessonMaterialsMap).flat();
         }
@@ -9480,6 +9727,12 @@ export function initInonuApp() {
     if (pCan) {
       pCan.classList.toggle('hidden', nextTab !== 'cancellations');
       if (nextTab === 'cancellations') {
+        if (lockedProg) {
+          adminState.cancelProg = lockedProg;
+          adminState.cancelListFilterProg = lockedProg;
+        }
+        applyLockedProgBar('adminCancelProgChips', 'data-cancel-prog');
+        applyLockedProgBar('adminCancelledListFilterChips', 'data-cancel-list-filter');
         if (adminState.cancelledLessons.length === 0 && Array.isArray(cancelledLessonsList) && cancelledLessonsList.length > 0) {
           adminState.cancelledLessons = [...cancelledLessonsList];
         }
@@ -9496,6 +9749,10 @@ export function initInonuApp() {
     if (pExm) {
       pExm.classList.toggle('hidden', nextTab !== 'exams');
       if (nextTab === 'exams') {
+        if (lockedProg) {
+          adminState.examProg = lockedProg;
+        }
+        applyLockedProgBar('adminExamProgChips', 'data-exam-prog');
         syncAdminExamFormUI(false);
         renderAdminExamsList();
         replayAdminPaneEnter(pExm, dir);
@@ -10197,6 +10454,65 @@ export function initInonuApp() {
     }, 195);
   }
 
+  function renderAdminAnnStudentResults() {
+    const resEl = document.getElementById('adminAnnStudentResults');
+    const searchInp = document.getElementById('adminAnnStudentSearch') as HTMLInputElement | null;
+    const chipEl = document.getElementById('adminAnnSelectedStudentChip');
+    const clearBtn = document.getElementById('btnAdminAnnClearStudent');
+    if (chipEl) {
+      const hasSel = Boolean(adminState.annTargetStudentHash);
+      chipEl.classList.toggle('hidden', !hasSel);
+      if (hasSel) chipEl.textContent = `Seçili Öğrenci: ${adminState.annTargetStudentLabel || adminState.annTargetStudentHash.slice(0, 8)}`;
+    }
+    if (clearBtn) {
+      clearBtn.classList.toggle('hidden', !adminState.annTargetStudentHash);
+    }
+    if (!resEl) return;
+    const lockedProg = getActiveAuthSession()?.programAdminLockedProg || '';
+    const q = (searchInp?.value || '').trim().toLocaleLowerCase('tr-TR');
+    const all = (adminState.students || []).filter((st) => {
+      if (lockedProg && (st.lang || st.prog || 'tr') !== lockedProg) return false;
+      return true;
+    });
+    const matches = all.filter((st) => {
+      if (!q) return true;
+      const hay = `${st.fullName || ''} ${st.studentId || ''} ${st.last4 || ''} ${st.myMbuGroup || st.group || ''}`.toLocaleLowerCase('tr-TR');
+      return hay.includes(q);
+    }).slice(0, 12);
+
+    if (matches.length === 0) {
+      const digitsOnly = (searchInp?.value || '').replace(/\D+/g, '');
+      if (/^01\d{9}$/.test(digitsOnly)) {
+        resEl.innerHTML = `
+          <button type="button" data-ann-pick-sid="${escapeHtml(digitsOnly)}" class="w-full text-left px-2.5 py-2 rounded-xl bg-blue-500/10 hover:bg-blue-500/20 flex items-center justify-between gap-2 transition">
+            <span class="min-w-0">
+              <span class="block text-xs font-bold text-slate-900 dark:text-white font-mono tabular-nums">${escapeHtml(digitsOnly)}</span>
+              <span class="block text-[10px] text-slate-500 dark:text-slate-400">Öğrenci numarasıyla doğrula ve seç</span>
+            </span>
+            <span class="text-[10.5px] font-bold text-blue-600 dark:text-blue-400 shrink-0">Seç</span>
+          </button>
+        `;
+        return;
+      }
+      resEl.innerHTML = `<p class="text-[11px] text-slate-400 px-1 py-1">${all.length === 0 ? '11 haneli öğrenci numarasını yazarak doğrudan seçebilirsin.' : 'Eşleşen öğrenci bulunamadı.'}</p>`;
+      return;
+    }
+    resEl.innerHTML = matches.map((st) => {
+      const upperName = String(st.fullName || '').trim().toLocaleUpperCase('tr-TR');
+      const sidText = st.studentId ? st.studentId : `•••••••${st.last4 || '••••'}`;
+      const isSelected = adminState.annTargetStudentHash === st.authHash;
+      return `
+        <button type="button" data-ann-pick-student="${escapeHtml(st.authHash)}" class="w-full text-left px-2.5 py-1.5 rounded-xl ${isSelected ? 'bg-blue-500/15 ring-1 ring-blue-500/35' : 'hover:bg-slate-500/10'} flex items-center justify-between gap-2 transition">
+          <span class="min-w-0">
+            <span class="block text-xs font-bold text-slate-900 dark:text-white truncate">${escapeHtml(upperName)}</span>
+            <span class="block text-[10px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">${escapeHtml(sidText)} · ${(st.lang || st.prog || 'tr').toUpperCase()}${st.myMbuGroup || st.group ? ` · MBU ${escapeHtml(st.myMbuGroup || st.group)}` : ''}</span>
+          </span>
+          <span class="text-[10.5px] font-bold ${isSelected ? 'text-blue-600 dark:text-blue-400' : 'text-slate-400'} shrink-0">${isSelected ? 'Seçili' : 'Seç'}</span>
+        </button>
+      `;
+    }).join('');
+  }
+
   function syncAdminAnnFormUI(animateSeg = true) {
     const loc = I18N[state.lang];
     const isEn = state.lang === 'en';
@@ -10205,6 +10521,11 @@ export function initInonuApp() {
     const submitBtn = document.getElementById('btnAdminAnnSubmit');
     const activeToggle = document.getElementById('btnAdminAnnActiveToggle');
     const summaryEl = document.getElementById('lblAdminAnnTargetSummary');
+
+    const lockedProg = getActiveAuthSession()?.programAdminLockedProg || '';
+    if (lockedProg && adminState.annTargetScope !== 'student') {
+      adminState.annTargetProg = lockedProg;
+    }
 
     if (heading) heading.textContent = adminState.editingAnnId ? loc.adminAnnEditTitle : loc.adminAnnNewTitle;
     if (cancelBtn) cancelBtn.classList.toggle('hidden', !adminState.editingAnnId);
@@ -10216,20 +10537,43 @@ export function initInonuApp() {
         : 'ios-press min-h-[32px] px-3 py-1 rounded-full text-[11px] font-semibold ios-pill-control text-slate-500 dark:text-slate-400';
     }
     syncAdminSegmentedControl('adminAnnToneChips', 'adminAnnToneIndicator', 'data-ann-tone', adminState.annTone || 'info', animateSeg);
+
+    const isStudentScope = adminState.annTargetScope === 'student';
+    document.querySelectorAll('[data-ann-target-scope]').forEach((b) => {
+      b.classList.toggle('group-chip-active', (b.getAttribute('data-ann-target-scope') || 'group') === (isStudentScope ? 'student' : 'group'));
+    });
+    const grpBox = document.getElementById('adminAnnGroupScopeBox');
+    const stuBox = document.getElementById('adminAnnStudentScopeBox');
+    if (grpBox) grpBox.classList.toggle('hidden', isStudentScope);
+    if (stuBox) stuBox.classList.toggle('hidden', !isStudentScope);
+
     document.querySelectorAll('[data-ann-target-group]').forEach((b) => {
       const grp = b.getAttribute('data-ann-target-group') || '';
       b.classList.toggle('group-chip-active', grp === (adminState.annTargetGroup || ''));
     });
+    document.querySelectorAll('[data-ann-target-lab]').forEach((b) => {
+      const lab = b.getAttribute('data-ann-target-lab') || '';
+      b.classList.toggle('group-chip-active', lab === (adminState.annTargetLab || ''));
+    });
     syncAdminSegmentedControl('adminAnnTargetProgChips', 'adminAnnTargetProgIndicator', 'data-ann-target-prog', adminState.annTargetProg || '', animateSeg);
+    if (isStudentScope) {
+      renderAdminAnnStudentResults();
+    }
     if (summaryEl) {
-      const parts = [];
-      if (adminState.annTargetProg) parts.push(adminState.annTargetProg.toUpperCase());
-      if (adminState.annTargetGroup) parts.push(`${isEn ? 'Group' : 'Grup'} ${adminState.annTargetGroup}`);
-      summaryEl.textContent = parts.length > 0
-        ? `${isEn ? 'Target' : 'Hedef'}: ${parts.join(' · ')}`
-        : (isEn ? 'Target: All' : 'Hedef: Tümü');
+      if (isStudentScope && adminState.annTargetStudentHash) {
+        summaryEl.textContent = `${isEn ? 'Student' : 'Kişi'}: ${adminState.annTargetStudentLabel || 'Seçili'}`;
+      } else {
+        const parts = [];
+        if (adminState.annTargetProg) parts.push(adminState.annTargetProg.toUpperCase());
+        if (adminState.annTargetGroup) parts.push(`MBU ${adminState.annTargetGroup}`);
+        if (adminState.annTargetLab) parts.push(`LAB ${adminState.annTargetLab}`);
+        summaryEl.textContent = parts.length > 0
+          ? `${isEn ? 'Target' : 'Hedef'}: ${parts.join(' · ')}`
+          : (isEn ? 'Target: All' : 'Hedef: Tümü');
+      }
     }
     syncAdminAnnExpiresDisplay();
+    syncAdminAnnPublishAtDisplay();
     renderAdminAnnLivePreview();
   }
 
@@ -10291,10 +10635,15 @@ export function initInonuApp() {
             ? loc.adminAnnBadgeWarn
             : loc.adminAnnBadgeInfo;
       const statusLabel = ann.active ? loc.adminAnnLive : loc.adminAnnDraft;
-      const targetProgLabel = ann.targetProg ? ann.targetProg.toUpperCase() : 'TR+EN';
-      const targetGroupLabel = ann.targetGroup ? `Grup ${ann.targetGroup}` : '';
-      const metaParts = [statusLabel, targetProgLabel];
-      if (targetGroupLabel) metaParts.push(targetGroupLabel);
+      const metaParts = [statusLabel];
+      if (ann.targetStudentHash) {
+        metaParts.push(`Kişi: ${String(ann.targetStudentLabel || 'Tek Öğrenci').toLocaleUpperCase('tr-TR')}`);
+      } else {
+        const targetProgLabel = ann.targetProg ? ann.targetProg.toUpperCase() : 'TR+EN';
+        metaParts.push(targetProgLabel);
+        if (ann.targetGroup) metaParts.push(`MBU ${ann.targetGroup}`);
+        if (ann.targetLab) metaParts.push(`LAB ${ann.targetLab}`);
+      }
       if (ann.publishAtMs && Number(ann.publishAtMs) > Date.now()) {
         metaParts.push(`🗓 ${formatShortDateTime(Number(ann.publishAtMs))}`);
       }
@@ -10360,8 +10709,12 @@ export function initInonuApp() {
         adminState.editingAnnId = ann.id;
         adminState.annTone = ann.tone;
         adminState.annActive = ann.active;
+        adminState.annTargetScope = ann.targetStudentHash ? 'student' : 'group';
         adminState.annTargetGroup = ann.targetGroup || '';
+        adminState.annTargetLab = ann.targetLab || '';
         adminState.annTargetProg = ann.targetProg || '';
+        adminState.annTargetStudentHash = ann.targetStudentHash || '';
+        adminState.annTargetStudentLabel = ann.targetStudentLabel || '';
         adminState.annExpiresAtMs = Number(ann.expiresAtMs) || 0;
         adminState.annPublishAtMs = Number(ann.publishAtMs) || 0;
         document.getElementById('adminAnnTitleInput').value = ann.title;
@@ -10371,7 +10724,7 @@ export function initInonuApp() {
         const pubInp = document.getElementById('adminAnnPublishAtInput');
         if (pubInp) pubInp.value = formatDateTimeLocalInput(adminState.annPublishAtMs);
         syncAdminAnnPublishAtDisplay();
-        if (ann.targetGroup || ann.targetProg || adminState.annExpiresAtMs > 0 || adminState.annPublishAtMs > 0) {
+        if (ann.targetStudentHash || ann.targetGroup || ann.targetLab || ann.targetProg || adminState.annExpiresAtMs > 0 || adminState.annPublishAtMs > 0) {
           setAdminAnnTargetOpen(true);
         }
         syncAdminAnnFormUI();
@@ -10449,6 +10802,22 @@ export function initInonuApp() {
     };
     adminState.deleteConfirmStudentHash = '';
     syncAdminStudentEditorUI(true);
+    window.dispatchEvent(
+      new CustomEvent('inonu-student-editor-opened', {
+        detail: {
+          authHash: adminState.editingStudent.authHash || '',
+          name: adminState.editingStudent.fullName || '',
+          maskedId: adminState.editingStudent.studentId || `•••••••${adminState.editingStudent.last4 || '••••'}`,
+          last4: adminState.editingStudent.last4 || '••••',
+          mbu: adminState.editingStudent.myMbuGroup || '',
+          lab: adminState.editingStudent.myLabGroup || '',
+          lang: adminState.editingStudent.lang === 'en' ? 'en' : 'tr',
+          active: adminState.editingStudent.active !== false,
+          source: adminState.editingStudent.source || 'allowlist',
+          updatedAtMs: Number(adminState.editingStudent.updatedAtMs) || 0,
+        },
+      }),
+    );
     const card = document.getElementById('adminStudentEditorCard');
     if (card && typeof card.scrollIntoView === 'function') {
       requestAnimationFrame(() => card.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
@@ -10639,7 +11008,7 @@ export function initInonuApp() {
       left.className = 'min-w-0 flex-1 space-y-0.5';
       left.innerHTML = `
         <div class="flex items-center gap-1.5 min-w-0">
-          <p class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">${escapeHtml(st.fullName)}</p>
+          <p class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">${escapeHtml(String(st.fullName || '').trim().toLocaleUpperCase('tr-TR'))}</p>
           <span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-bold shrink-0 ${badgeCls}">${escapeHtml(srcLabel)}</span>
         </div>
         <p class="text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums truncate">${metaParts.join(' · ')}</p>
@@ -11742,7 +12111,7 @@ export function initInonuApp() {
 
   function openAdminModal() {
     const session = getActiveAuthSession();
-    if (!session || !session.isAdmin) return;
+    if (!session || (!session.isAdmin && !session.isProgramAdmin)) return;
     if (session.adminSecret && window.__INONU_AUTH__ && typeof window.__INONU_AUTH__.setAdminWriteSecret === 'function') {
       window.__INONU_AUTH__.setAdminWriteSecret(session.adminSecret);
     }
@@ -11750,7 +12119,16 @@ export function initInonuApp() {
     adminCloudDirty.materials = true;
     adminCloudDirty.cancellations = true;
     adminCloudDirty.students = true;
-    adminState.cancelProg = state.lang === 'en' ? 'en' : 'tr';
+    const lockedProg = session.programAdminLockedProg || '';
+    adminState.cancelProg = lockedProg || (state.lang === 'en' ? 'en' : 'tr');
+    if (lockedProg) {
+      adminState.annTargetProg = lockedProg;
+      adminState.annListFilter = lockedProg;
+      adminState.matProg = lockedProg;
+      adminState.matListFilterProg = lockedProg;
+      adminState.cancelListFilterProg = lockedProg;
+      adminState.examProg = lockedProg;
+    }
     toggleAdminMatPicker(null, false);
     toggleAdminCancelDatePicker(false);
     const sFilterEl = document.getElementById('adminStudentFilterInput');
@@ -12964,18 +13342,91 @@ export function initInonuApp() {
         syncAdminAnnFormUI();
       });
     });
+    document.querySelectorAll('[data-ann-target-scope]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        adminState.annTargetScope = btn.getAttribute('data-ann-target-scope') === 'student' ? 'student' : 'group';
+        if (adminState.annTargetScope === 'student' && adminState.students.length === 0) {
+          void refreshAdminCloudData('students').then(() => renderAdminAnnStudentResults());
+        }
+        syncAdminAnnFormUI();
+      });
+    });
     document.querySelectorAll('[data-ann-target-group]').forEach((btn) => {
       btn.addEventListener('click', () => {
         adminState.annTargetGroup = btn.getAttribute('data-ann-target-group') || '';
         syncAdminAnnFormUI();
       });
     });
-    document.querySelectorAll('[data-ann-target-prog]').forEach((btn) => {
+    document.querySelectorAll('[data-ann-target-lab]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        adminState.annTargetProg = btn.getAttribute('data-ann-target-prog') || '';
+        adminState.annTargetLab = btn.getAttribute('data-ann-target-lab') || '';
         syncAdminAnnFormUI();
       });
     });
+    document.querySelectorAll('[data-ann-target-prog]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const lockedProg = getActiveAuthSession()?.programAdminLockedProg || '';
+        if (lockedProg) {
+          adminState.annTargetProg = lockedProg;
+        } else {
+          adminState.annTargetProg = btn.getAttribute('data-ann-target-prog') || '';
+        }
+        syncAdminAnnFormUI();
+      });
+    });
+    const adminAnnStudentSearch = document.getElementById('adminAnnStudentSearch');
+    if (adminAnnStudentSearch) {
+      adminAnnStudentSearch.addEventListener('input', () => renderAdminAnnStudentResults());
+    }
+    const adminAnnStudentResults = document.getElementById('adminAnnStudentResults');
+    if (adminAnnStudentResults) {
+      adminAnnStudentResults.addEventListener('click', async (e) => {
+        const sidBtn = (e.target as HTMLElement)?.closest?.('[data-ann-pick-sid]');
+        if (sidBtn) {
+          const sid = sidBtn.getAttribute('data-ann-pick-sid') || '';
+          const api = window.__INONU_AUTH__;
+          if (!api || !/^01\d{9}$/.test(sid)) return;
+          try {
+            const verified = await api.verifyStudentId(sid);
+            if (!verified) {
+              showToast('Bu öğrenci numarası kayıtlı listede bulunamadı.');
+              return;
+            }
+            const lockedProg = getActiveAuthSession()?.programAdminLockedProg || '';
+            if (lockedProg && verified.prog !== lockedProg) {
+              showToast(`Sadece ${lockedProg.toUpperCase()} programı öğrencilerini seçebilirsin.`);
+              return;
+            }
+            const hash = await api.hashStudentId(sid);
+            const upperName = String(verified.name || '').trim().toLocaleUpperCase('tr-TR');
+            adminState.annTargetStudentHash = hash;
+            adminState.annTargetStudentLabel = `${upperName} (${sid})`;
+            syncAdminAnnFormUI();
+          } catch {
+            showToast('Öğrenci doğrulanamadı.');
+          }
+          return;
+        }
+        const btn = (e.target as HTMLElement)?.closest?.('[data-ann-pick-student]');
+        if (!btn) return;
+        const hash = btn.getAttribute('data-ann-pick-student') || '';
+        const found = (adminState.students || []).find((st) => st.authHash === hash);
+        if (!found) return;
+        adminState.annTargetStudentHash = found.authHash;
+        const upperName = String(found.fullName || '').trim().toLocaleUpperCase('tr-TR');
+        const idDisp = found.studentId ? found.studentId : `•••${found.last4 || '••••'}`;
+        adminState.annTargetStudentLabel = `${upperName} (${idDisp})`;
+        syncAdminAnnFormUI();
+      });
+    }
+    const btnAdminAnnClearStudent = document.getElementById('btnAdminAnnClearStudent');
+    if (btnAdminAnnClearStudent) {
+      btnAdminAnnClearStudent.addEventListener('click', () => {
+        adminState.annTargetStudentHash = '';
+        adminState.annTargetStudentLabel = '';
+        syncAdminAnnFormUI();
+      });
+    }
     const btnAdminAnnActiveToggle = document.getElementById('btnAdminAnnActiveToggle');
     if (btnAdminAnnActiveToggle) {
       btnAdminAnnActiveToggle.addEventListener('click', () => {
@@ -12989,13 +13440,20 @@ export function initInonuApp() {
         adminState.editingAnnId = '';
         adminState.annTone = 'info';
         adminState.annActive = true;
+        adminState.annTargetScope = 'group';
         adminState.annTargetGroup = '';
-        adminState.annTargetProg = '';
+        adminState.annTargetLab = '';
+        adminState.annTargetProg = getActiveAuthSession()?.programAdminLockedProg || '';
+        adminState.annTargetStudentHash = '';
+        adminState.annTargetStudentLabel = '';
         adminState.annExpiresAtMs = 0;
+        adminState.annPublishAtMs = 0;
         document.getElementById('adminAnnTitleInput').value = '';
         document.getElementById('adminAnnMsgInput').value = '';
         const expInp = document.getElementById('adminAnnExpiresInput');
         if (expInp) expInp.value = '';
+        const pubInp = document.getElementById('adminAnnPublishAtInput');
+        if (pubInp) pubInp.value = '';
         syncAdminAnnFormUI();
       });
     }
@@ -13003,15 +13461,25 @@ export function initInonuApp() {
     // Feature 4 & 5: Expiry Presets, Themed Date/Time Pickers & Live Preview Listeners
     document.querySelectorAll('[data-ann-exp-preset]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const hrs = Number(btn.getAttribute('data-ann-exp-preset') || '0');
+        const rawPreset = btn.getAttribute('data-ann-exp-preset') || '0';
         const expInp = document.getElementById('adminAnnExpiresInput');
-        if (hrs <= 0) {
-          adminState.annExpiresAtMs = 0;
-          if (expInp) expInp.value = '';
-        } else {
-          const targetMs = Date.now() + hrs * 60 * 60 * 1000;
+        if (rawPreset === 'fri18') {
+          const now = new Date();
+          let diff = (5 - now.getDay() + 7) % 7;
+          if (diff === 0 && now.getHours() >= 18) diff = 7;
+          const targetMs = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diff, 18, 0, 0, 0).getTime();
           adminState.annExpiresAtMs = targetMs;
           if (expInp) expInp.value = formatDateTimeLocalInput(targetMs);
+        } else {
+          const hrs = Number(rawPreset);
+          if (hrs <= 0 || Number.isNaN(hrs)) {
+            adminState.annExpiresAtMs = 0;
+            if (expInp) expInp.value = '';
+          } else {
+            const targetMs = Date.now() + hrs * 60 * 60 * 1000;
+            adminState.annExpiresAtMs = targetMs;
+            if (expInp) expInp.value = formatDateTimeLocalInput(targetMs);
+          }
         }
         syncAdminAnnExpiresDisplay();
         renderAdminAnnLivePreview();
@@ -13039,15 +13507,23 @@ export function initInonuApp() {
 
     document.querySelectorAll('[data-ann-pub-preset]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const hrs = Number(btn.getAttribute('data-ann-pub-preset')) || 0;
+        const rawPreset = btn.getAttribute('data-ann-pub-preset') || '0';
         const pubInp = document.getElementById('adminAnnPublishAtInput');
-        if (hrs <= 0) {
-          adminState.annPublishAtMs = 0;
-          if (pubInp) pubInp.value = '';
-        } else {
-          const targetMs = Date.now() + hrs * 60 * 60 * 1000;
+        if (rawPreset === 'tomorrow8') {
+          const now = new Date();
+          const targetMs = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 8, 0, 0, 0).getTime();
           adminState.annPublishAtMs = targetMs;
           if (pubInp) pubInp.value = formatDateTimeLocalInput(targetMs);
+        } else {
+          const hrs = Number(rawPreset) || 0;
+          if (hrs <= 0) {
+            adminState.annPublishAtMs = 0;
+            if (pubInp) pubInp.value = '';
+          } else {
+            const targetMs = Date.now() + hrs * 60 * 60 * 1000;
+            adminState.annPublishAtMs = targetMs;
+            if (pubInp) pubInp.value = formatDateTimeLocalInput(targetMs);
+          }
         }
         syncAdminAnnPublishAtDisplay();
       });
@@ -13738,6 +14214,13 @@ export function initInonuApp() {
         const pubRaw = document.getElementById('adminAnnPublishAtInput')?.value || '';
         const parsedPub = pubRaw ? new Date(pubRaw).getTime() : 0;
         const publishAtMs = parsedPub > 0 && !Number.isNaN(parsedPub) ? parsedPub : 0;
+        const isStudentScope = adminState.annTargetScope === 'student';
+        if (isStudentScope && !adminState.annTargetStudentHash) {
+          showToast(state.lang === 'en' ? 'Please pick a student first.' : 'Lütfen önce bir öğrenci seçin.');
+          return;
+        }
+        const lockedProg = getActiveAuthSession()?.programAdminLockedProg || '';
+        const effTargetProg = isStudentScope ? '' : (lockedProg || adminState.annTargetProg || '');
         const btn = document.getElementById('btnAdminAnnSubmit');
         if (btn) btn.disabled = true;
         try {
@@ -13748,8 +14231,11 @@ export function initInonuApp() {
             message: msgVal,
             tone: adminState.annTone,
             active: adminState.annActive,
-            targetGroup: adminState.annTargetGroup || '',
-            targetProg: adminState.annTargetProg || '',
+            targetGroup: isStudentScope ? '' : (adminState.annTargetGroup || ''),
+            targetLab: isStudentScope ? '' : (adminState.annTargetLab || ''),
+            targetProg: effTargetProg,
+            targetStudentHash: isStudentScope ? adminState.annTargetStudentHash : '',
+            targetStudentLabel: isStudentScope ? adminState.annTargetStudentLabel : '',
             expiresAtMs,
             publishAtMs
           }, secret === 'active' ? undefined : secret);
@@ -13775,8 +14261,12 @@ export function initInonuApp() {
           adminState.editingAnnId = '';
           adminState.annTone = 'info';
           adminState.annActive = true;
+          adminState.annTargetScope = 'group';
           adminState.annTargetGroup = '';
-          adminState.annTargetProg = '';
+          adminState.annTargetLab = '';
+          adminState.annTargetProg = lockedProg || '';
+          adminState.annTargetStudentHash = '';
+          adminState.annTargetStudentLabel = '';
           adminState.annExpiresAtMs = 0;
           adminState.annPublishAtMs = 0;
           document.getElementById('adminAnnTitleInput').value = '';
@@ -14582,7 +15072,7 @@ export function initInonuApp() {
         const secret = ensureAdminSecretReady();
         if (!api || !secret) return;
         const sid = api.normalizeStudentId(document.getElementById('adminAddSid').value);
-        const fullName = document.getElementById('adminAddName').value.trim();
+        const fullName = document.getElementById('adminAddName').value.trim().toLocaleUpperCase('tr-TR');
         if (!/^01\d{9}$/.test(sid)) {
           showToast(loc.authErrFormat);
           return;
@@ -14692,10 +15182,10 @@ export function initInonuApp() {
         if (!api || !secret) return;
         if (!adminState.editingStudent) return;
         const target = { ...adminState.editingStudent };
-        const editedName = document.getElementById('adminEditNameInput').value.trim();
+        const editedName = document.getElementById('adminEditNameInput').value.trim().toLocaleUpperCase('tr-TR');
         const effLang = target.lang === 'en' ? 'en' : 'tr';
         const effLab = target.myLabGroup || '';
-        const finalName = editedName || target.fullName;
+        const finalName = (editedName || String(target.fullName || '')).trim().toLocaleUpperCase('tr-TR');
         const prevStudents = Array.isArray(adminState.students) ? [...adminState.students] : [];
 
         // Optimistic local update: update in adminState.students immediately
@@ -15493,12 +15983,16 @@ export function initInonuApp() {
           hash: s.hash,
           last4: s.last4,
           name: s.name,
+          studentName: s.name,
           group: s.group,
           prog: s.prog,
           isAdmin: Boolean(s.isAdmin),
+          isAssistant: Boolean(s.isAssistant),
+          assistantPermissions: s.assistantPermissions,
         };
       },
       openAuthModal: () => openAuthModal(false),
+      logoutSession: () => signOutStudent(),
       loginWithStudentId: async (studentId: string, adminPassword?: string) => {
         const api = window.__INONU_AUTH__;
         if (!api) return { ok: false, error: 'Auth hazır değil.' };
@@ -15563,6 +16057,10 @@ export function initInonuApp() {
         return { ok: true };
       },
       isAdmin: () => Boolean(getActiveAuthSession()?.isAdmin),
+      isProgramAdmin: () => Boolean(getActiveAuthSession()?.isProgramAdmin),
+      getProgramAdminLockedProg: () => getActiveAuthSession()?.programAdminLockedProg || '',
+      isAssistant: () => Boolean(getActiveAuthSession()?.isProgramAdmin),
+      canAccessAdminTab: (tabKey: string) => canAccessAdminTab(tabKey),
       isSiteLocked: () => isSiteLoginLocked(),
       switchTab: (tabName: string) => switchTab(tabName, true),
       jumpToToday: () => {
@@ -15573,7 +16071,8 @@ export function initInonuApp() {
       openGroupModal: () => openGroupModal(),
       openSettingsMenu: () => openSettingsMenu(),
       openAdminModal: (tabKey?: string) => {
-        if (!getActiveAuthSession()?.isAdmin) return false;
+        const s = getActiveAuthSession();
+        if (!s || (!s.isAdmin && !s.isProgramAdmin)) return false;
         openAdminModal();
         if (tabKey) switchAdminTab(tabKey, false);
         return true;
@@ -15627,6 +16126,42 @@ export function initInonuApp() {
       refreshDailyView: () => {
         lastDailyRenderSig = '';
         if (state.activeTab === 'daily') renderDailyView();
+      },
+      refreshInfoView: () => {
+        if (state.activeTab === 'info') renderInfoView();
+      },
+      refreshAdminStudents: () => {
+        renderAdminStudentsList();
+      },
+      getAdminStudents: () => {
+        return (adminState.students || []).map((st: any) => ({
+          authHash: String(st.authHash || ''),
+          name: String(st.fullName || '').trim().toLocaleUpperCase('tr-TR'),
+          maskedId: st.studentId ? String(st.studentId) : `•••••••${st.last4 || '••••'}`,
+          last4: String(st.last4 || '••••'),
+          mbu: String(st.myMbuGroup || ''),
+          lab: String(st.myLabGroup || ''),
+          lang: st.lang === 'en' ? 'en' : 'tr',
+          active: st.active !== false,
+          source: String(st.source || 'allowlist'),
+          updatedAtMs: Number(st.updatedAtMs) || 0,
+        }));
+      },
+      getEditingStudent: () => {
+        const st = adminState.editingStudent;
+        if (!st) return null;
+        return {
+          authHash: String(st.authHash || ''),
+          name: String(st.fullName || '').trim().toLocaleUpperCase('tr-TR'),
+          maskedId: st.studentId ? String(st.studentId) : `•••••••${st.last4 || '••••'}`,
+          last4: String(st.last4 || '••••'),
+          mbu: String(st.myMbuGroup || ''),
+          lab: String(st.myLabGroup || ''),
+          lang: st.lang === 'en' ? 'en' : 'tr',
+          active: st.active !== false,
+          source: String(st.source || 'allowlist'),
+          updatedAtMs: Number(st.updatedAtMs) || 0,
+        };
       },
       getScheduleDays: (prog?: 'tr' | 'en') => {
         if (prog === 'en') return SCHEDULE_DAYS_EN;
@@ -15772,27 +16307,61 @@ export function initInonuApp() {
       getSlotAdminCancelInfo: (slot: any) => {
         if (!slot) return { isCancelled: false, reason: '' };
         const prog = state.lang === 'en' ? 'en' : 'tr';
-        const info = getCancelledLessonInfo(slot, prog);
+        const effectiveSlot = slot._overrideOrigDate
+          ? { ...slot, date: slot._overrideOrigDate, slotNo: slot._overrideOrigSlotNo || slot.slotNo }
+          : slot;
+        const info = getCancelledLessonInfo(effectiveSlot, prog);
         return {
           isCancelled: Boolean(info),
           reason: info?.reason || '',
         };
       },
+      getSlotAdminOverrideInfo: (slot: any) => {
+        if (!slot) return { hasOverride: false, id: '', summary: '', origDate: '', origSlotNo: 0 };
+        const prog = state.lang === 'en' ? 'en' : 'tr';
+        const origDate = String(slot._overrideOrigDate || slot.date || '');
+        const origSlotNo = Number(slot._overrideOrigSlotNo || slot.slotNo || 0);
+        const liveExtras = (window as any).__INONU_LIVE_EXTRAS__;
+        const ov = liveExtras?.getLessonOverrideForSlot
+          ? liveExtras.getLessonOverrideForSlot(origDate, origSlotNo, prog, true)
+          : null;
+        if (!ov) return { hasOverride: false, id: '', summary: '', origDate, origSlotNo };
+        const summary = [ov.newDate ? `→ ${ov.newDate}` : '', ov.newTime, ov.newLocation].filter(Boolean).join(' · ');
+        return {
+          hasOverride: true,
+          id: ov.id,
+          summary,
+          origDate: ov.date,
+          origSlotNo: ov.slotNo,
+        };
+      },
       runAdminSlotQuickAction: async (
         slot: any,
-        action: 'toggle-cancel' | 'override' | 'add-pdf' | 'announce',
+        action: 'toggle-cancel' | 'override' | 'revert-override' | 'add-pdf' | 'announce',
         reason?: string
       ) => {
         const session = getActiveAuthSession();
-        if (!session || !session.isAdmin || !slot) return false;
+        if (!session || !slot) return false;
+        const requiredTab =
+          action === 'toggle-cancel'
+            ? 'cancellations'
+            : action === 'override' || action === 'revert-override'
+              ? 'extras-overrides'
+              : action === 'add-pdf'
+                ? 'materials'
+                : 'announcements';
+        if (!session.isAdmin && !canAccessAdminTab(requiredTab)) return false;
         const isEn = state.lang === 'en';
         const prog = isEn ? 'en' : 'tr';
+        const effectiveDate = String(slot._overrideOrigDate || slot.date || '');
+        const effectiveSlotNo = Number(slot._overrideOrigSlotNo || slot.slotNo || 0);
+        const effectiveSlot = { ...slot, date: effectiveDate, slotNo: effectiveSlotNo };
 
         if (action === 'toggle-cancel') {
           const api = window.__INONU_AUTH__;
           const secret = ensureAdminSecretReady();
           if (!api || !secret) return false;
-          const existing = getCancelledLessonInfo(slot, prog);
+          const existing = getCancelledLessonInfo(effectiveSlot, prog);
           const secArg = secret === 'active' ? undefined : secret;
           try {
             if (existing) {
@@ -15800,23 +16369,23 @@ export function initInonuApp() {
               applyLoadedCancelledLessonsList(cancelledLessonsList.filter((x) => x.id !== existing.id));
               pushAdminHistory({
                 label: isEn ? 'Lesson restored' : 'Ders geri alındı',
-                sub: `${slot.title} (${slot.date} · ${slot.slotNo}.)`,
+                sub: `${slot.title} (${effectiveDate} · ${effectiveSlotNo}.)`,
                 undoType: 'restore_slot',
-                undoData: { date: slot.date, slotNo: slot.slotNo, targetProg: prog, reason: existing.reason || '' }
+                undoData: { date: effectiveDate, slotNo: effectiveSlotNo, targetProg: prog, reason: existing.reason || '' }
               });
               showToast(isEn ? 'Lesson restored.' : 'Ders iptali kaldırıldı.');
             } else {
               const reasonVal = String(reason || '').trim();
               const saved = await api.saveCancelledLesson({
-                date: slot.date,
-                slotNo: slot.slotNo,
+                date: effectiveDate,
+                slotNo: effectiveSlotNo,
                 targetProg: prog,
                 reason: reasonVal
               }, secArg);
               applyLoadedCancelledLessonsList([...cancelledLessonsList.filter((x) => x.id !== saved.id), saved]);
               pushAdminHistory({
                 label: isEn ? 'Lesson cancelled' : 'Ders iptal edildi',
-                sub: `${slot.title} (${slot.date} · ${slot.slotNo}.)`,
+                sub: `${slot.title} (${effectiveDate} · ${effectiveSlotNo}.)`,
                 undoType: 'cancel_slot',
                 undoData: { id: saved.id }
               });
@@ -15830,8 +16399,27 @@ export function initInonuApp() {
           }
         }
 
+        if (action === 'revert-override') {
+          const liveExtras = (window as any).__INONU_LIVE_EXTRAS__;
+          const ov = liveExtras?.getLessonOverrideForSlot
+            ? liveExtras.getLessonOverrideForSlot(effectiveDate, effectiveSlotNo, prog, true)
+            : null;
+          if (!ov || !liveExtras?.deleteLessonOverride) return false;
+          try {
+            await liveExtras.deleteLessonOverride(ov.id);
+            lastDailyRenderSig = '';
+            if (state.activeTab === 'daily') renderDailyView();
+            showToast(isEn ? 'Lesson change reverted.' : 'Ders değişikliği geri alındı.');
+            return true;
+          } catch (err) {
+            console.warn('Revert override error:', err);
+            showToast(I18N[state.lang].adminSaveErrorToast);
+            return false;
+          }
+        }
+
         if (action === 'override') {
-          (window as any).__INONU_LIVE_EXTRAS__?.openOverrideEditor?.(slot);
+          (window as any).__INONU_LIVE_EXTRAS__?.openOverrideEditor?.(effectiveSlot);
           return true;
         }
 
@@ -15991,6 +16579,27 @@ export function initInonuApp() {
     window.addEventListener('inonu-schedule-extras-changed', () => {
       lastDailyRenderSig = '';
       if (state.activeTab === 'daily') renderDailyView();
+    });
+    window.addEventListener('inonu-score-formula-changed', () => {
+      if (state.activeTab === 'info') renderInfoView();
+    });
+    window.addEventListener('inonu-instructor-overrides-changed', () => {
+      const instModal = document.getElementById('instructorModal');
+      if (instModal && !instModal.classList.contains('hidden') && activeDetailModalMode && activeDetailModalValue) {
+        renderSlotDetailModalContent(activeDetailModalMode, activeDetailModalValue, false);
+      }
+    });
+    window.addEventListener('inonu-undo-legacy-action', (ev: Event) => {
+      const detail = (ev as CustomEvent<{ undoType?: string; undoData?: unknown }>).detail;
+      if (!detail || !detail.undoType) return;
+      void executeAdminHistoryUndo({ id: '', undoType: detail.undoType, undoData: detail.undoData });
+    });
+    window.addEventListener('inonu-cloud-synced', () => {
+      updateAuthSessionSummary();
+    });
+    window.addEventListener('inonu-program-admins-changed', () => {
+      updateAuthSessionSummary();
+      updateAdminHeaderForTab(adminState.activeTab || 'hub');
     });
     setInterval(() => {
       if (document.hidden) return;

@@ -92,7 +92,10 @@ export interface CloudAnnouncement {
   tone: AnnouncementTone;
   active: boolean;
   targetGroup: '' | 'I' | 'II' | 'III' | 'IV' | 'V';
+  targetLab?: '' | '1' | '2';
   targetProg: '' | 'tr' | 'en';
+  targetStudentHash?: string;
+  targetStudentLabel?: string;
   createdAtMs: number;
   updatedAtMs: number;
   expiresAtMs?: number;
@@ -1356,7 +1359,7 @@ async function tryDecryptRosterWithWrappedHex(wrappedHex: string, writeSecret: s
   const entries: DecryptedRosterEntry[] = await Promise.all(
     rawList.map(async ([sid, fullName, group, prog]) => ({
       sid,
-      fullName,
+      fullName: String(fullName || '').trim().toLocaleUpperCase('tr-TR'),
       group: normalizeAssignedGroup(group),
       prog: prog === 'en' ? 'en' : 'tr',
       authHash: hashStudentId(sid),
@@ -2531,6 +2534,9 @@ export async function saveCloudStudentPrefs(
 function mapServerAnnouncement(raw: Record<string, unknown>): CloudAnnouncement {
   const rawExp = Number(raw.expiresAtMs ?? raw.expires_at ?? 0) || 0;
   const rawPub = Number(raw.publishAtMs ?? raw.publish_at ?? 0) || 0;
+  const rawStudentHash = String(raw.targetStudentHash ?? raw.target_student_hash ?? '').trim().toLowerCase();
+  const cleanStudentHash = /^[a-f0-9]{16,64}$/.test(rawStudentHash) ? rawStudentHash : '';
+  const cleanStudentLabel = String(raw.targetStudentLabel ?? raw.target_student_label ?? '').trim().slice(0, 120);
   return {
     id: String(raw.id || ''),
     title: String(raw.title || ''),
@@ -2538,7 +2544,10 @@ function mapServerAnnouncement(raw: Record<string, unknown>): CloudAnnouncement 
     tone: normalizeAnnouncementTone(raw.tone),
     active: Boolean(raw.active === true || raw.active === 1),
     targetGroup: normalizeMbuGroupPref(raw.targetGroup ?? raw.target_group),
+    targetLab: normalizeLabGroupPref(raw.targetLab ?? raw.target_lab),
     targetProg: normalizeLangPref(raw.targetProg ?? raw.target_prog),
+    targetStudentHash: cleanStudentHash,
+    targetStudentLabel: cleanStudentLabel ? cleanStudentLabel.toLocaleUpperCase('tr-TR') : '',
     createdAtMs: Number(raw.createdAtMs ?? raw.created_at) || 0,
     updatedAtMs: Number(raw.updatedAtMs ?? raw.updated_at) || 0,
     expiresAtMs: rawExp > 0 ? rawExp : 0,
@@ -2972,7 +2981,10 @@ export async function saveAnnouncement(
     tone: AnnouncementTone;
     active: boolean;
     targetGroup?: unknown;
+    targetLab?: unknown;
     targetProg?: unknown;
+    targetStudentHash?: unknown;
+    targetStudentLabel?: unknown;
     expiresAtMs?: unknown;
     publishAtMs?: unknown;
   },
@@ -2992,14 +3004,22 @@ export async function saveAnnouncement(
   const now = Date.now();
   const cleanExpires = Math.max(0, Math.floor(Number(input.expiresAtMs) || 0));
   const cleanPublish = Math.max(0, Math.floor(Number(input.publishAtMs) || 0));
+  const rawStudentHash = String(input.targetStudentHash || '').trim().toLowerCase();
+  const cleanStudentHash = /^[a-f0-9]{16,64}$/.test(rawStudentHash) ? rawStudentHash : '';
+  const cleanStudentLabel = cleanStudentHash
+    ? String(input.targetStudentLabel || '').trim().toLocaleUpperCase('tr-TR').slice(0, 120)
+    : '';
   const saved: CloudAnnouncement = {
     id,
     title: cleanTitle,
     message: cleanMessage,
     tone: normalizeAnnouncementTone(input.tone),
     active: Boolean(input.active),
-    targetGroup: normalizeMbuGroupPref(input.targetGroup),
-    targetProg: normalizeLangPref(input.targetProg),
+    targetGroup: cleanStudentHash ? '' : normalizeMbuGroupPref(input.targetGroup),
+    targetLab: cleanStudentHash ? '' : normalizeLabGroupPref(input.targetLab),
+    targetProg: cleanStudentHash ? '' : normalizeLangPref(input.targetProg),
+    targetStudentHash: cleanStudentHash,
+    targetStudentLabel: cleanStudentLabel,
     createdAtMs: now,
     updatedAtMs: now,
     expiresAtMs: cleanExpires,
@@ -3020,7 +3040,10 @@ export async function saveAnnouncement(
     tone: saved.tone,
     active: saved.active,
     targetGroup: saved.targetGroup,
+    targetLab: saved.targetLab || '',
     targetProg: saved.targetProg,
+    targetStudentHash: saved.targetStudentHash || '',
+    targetStudentLabel: saved.targetStudentLabel || '',
     createdAtMs: saved.createdAtMs,
     updatedAtMs: saved.updatedAtMs,
     expiresAtMs: saved.expiresAtMs || 0,
@@ -3043,8 +3066,11 @@ export async function saveAnnouncement(
           message: cleanMessage,
           tone: normalizeAnnouncementTone(input.tone),
           active: Boolean(input.active),
-          targetGroup: normalizeMbuGroupPref(input.targetGroup),
-          targetProg: normalizeLangPref(input.targetProg),
+          targetGroup: saved.targetGroup,
+          targetLab: saved.targetLab || '',
+          targetProg: saved.targetProg,
+          targetStudentHash: saved.targetStudentHash || '',
+          targetStudentLabel: saved.targetStudentLabel || '',
           expiresAtMs: saved.expiresAtMs || 0,
           publishAtMs: saved.publishAtMs || 0,
         }),
@@ -3058,6 +3084,9 @@ export async function saveAnnouncement(
         const s = mapServerAnnouncement(json.announcement);
         if (!s.expiresAtMs && saved.expiresAtMs) s.expiresAtMs = saved.expiresAtMs;
         if (!s.publishAtMs && saved.publishAtMs) s.publishAtMs = saved.publishAtMs;
+        if (!s.targetLab && saved.targetLab) s.targetLab = saved.targetLab;
+        if (!s.targetStudentHash && saved.targetStudentHash) s.targetStudentHash = saved.targetStudentHash;
+        if (!s.targetStudentLabel && saved.targetStudentLabel) s.targetStudentLabel = saved.targetStudentLabel;
         map[s.id] = { ...s, deleted: false };
         writeStaticJson('announcements', map);
         emitLocalTopic('announcements', { action: 'save', id: s.id });
@@ -4136,10 +4165,10 @@ function readAdminDirFullName(authHash: string, dirData: Record<string, unknown>
   const encFullName = dirData.enc_full_name ?? dirData.encFullName;
   if (typeof encFullName === 'string' && encFullName) {
     const dec = decryptDirectoryName(authHash, encFullName);
-    if (dec) return dec;
+    if (dec) return dec.trim().toLocaleUpperCase('tr-TR');
   }
   if (typeof dirData.fullName === 'string' && dirData.fullName) {
-    return dirData.fullName;
+    return dirData.fullName.trim().toLocaleUpperCase('tr-TR');
   }
   return '';
 }
@@ -4162,7 +4191,7 @@ export async function addOrUpdateCustomStudent(
   if (!/^01\d{9}$/.test(sid)) {
     throw new Error('Invalid student ID format.');
   }
-  const cleanName = String(input.fullName || '').trim().slice(0, 120);
+  const cleanName = String(input.fullName || '').trim().toLocaleUpperCase('tr-TR').slice(0, 120);
   if (!cleanName) {
     throw new Error('Student full name is required.');
   }
@@ -4537,11 +4566,12 @@ export async function lookupStudentForAdmin(rawSid: string): Promise<AdminStuden
 
   const rawEncName = (customData?.enc_name ?? customData?.encName) as string | undefined;
   const decryptedCustom = typeof rawEncName === 'string' ? decryptStudentName(sid, rawEncName) : '';
-  const fullName =
+  const fullName = (
     readAdminDirFullName(authHash, dirData) ||
     decryptedCustom ||
     allowMatch?.name ||
-    `Öğrenci •••${last4}`;
+    `ÖĞRENCİ •••${last4}`
+  ).trim().toLocaleUpperCase('tr-TR');
 
   const baseGroup = normalizeAssignedGroup(
     (customData?.group_name as string) || (customData?.group as string) || (dirData?.group_name as string) || (dirData?.group as string) || allowMatch?.group || 'I',
@@ -4705,12 +4735,13 @@ export async function loadAllAdminStudents(adminSecret?: string): Promise<AdminS
       const effectiveLang: 'tr' | 'en' =
         prefs && (prefs.lang === 'en' || prefs.lang === 'tr') ? prefs.lang : baseProg;
 
-      const resolvedName =
+      const resolvedName = (
         (dir && dir.deleted !== 1 ? readAdminDirFullName(authHash, dir) : '') ||
         (custom && custom.deleted !== 1 && typeof custom.enc_name === 'string'
           ? decryptStudentName(entry.sid, custom.enc_name)
           : '') ||
-        entry.fullName;
+        entry.fullName
+      ).trim().toLocaleUpperCase('tr-TR');
 
       results.push({
         authHash,
@@ -4790,10 +4821,11 @@ export async function loadAllAdminStudents(adminSecret?: string): Promise<AdminS
     const effectiveLang: 'tr' | 'en' =
       prefs && (prefs.lang === 'en' || prefs.lang === 'tr') ? prefs.lang : baseProg;
 
-    const resolvedName =
+    const resolvedName = (
       readAdminDirFullName(authHash, dir) ||
       (decryptedSid && typeof custom?.enc_name === 'string' ? decryptStudentName(decryptedSid, custom.enc_name) : '') ||
-      (allowMeta ? `Dönem I •••${last4}` : `Özel Öğrenci •••${last4}`);
+      (allowMeta ? `DÖNEM I •••${last4}` : `ÖZEL ÖĞRENCİ •••${last4}`)
+    ).trim().toLocaleUpperCase('tr-TR');
 
     results.push({
       authHash,
@@ -4913,7 +4945,7 @@ export async function adminSaveStudentSettings(
     encSid = await encryptAdminSid(unlockedRoster.aesKey, effectiveSid).catch(() => '');
   }
 
-  const resolvedName = String(input.fullName || rosterEntry?.fullName || '').trim().slice(0, 120);
+  const resolvedName = String(input.fullName || rosterEntry?.fullName || '').trim().toLocaleUpperCase('tr-TR').slice(0, 120);
   const encName = effectiveSid && resolvedName ? encryptStudentName(effectiveSid, resolvedName) : '';
   const encFullName = resolvedName ? encryptDirectoryName(authHash, resolvedName) : '';
 

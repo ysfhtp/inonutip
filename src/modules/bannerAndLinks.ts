@@ -2,11 +2,13 @@ import { getBridge } from './bridge.ts';
 import {
   getBannerReadCount,
   getLiveStore,
+  isBannerCurrentlyActive,
   subscribeLiveStore,
   trackContentRead,
 } from './liveStore.ts';
 
 let initialized = false;
+let scheduleTimerId: number | null = null;
 
 function escapeHtml(s: string): string {
   return String(s || '')
@@ -32,14 +34,36 @@ export function initBannerAndLinks(): void {
     mainEl.insertBefore(bannerHost, mainEl.firstChild);
   }
 
-  const renderBanner = () => {
-    if (!bannerHost) return;
-    const bridge = getBridge();
-    const isEn = bridge?.getState().lang === 'en';
-    const isAdmin = Boolean(bridge?.isAdmin());
-    const { banner } = getLiveStore();
+  // Remove any legacy targeted alerts host if present
+  document.getElementById('targetedAlertsHost')?.remove();
 
-    if (!banner.active || !banner.text.trim()) {
+  const ensureScheduleTimer = (needsTick: boolean) => {
+    if (needsTick && scheduleTimerId === null) {
+      scheduleTimerId = window.setInterval(() => {
+        renderAll();
+      }, 20_000);
+    } else if (!needsTick && scheduleTimerId !== null) {
+      window.clearInterval(scheduleTimerId);
+      scheduleTimerId = null;
+    }
+  };
+
+  const renderAll = () => {
+    const bridge = getBridge();
+    const appState = bridge?.getState();
+    const isEn = appState?.lang === 'en';
+    const isAdmin = Boolean(bridge?.isAdmin());
+    const store = getLiveStore();
+    const now = Date.now();
+
+    const hasPendingBoundary =
+      store.banner.active &&
+      ((store.banner.startAtMs > now) || (store.banner.endAtMs > now));
+    ensureScheduleTimer(hasPendingBoundary);
+
+    const { banner } = store;
+    if (!bannerHost) return;
+    if (!isBannerCurrentlyActive(banner, now)) {
       bannerHost.classList.add('hidden');
       bannerHost.innerHTML = '';
       return;
@@ -58,9 +82,7 @@ export function initBannerAndLinks(): void {
           ? isEn ? 'NOTICE' : 'UYARI'
           : isEn ? 'URGENT' : 'ACİL';
 
-    // Track unique student view for this banner revision (skips admins automatically)
     void trackContentRead('banner_current', 'banner', banner.updatedAtMs || 1);
-
     const bannerReads = isAdmin ? getBannerReadCount(banner.updatedAtMs) : 0;
 
     bannerHost.classList.remove('hidden');
@@ -92,6 +114,6 @@ export function initBannerAndLinks(): void {
     });
   };
 
-  subscribeLiveStore(renderBanner);
-  window.addEventListener('inonu-ui-sync', renderBanner);
+  subscribeLiveStore(renderAll);
+  window.addEventListener('inonu-ui-sync', renderAll);
 }

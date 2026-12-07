@@ -39,7 +39,9 @@ export function initLivePolls(): void {
     const isEn = lang === 'en';
     const isAdmin = Boolean(bridge?.isAdmin());
 
-    const activePolls = getLiveStore().polls.filter(
+    const store = getLiveStore();
+
+    const activePolls = store.polls.filter(
       (p) => p.active && (!p.targetProg || p.targetProg === lang)
     );
 

@@ -912,6 +912,20 @@ function initStudentSlotContextMenu(): {
     const pdfCount = bridge.getMaterialsCountForSlot(slot);
     const hasInstructor = Boolean(slot.instructor && slot.instructor.trim());
     const isAdmin = bridge.isAdmin();
+    const lockedProg = bridge.getProgramAdminLockedProg?.() || '';
+    const curProg = isEn ? 'en' : 'tr';
+    const progAllowed = isAdmin || !lockedProg || lockedProg === curProg;
+    const canCancel = isAdmin || (progAllowed && Boolean(bridge.canAccessAdminTab?.('cancellations')));
+    const canOverride = isAdmin || (progAllowed && Boolean(bridge.canAccessAdminTab?.('extras-overrides')));
+    const canPdf = isAdmin || (progAllowed && Boolean(bridge.canAccessAdminTab?.('materials')));
+    const canAnn = isAdmin || (progAllowed && Boolean(bridge.canAccessAdminTab?.('announcements')));
+    const hasAnySlotAdmin = isAdmin || canCancel || canOverride || canPdf || canAnn;
+    const cancelInfo = hasAnySlotAdmin && bridge.getSlotAdminCancelInfo
+      ? bridge.getSlotAdminCancelInfo(slot)
+      : { isCancelled: false, reason: '' };
+    const overrideInfo = hasAnySlotAdmin && bridge.getSlotAdminOverrideInfo
+      ? bridge.getSlotAdminOverrideInfo(slot)
+      : { hasOverride: false, id: '', summary: '', origDate: '', origSlotNo: 0 };
 
     const rows: CtxActionRow[] = [];
 
@@ -947,7 +961,35 @@ function initStudentSlotContextMenu(): {
       iconTone: 'text-emerald-600 dark:text-emerald-400',
     });
 
-    if (isAdmin && pdfCount > 0 && bridge.deleteLessonMaterialById) {
+    let addedAdminDivider = false;
+
+    // Direct 1-tap Undo for Cancelled Lesson right on the long-press menu
+    if (canCancel && cancelInfo.isCancelled && bridge.runAdminSlotQuickAction) {
+      rows.push({
+        action: 'admin-toggle-cancel',
+        label: isEn ? 'Undo Cancellation' : 'İptali Geri Al',
+        labelTone: 'text-emerald-600 dark:text-emerald-400',
+        icon: '<svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"/></svg>',
+        iconTone: 'text-emerald-600 dark:text-emerald-400',
+        dividerBefore: true,
+      });
+      addedAdminDivider = true;
+    }
+
+    // Direct 1-tap Undo for Time/Room/Date Override right on the long-press menu
+    if (canOverride && overrideInfo.hasOverride && bridge.runAdminSlotQuickAction) {
+      rows.push({
+        action: 'admin-revert-override',
+        label: isEn ? 'Undo Lesson Change' : 'Değişikliği Geri Al',
+        labelTone: 'text-emerald-600 dark:text-emerald-400',
+        icon: '<svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"/></svg>',
+        iconTone: 'text-emerald-600 dark:text-emerald-400',
+        dividerBefore: !addedAdminDivider,
+      });
+      addedAdminDivider = true;
+    }
+
+    if (canPdf && pdfCount > 0 && bridge.deleteLessonMaterialById) {
       rows.push({
         action: 'admin-delete-pdfs-direct',
         label: isEn ? 'Delete Lesson PDF' : 'PDF Sil',
@@ -955,18 +997,19 @@ function initStudentSlotContextMenu(): {
         labelTone: 'text-rose-600 dark:text-rose-400',
         icon: '<svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>',
         iconTone: 'text-rose-600 dark:text-rose-400',
-        dividerBefore: true,
+        dividerBefore: !addedAdminDivider,
       });
+      addedAdminDivider = true;
     }
 
-    if (isAdmin && bridge.runAdminSlotQuickAction) {
+    if (hasAnySlotAdmin && bridge.runAdminSlotQuickAction) {
       rows.push({
         action: 'admin-subpane',
         label: isEn ? 'Admin Quick Actions' : 'Yönetici İşlemleri',
         labelTone: 'text-amber-600 dark:text-amber-400',
         icon: '<svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>',
         iconTone: 'text-amber-600 dark:text-amber-400',
-        dividerBefore: !(isAdmin && pdfCount > 0 && bridge.deleteLessonMaterialById),
+        dividerBefore: !addedAdminDivider,
       });
     }
 
@@ -980,7 +1023,18 @@ function initStudentSlotContextMenu(): {
     activePane = 'admin';
     confirmDeleteMatId = null;
     const isEn = bridge.getState().lang === 'en';
+    const isAdmin = bridge.isAdmin();
+    const lockedProg = bridge.getProgramAdminLockedProg?.() || '';
+    const curProg = isEn ? 'en' : 'tr';
+    const progAllowed = isAdmin || !lockedProg || lockedProg === curProg;
+    const canCancel = isAdmin || (progAllowed && Boolean(bridge.canAccessAdminTab?.('cancellations')));
+    const canOverride = isAdmin || (progAllowed && Boolean(bridge.canAccessAdminTab?.('extras-overrides')));
+    const canPdf = isAdmin || (progAllowed && Boolean(bridge.canAccessAdminTab?.('materials')));
+    const canAnn = isAdmin || (progAllowed && Boolean(bridge.canAccessAdminTab?.('announcements')));
     const cancelInfo = bridge.getSlotAdminCancelInfo ? bridge.getSlotAdminCancelInfo(slot) : { isCancelled: false, reason: '' };
+    const overrideInfo = bridge.getSlotAdminOverrideInfo
+      ? bridge.getSlotAdminOverrideInfo(slot)
+      : { hasOverride: false, id: '', summary: '', origDate: '', origSlotNo: 0 };
     const isCancelled = cancelInfo.isCancelled;
     const pdfCount = bridge.getMaterialsCountForSlot(slot);
 
@@ -994,7 +1048,7 @@ function initStudentSlotContextMenu(): {
       </div>
     `;
 
-    const reasonInputHtml = !isCancelled
+    const reasonInputHtml = canCancel && !isCancelled
       ? `
         <div class="px-3 pt-2.5 pb-2 border-b border-slate-200/50 dark:border-slate-800/70">
           <input id="iosCtxAdminReasonInput" type="text" maxlength="200" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" value="${escapeHtml(cancelInfo.reason || '')}" placeholder="${isEn ? 'Cancellation note (optional)...' : 'İptal notu (opsiyonel)...'}" class="w-full ios-pill-control rounded-xl px-3 py-2 text-xs font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-rose-500/40" />
@@ -1002,8 +1056,10 @@ function initStudentSlotContextMenu(): {
       `
       : '';
 
-    const adminRows: CtxActionRow[] = [
-      {
+    const adminRows: CtxActionRow[] = [];
+
+    if (canCancel) {
+      adminRows.push({
         action: 'admin-toggle-cancel',
         label: isCancelled
           ? isEn
@@ -1017,23 +1073,41 @@ function initStudentSlotContextMenu(): {
           ? '<svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>'
           : '<svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636"/></svg>',
         iconTone: isCancelled ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400',
-      },
-      {
+      });
+    }
+
+    if (canOverride && overrideInfo.hasOverride) {
+      adminRows.push({
+        action: 'admin-revert-override',
+        label: isEn ? 'Revert Time / Room Change' : 'Saat / Yer Değişikliğini Geri Al',
+        labelTone: 'text-emerald-600 dark:text-emerald-400',
+        icon: '<svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"/></svg>',
+        iconTone: 'text-emerald-600 dark:text-emerald-400',
+      });
+    }
+
+    if (canOverride) {
+      adminRows.push({
         action: 'admin-override',
-        label: isEn ? 'Change Time / Hall' : 'Saat / Amfi Değiştir',
+        label: overrideInfo.hasOverride
+          ? (isEn ? 'Edit Time / Room Change' : 'Değişikliği Düzenle')
+          : (isEn ? 'Change Time / Hall / Day' : 'Saat / Amfi / Gün Değiştir'),
         labelTone: 'text-amber-600 dark:text-amber-400',
         icon: '<svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/></svg>',
         iconTone: 'text-amber-600 dark:text-amber-400',
-      },
-      {
+      });
+    }
+
+    if (canPdf) {
+      adminRows.push({
         action: 'admin-add-pdf',
         label: isEn ? 'Add PDF to This Lesson' : 'Bu Derse PDF Ekle',
         icon: '<svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>',
         iconTone: 'text-slate-600 dark:text-slate-300',
-      },
-    ];
+      });
+    }
 
-    if (pdfCount > 0 && bridge.deleteLessonMaterialById) {
+    if (canPdf && pdfCount > 0 && bridge.deleteLessonMaterialById) {
       adminRows.push({
         action: 'admin-delete-pdfs',
         label: isEn ? 'Delete Lesson PDF' : 'Bu Dersten PDF Sil',
@@ -1044,12 +1118,14 @@ function initStudentSlotContextMenu(): {
       });
     }
 
-    adminRows.push({
-      action: 'admin-announce',
-      label: isEn ? 'Post Announcement for Lesson' : 'Bu Ders İçin Duyuru Geç',
-      icon: '<svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z"/></svg>',
-      iconTone: 'text-slate-600 dark:text-slate-300',
-    });
+    if (canAnn) {
+      adminRows.push({
+        action: 'admin-announce',
+        label: isEn ? 'Post Announcement for Lesson' : 'Bu Ders İçin Duyuru Geç',
+        icon: '<svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z"/></svg>',
+        iconTone: 'text-slate-600 dark:text-slate-300',
+      });
+    }
 
     const animClass = animDir === 'left' ? ' ios-ctx-pane-in-left' : ' ios-ctx-pane-in-right';
     menuEl.innerHTML = `<div class="ios-ctx-pane${animClass}">${headerBarHtml}${reasonInputHtml}${renderRowsHtml(adminRows, isEn)}</div>`;
@@ -1607,6 +1683,17 @@ function initStudentSlotContextMenu(): {
         const reasonVal = (reasonInput?.value || '').trim();
         bridge.triggerHaptic('selection');
         const ok = await bridge.runAdminSlotQuickAction(slot, 'toggle-cancel', reasonVal);
+        adminBusy = false;
+        btn.disabled = false;
+        if (ok) close();
+        return;
+      }
+      if (action === 'admin-revert-override') {
+        if (adminBusy || !bridge.runAdminSlotQuickAction) return;
+        adminBusy = true;
+        btn.disabled = true;
+        bridge.triggerHaptic('selection');
+        const ok = await bridge.runAdminSlotQuickAction(slot, 'revert-override');
         adminBusy = false;
         btn.disabled = false;
         if (ok) close();

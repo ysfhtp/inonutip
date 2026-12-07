@@ -320,7 +320,7 @@ export function verifyStudentId(rawSid: string): StudentAuthMatch | null {
     last4: sid.slice(-4),
     group,
     prog: prog === 'en' ? 'en' : 'tr',
-    name: decryptStudentName(sid, encName),
+    name: decryptStudentName(sid, encName).trim().toLocaleUpperCase('tr-TR'),
     source: 'allowlist',
     isAdmin: sid === ADMIN_STUDENT_ID,
   };

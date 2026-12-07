@@ -5,9 +5,11 @@ import {
   deleteLivePoll,
   deleteStudentFeedback,
   getBannerReadCount,
+  getBannerRuntimeStatus,
   getLessonOverrideForSlot,
   getLiveStore,
   getMaintenanceStatus,
+  getOverrideRuntimeStatus,
   saveEmergencyBanner,
   saveExtraLesson,
   saveLessonOverride,
@@ -158,7 +160,12 @@ export function initAdminExtras(): void {
         </button>
       </div>
     `;
-    hubEl.appendChild(groupWrap);
+    const auditGroup = document.getElementById('adminHubGroupAuditOnly');
+    if (auditGroup && auditGroup.parentElement === hubEl) {
+      hubEl.insertBefore(groupWrap, auditGroup);
+    } else {
+      hubEl.appendChild(groupWrap);
+    }
 
     groupWrap.querySelectorAll<HTMLButtonElement>('[data-admin-hub-open]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -215,7 +222,10 @@ export function initAdminExtras(): void {
         <button type="submit" class="ios-press vibrant-cta-btn w-full min-h-[42px] py-2.5 rounded-2xl text-xs sm:text-sm font-semibold transition">Anketi Yayınla</button>
       </form>
       <div class="space-y-2.5">
-        <h4 class="px-1 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Aktif &amp; Geçmiş Anketler</h4>
+        <div class="flex items-center justify-between gap-2 px-1">
+          <h4 class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Aktif &amp; Geçmiş Anketler</h4>
+          <button id="btnAdminPollsExportCsv" type="button" class="ios-press px-2.5 py-1 rounded-full ios-pill-control text-[10.5px] font-semibold text-blue-600 dark:text-blue-400">CSV İndir</button>
+        </div>
         <div id="adminPollsList" class="space-y-2"></div>
       </div>
     </div>
@@ -253,12 +263,44 @@ export function initAdminExtras(): void {
             </div>
           </div>
         </div>
+        <div class="ios-pill-control rounded-2xl p-2 flex items-center justify-between gap-2">
+          <input id="adminOvNewDateInput" type="hidden" value="" />
+          <button id="btnAdminOvNewDateTrigger" type="button" class="ios-press flex-1 min-w-0 flex items-center justify-between gap-2 px-2 py-1 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200">
+            <span class="flex items-center gap-1.5 min-w-0">
+              <svg class="w-4 h-4 text-amber-500 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/></svg>
+              <span class="text-slate-500 dark:text-slate-400 shrink-0">Yeni Gün:</span>
+              <span id="lblAdminOvNewDate" class="truncate tabular-nums text-amber-700 dark:text-amber-300">Aynı gün (opsiyonel)</span>
+            </span>
+          </button>
+          <button id="btnAdminOvClearNewDate" type="button" class="hidden ios-press px-2.5 py-1 rounded-full bg-rose-500/12 text-rose-600 dark:text-rose-400 text-[10.5px] font-bold shrink-0">Aynı Gün</button>
+        </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <input id="adminOvTimeInput" type="text" maxlength="32" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="Yeni Saat (örn. 14.00-14.50)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40" />
           <input id="adminOvLocationInput" type="text" maxlength="120" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="Yeni Amfi / Yer (örn. Amfi 2)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40" />
         </div>
         <input id="adminOvInstructorInput" type="text" maxlength="140" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="Yeni Öğretim Üyesi (opsiyonel)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40" />
         <input id="adminOvNoteInput" type="text" maxlength="200" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="Kısa not (örn. Derslik değişikliği)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40" />
+        <div class="ios-pill-control rounded-2xl p-2.5 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Zamanlama (Opsiyonel)</span>
+            <button id="btnAdminOvClearSched" type="button" class="ios-press text-[10.5px] font-semibold text-slate-500 hover:text-rose-500">Temizle</button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+            <button id="btnAdminOvStartTrigger" type="button" class="ios-press w-full ios-pill-control rounded-xl px-2.5 py-2 flex items-center justify-between text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+              <span class="text-slate-400">Başlangıç:</span>
+              <span id="lblAdminOvStart" class="tabular-nums truncate">Hemen</span>
+            </button>
+            <button id="btnAdminOvEndTrigger" type="button" class="ios-press w-full ios-pill-control rounded-xl px-2.5 py-2 flex items-center justify-between text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+              <span class="text-slate-400">Bitiş:</span>
+              <span id="lblAdminOvEnd" class="tabular-nums truncate">Süresiz</span>
+            </button>
+          </div>
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <button type="button" data-ov-preset="tomorrow8" class="ios-press px-2.5 py-1 rounded-full ios-pill-control text-[10.5px] font-semibold text-slate-600 dark:text-slate-300">Yarın 08:00</button>
+            <button type="button" data-ov-preset="plus24h" class="ios-press px-2.5 py-1 rounded-full ios-pill-control text-[10.5px] font-semibold text-slate-600 dark:text-slate-300">+24 saat</button>
+            <button type="button" data-ov-preset="fri18" class="ios-press px-2.5 py-1 rounded-full ios-pill-control text-[10.5px] font-semibold text-slate-600 dark:text-slate-300">Cuma 18:00 bitiş</button>
+          </div>
+        </div>
         <button type="submit" class="ios-press vibrant-cta-amber w-full min-h-[42px] py-2.5 rounded-2xl text-xs sm:text-sm font-semibold transition">Değişikliği Kaydet</button>
       </form>
       <div class="space-y-2.5">
@@ -330,6 +372,27 @@ export function initAdminExtras(): void {
           <button type="button" data-banner-tone="info" class="px-3 py-1.5 rounded-full font-medium text-slate-600 dark:text-slate-300 transition-colors">Bilgi</button>
         </div>
         <textarea id="adminBannerTextInput" rows="3" maxlength="280" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="Banner mesajı (örn. Bugün 13.30 sonrası dersler Amfi 2'ye alınmıştır!)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-rose-500/40"></textarea>
+        <div class="ios-pill-control rounded-2xl p-2.5 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">İleri Tarihli Yayın / Otomatik Kaldırma</span>
+            <button id="btnAdminBannerClearSched" type="button" class="ios-press text-[10.5px] font-semibold text-slate-500 hover:text-rose-500">Temizle</button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+            <button id="btnAdminBannerStartTrigger" type="button" class="ios-press w-full ios-pill-control rounded-xl px-2.5 py-2 flex items-center justify-between text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+              <span class="text-slate-400">Başlangıç:</span>
+              <span id="lblAdminBannerStart" class="tabular-nums truncate">Hemen</span>
+            </button>
+            <button id="btnAdminBannerEndTrigger" type="button" class="ios-press w-full ios-pill-control rounded-xl px-2.5 py-2 flex items-center justify-between text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+              <span class="text-slate-400">Bitiş:</span>
+              <span id="lblAdminBannerEnd" class="tabular-nums truncate">Süresiz</span>
+            </button>
+          </div>
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <button type="button" data-banner-preset="tomorrow8" class="ios-press px-2.5 py-1 rounded-full ios-pill-control text-[10.5px] font-semibold text-slate-600 dark:text-slate-300">Yarın 08:00</button>
+            <button type="button" data-banner-preset="plus24h" class="ios-press px-2.5 py-1 rounded-full ios-pill-control text-[10.5px] font-semibold text-slate-600 dark:text-slate-300">+24 saat</button>
+            <button type="button" data-banner-preset="fri18" class="ios-press px-2.5 py-1 rounded-full ios-pill-control text-[10.5px] font-semibold text-slate-600 dark:text-slate-300">Cuma 18:00 bitiş</button>
+          </div>
+        </div>
         <button type="submit" class="ios-press vibrant-cta-rose w-full min-h-[42px] py-2.5 rounded-2xl text-xs sm:text-sm font-semibold transition">Bannerı Güncelle</button>
       </form>
     </div>
@@ -473,21 +536,149 @@ export function initAdminExtras(): void {
     }
   });
 
+  let ovStartAtDraft = 0;
+  let ovEndAtDraft = 0;
+  const ovStartLbl = document.getElementById('lblAdminOvStart');
+  const ovEndLbl = document.getElementById('lblAdminOvEnd');
+
+  const formatQuickDt = (ms: number): string => {
+    if (!ms) return '';
+    const d = new Date(ms);
+    const p = (n: number) => String(n).padStart(2, '0');
+    return `${p(d.getDate())}.${p(d.getMonth() + 1)} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  };
+
+  const toQuickLocalIso = (ms: number): string => {
+    if (!ms) return '';
+    const d = new Date(ms);
+    const p = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+  };
+
+  const computeQuickPresetRange = (preset: string): { startAtMs?: number; endAtMs?: number } => {
+    const now = new Date();
+    if (preset === 'tomorrow8') {
+      const t = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 8, 0, 0, 0);
+      return { startAtMs: t.getTime() };
+    }
+    if (preset === 'plus24h') {
+      return { endAtMs: Date.now() + 24 * 60 * 60 * 1000 };
+    }
+    if (preset === 'fri18') {
+      const day = now.getDay();
+      let diff = (5 - day + 7) % 7;
+      if (diff === 0 && now.getHours() >= 18) diff = 7;
+      const fri = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diff, 18, 0, 0, 0);
+      return { endAtMs: fri.getTime() };
+    }
+    return {};
+  };
+
+  const renderOvScheduleLabels = () => {
+    if (ovStartLbl) ovStartLbl.textContent = ovStartAtDraft > 0 ? formatQuickDt(ovStartAtDraft) : 'Hemen';
+    if (ovEndLbl) ovEndLbl.textContent = ovEndAtDraft > 0 ? formatQuickDt(ovEndAtDraft) : 'Süresiz';
+  };
+
+  document.getElementById('btnAdminOvStartTrigger')?.addEventListener('click', () => {
+    getBridge()?.openDateTimePicker({
+      mode: 'datetime',
+      title: 'Değişiklik Başlangıç Zamanı',
+      initialValue: toQuickLocalIso(ovStartAtDraft || Date.now()),
+      onApply: (val) => {
+        const ms = val ? new Date(val).getTime() : 0;
+        ovStartAtDraft = Number.isFinite(ms) ? ms : 0;
+        renderOvScheduleLabels();
+      },
+    });
+  });
+
+  document.getElementById('btnAdminOvEndTrigger')?.addEventListener('click', () => {
+    getBridge()?.openDateTimePicker({
+      mode: 'datetime',
+      title: 'Değişiklik Otomatik Bitiş Zamanı',
+      initialValue: toQuickLocalIso(ovEndAtDraft || Date.now() + 24 * 3600 * 1000),
+      onApply: (val) => {
+        const ms = val ? new Date(val).getTime() : 0;
+        ovEndAtDraft = Number.isFinite(ms) ? ms : 0;
+        renderOvScheduleLabels();
+      },
+    });
+  });
+
+  document.getElementById('btnAdminOvClearSched')?.addEventListener('click', () => {
+    ovStartAtDraft = 0;
+    ovEndAtDraft = 0;
+    renderOvScheduleLabels();
+    getBridge()?.triggerHaptic('selection');
+  });
+
+  document.querySelectorAll<HTMLButtonElement>('[data-ov-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const r = computeQuickPresetRange(btn.dataset.ovPreset || '');
+      if (r.startAtMs !== undefined) ovStartAtDraft = r.startAtMs;
+      if (r.endAtMs !== undefined) ovEndAtDraft = r.endAtMs;
+      renderOvScheduleLabels();
+      getBridge()?.triggerHaptic('selection');
+    });
+  });
+
+  const ovNewDateInp = document.getElementById('adminOvNewDateInput') as HTMLInputElement;
+  const ovNewDateLbl = document.getElementById('lblAdminOvNewDate');
+  const ovClearNewDateBtn = document.getElementById('btnAdminOvClearNewDate');
+
+  const renderOvNewDateLabel = () => {
+    const val = (ovNewDateInp?.value || '').trim();
+    const isMoved = Boolean(val && val !== ovDateInp.value);
+    if (ovNewDateLbl) {
+      ovNewDateLbl.textContent = isMoved ? `${val} (Başka güne taşınır)` : 'Aynı gün (opsiyonel)';
+    }
+    ovClearNewDateBtn?.classList.toggle('hidden', !isMoved);
+  };
+
+  document.getElementById('btnAdminOvNewDateTrigger')?.addEventListener('click', () => {
+    setOvSlotPickerOpen(false);
+    getBridge()?.openDateTimePicker({
+      mode: 'date',
+      title: 'Dersin Taşınacağı Yeni Gün',
+      initialValue: dmyToIso(ovNewDateInp.value || ovDateInp.value),
+      onApply: (val) => {
+        if (!val) return;
+        const nextDmy = isoToDmy(val);
+        ovNewDateInp.value = nextDmy === ovDateInp.value ? '' : nextDmy;
+        renderOvNewDateLabel();
+      },
+    });
+  });
+
+  ovClearNewDateBtn?.addEventListener('click', () => {
+    ovNewDateInp.value = '';
+    renderOvNewDateLabel();
+    getBridge()?.triggerHaptic('selection');
+  });
+
   const syncOvFieldsFromSelection = () => {
     const dmy = ovDateInp.value;
     const slotNo = Number(ovSlotInp.value) || 0;
-    const existing = getLessonOverrideForSlot(dmy, slotNo, ovProgDraft);
+    const existing = getLessonOverrideForSlot(dmy, slotNo, ovProgDraft, true);
     if (existing) {
+      ovNewDateInp.value = existing.newDate || '';
       ovTimeInp.value = existing.newTime;
       ovLocInp.value = existing.newLocation;
       ovInstInp.value = existing.newInstructor;
       ovNoteInp.value = existing.note;
+      ovStartAtDraft = existing.startAtMs || 0;
+      ovEndAtDraft = existing.endAtMs || 0;
     } else {
+      ovNewDateInp.value = '';
       ovTimeInp.value = '';
       ovLocInp.value = '';
       ovInstInp.value = '';
       ovNoteInp.value = '';
+      ovStartAtDraft = 0;
+      ovEndAtDraft = 0;
     }
+    renderOvNewDateLabel();
+    renderOvScheduleLabels();
   };
 
   const populateOvSlots = (preferredSlotNo?: number) => {
@@ -598,19 +789,74 @@ export function initAdminExtras(): void {
   // ==================== BANNER CONTROLS ====================
   let bannerActiveDraft = false;
   let bannerToneDraft: BannerTone = 'urgent';
+  let bannerStartAtDraft = 0;
+  let bannerEndAtDraft = 0;
   const bannerToggleBtn = document.getElementById('btnAdminBannerToggle')!;
   const bannerTextInp = document.getElementById('adminBannerTextInput') as HTMLTextAreaElement;
+  const bannerStartLbl = document.getElementById('lblAdminBannerStart');
+  const bannerEndLbl = document.getElementById('lblAdminBannerEnd');
+
+  const renderBannerScheduleLabels = () => {
+    if (bannerStartLbl) bannerStartLbl.textContent = bannerStartAtDraft > 0 ? formatQuickDt(bannerStartAtDraft) : 'Hemen';
+    if (bannerEndLbl) bannerEndLbl.textContent = bannerEndAtDraft > 0 ? formatQuickDt(bannerEndAtDraft) : 'Süresiz';
+  };
+
+  document.getElementById('btnAdminBannerStartTrigger')?.addEventListener('click', () => {
+    getBridge()?.openDateTimePicker({
+      mode: 'datetime',
+      title: 'Banner Yayın Başlangıcı',
+      initialValue: toQuickLocalIso(bannerStartAtDraft || Date.now()),
+      onApply: (val) => {
+        const ms = val ? new Date(val).getTime() : 0;
+        bannerStartAtDraft = Number.isFinite(ms) ? ms : 0;
+        renderBannerScheduleLabels();
+      },
+    });
+  });
+
+  document.getElementById('btnAdminBannerEndTrigger')?.addEventListener('click', () => {
+    getBridge()?.openDateTimePicker({
+      mode: 'datetime',
+      title: 'Banner Otomatik Kaldırma',
+      initialValue: toQuickLocalIso(bannerEndAtDraft || Date.now() + 24 * 3600 * 1000),
+      onApply: (val) => {
+        const ms = val ? new Date(val).getTime() : 0;
+        bannerEndAtDraft = Number.isFinite(ms) ? ms : 0;
+        renderBannerScheduleLabels();
+      },
+    });
+  });
+
+  document.getElementById('btnAdminBannerClearSched')?.addEventListener('click', () => {
+    bannerStartAtDraft = 0;
+    bannerEndAtDraft = 0;
+    renderBannerScheduleLabels();
+    getBridge()?.triggerHaptic('selection');
+  });
+
+  document.querySelectorAll<HTMLButtonElement>('[data-banner-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const r = computeQuickPresetRange(btn.dataset.bannerPreset || '');
+      if (r.startAtMs !== undefined) bannerStartAtDraft = r.startAtMs;
+      if (r.endAtMs !== undefined) bannerEndAtDraft = r.endAtMs;
+      renderBannerScheduleLabels();
+      getBridge()?.triggerHaptic('selection');
+    });
+  });
 
   const syncBannerFormFromStore = () => {
     const { banner } = getLiveStore();
     bannerActiveDraft = banner.active;
     bannerToneDraft = banner.tone;
+    bannerStartAtDraft = banner.startAtMs || 0;
+    bannerEndAtDraft = banner.endAtMs || 0;
     bannerToggleBtn.setAttribute('aria-checked', bannerActiveDraft ? 'true' : 'false');
     bannerToggleBtn.classList.toggle('is-on', bannerActiveDraft);
     if (document.activeElement !== bannerTextInp) {
       bannerTextInp.value = banner.text;
     }
     setSegActive('adminBannerToneSeg', 'data-banner-tone', bannerToneDraft);
+    renderBannerScheduleLabels();
     const readTextEl = document.getElementById('adminBannerReadStatText');
     if (readTextEl) {
       const reads = getBannerReadCount(banner.updatedAtMs);
@@ -640,12 +886,25 @@ export function initAdminExtras(): void {
       getBridge()?.showToast('Aktif banner için mesaj yazın.');
       return;
     }
+    if (bannerStartAtDraft > 0 && bannerEndAtDraft > 0 && bannerEndAtDraft <= bannerStartAtDraft) {
+      getBridge()?.showToast('Bitiş zamanı başlangıçtan sonra olmalıdır.');
+      return;
+    }
     await saveEmergencyBanner({
       active: bannerActiveDraft,
       text,
       tone: bannerToneDraft,
+      startAtMs: bannerStartAtDraft,
+      endAtMs: bannerEndAtDraft,
     });
-    getBridge()?.showToast(bannerActiveDraft ? 'Acil banner sabit olarak yayınlandı.' : 'Banner kapatıldı.');
+    const status = getBannerRuntimeStatus(getLiveStore().banner);
+    getBridge()?.showToast(
+      status === 'scheduled'
+        ? 'Banner ileri tarihli olarak planlandı.'
+        : bannerActiveDraft
+          ? 'Acil banner yayınlandı.'
+          : 'Banner kapatıldı.',
+    );
   });
 
   // ==================== MAINTENANCE MODE & SCHEDULED CONTROLS (#9) ====================
@@ -958,6 +1217,11 @@ export function initAdminExtras(): void {
     getBridge()?.showToast('Canlı anket yayınlandı.');
   });
 
+  document.getElementById('btnAdminPollsExportCsv')?.addEventListener('click', () => {
+    getBridge()?.triggerHaptic('selection');
+    window.dispatchEvent(new CustomEvent('inonu-export-csv', { detail: { kind: 'polls' } }));
+  });
+
   // ==================== OVERRIDE FORM ====================
   document.getElementById('adminOverrideForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -967,20 +1231,35 @@ export function initAdminExtras(): void {
       getBridge()?.showToast('Geçerli tarih ve ders saati seçin.');
       return;
     }
-    if (!ovTimeInp.value.trim() && !ovLocInp.value.trim() && !ovInstInp.value.trim() && !ovNoteInp.value.trim()) {
+    const newDateVal = (ovNewDateInp?.value || '').trim();
+    const movedDate = newDateVal && newDateVal !== date ? newDateVal : '';
+    if (!movedDate && !ovTimeInp.value.trim() && !ovLocInp.value.trim() && !ovInstInp.value.trim() && !ovNoteInp.value.trim()) {
       getBridge()?.showToast('En az bir değişiklik alanı doldurun.');
+      return;
+    }
+    if (ovStartAtDraft > 0 && ovEndAtDraft > 0 && ovEndAtDraft <= ovStartAtDraft) {
+      getBridge()?.showToast('Bitiş zamanı başlangıçtan sonra olmalıdır.');
       return;
     }
     await saveLessonOverride({
       date,
       slotNo,
       targetProg: ovProgDraft,
+      newDate: movedDate,
       newTime: ovTimeInp.value.trim(),
       newLocation: ovLocInp.value.trim(),
       newInstructor: ovInstInp.value.trim(),
       note: ovNoteInp.value.trim(),
+      startAtMs: ovStartAtDraft,
+      endAtMs: ovEndAtDraft,
     });
-    getBridge()?.showToast('Ders değişikliği kaydedildi.');
+    getBridge()?.showToast(
+      ovStartAtDraft > Date.now()
+        ? 'Ders değişikliği ileri tarihli planlandı.'
+        : movedDate
+          ? `Ders ${movedDate} tarihine taşındı.`
+          : 'Ders değişikliği kaydedildi.',
+    );
   });
 
   // ==================== EXTRA LESSON FORM ====================
@@ -1035,10 +1314,20 @@ export function initAdminExtras(): void {
     if (cOv) cOv.textContent = String(snap.overrides.length);
     if (cEx) cEx.textContent = String(snap.extraLessons.length);
     if (sBan) {
-      sBan.textContent = snap.banner.active ? 'Aktif' : 'Kapalı';
-      sBan.className = snap.banner.active
-        ? 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-300 shrink-0'
-        : 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-500/12 text-slate-500 dark:text-slate-300 shrink-0';
+      const bStatus = getBannerRuntimeStatus(snap.banner);
+      if (bStatus === 'active') {
+        sBan.textContent = 'Aktif';
+        sBan.className = 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-300 shrink-0';
+      } else if (bStatus === 'scheduled') {
+        sBan.textContent = 'Planlı';
+        sBan.className = 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-500/15 text-blue-600 dark:text-blue-400 shrink-0';
+      } else if (bStatus === 'expired') {
+        sBan.textContent = 'Süresi Doldu';
+        sBan.className = 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 shrink-0';
+      } else {
+        sBan.textContent = 'Kapalı';
+        sBan.className = 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-500/12 text-slate-500 dark:text-slate-300 shrink-0';
+      }
     }
     if (sMaint) {
       const mStatus = getMaintenanceStatus(snap.maintenance);
@@ -1165,17 +1454,29 @@ export function initAdminExtras(): void {
         ovList.innerHTML = `<div class="ios-pill-control rounded-2xl p-4 text-center text-xs text-slate-500 dark:text-slate-400">Aktif ders değişikliği yok.</div>`;
       } else {
         ovList.innerHTML = snap.overrides
-          .map(
-            (o, idx) => `
+          .map((o, idx) => {
+            const oStatus = getOverrideRuntimeStatus(o);
+            const schedTag =
+              oStatus === 'scheduled'
+                ? `<span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-blue-500/15 text-blue-600 dark:text-blue-400">Planlı · ${escapeHtml(formatQuickDt(o.startAtMs))}</span>`
+                : oStatus === 'expired'
+                  ? `<span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-slate-500/15 text-slate-500">Süresi Doldu</span>`
+                  : o.endAtMs > 0
+                    ? `<span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300">Bitiş: ${escapeHtml(formatQuickDt(o.endAtMs))}</span>`
+                    : '';
+            return `
             <div class="ios-pill-control rounded-2xl p-3 flex items-center justify-between gap-2 admin-stagger-item" style="--admin-delay:${Math.min(idx * 40, 280)}ms">
               <div class="min-w-0">
-                <p class="text-xs font-bold text-slate-900 dark:text-white">${escapeHtml(o.date)} • ${o.slotNo}. Ders (${o.targetProg.toUpperCase()})</p>
-                <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${escapeHtml([o.newTime, o.newLocation, o.newInstructor, o.note].filter(Boolean).join(' · '))}</p>
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <p class="text-xs font-bold text-slate-900 dark:text-white">${escapeHtml(o.date)} • ${o.slotNo}. Ders (${o.targetProg.toUpperCase()})</p>
+                  ${schedTag}
+                </div>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${escapeHtml([o.newDate ? `Yeni Gün: ${o.newDate}` : '', o.newTime, o.newLocation, o.newInstructor, o.note].filter(Boolean).join(' · '))}</p>
               </div>
               <button type="button" data-ov-del="${escapeHtml(o.id)}" class="ios-press px-3 py-1 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 text-[11px] font-semibold shrink-0">Kaldır</button>
             </div>
-          `
-          )
+          `;
+          })
           .join('');
       }
     }
@@ -1302,16 +1603,35 @@ export function initAdminExtras(): void {
         replayExtraPaneEnter(el, dir);
       }
     });
+    const applyLockedProgToSeg = (segId: string, attr: string, locked: '' | 'tr' | 'en') => {
+      const seg = document.getElementById(segId);
+      if (!seg) return;
+      seg.querySelectorAll<HTMLButtonElement>(`[${attr}]`).forEach((btn) => {
+        const val = btn.getAttribute(attr) || '';
+        const shouldDisable = Boolean(locked && val !== locked);
+        btn.disabled = shouldDisable;
+        btn.classList.toggle('opacity-40', shouldDisable);
+        btn.classList.toggle('pointer-events-none', shouldDisable);
+      });
+    };
+
+    const lockedProg = getBridge()?.getProgramAdminLockedProg?.() || '';
     if (activeTab === 'extras-overrides') {
+      if (lockedProg) ovProgDraft = lockedProg;
       populateOvSlots();
       setSegActive('adminOvProgSeg', 'data-ov-prog', ovProgDraft);
+      applyLockedProgToSeg('adminOvProgSeg', 'data-ov-prog', lockedProg);
     } else if (activeTab === 'extras-extra-lessons') {
+      if (lockedProg) exProgDraft = lockedProg;
       syncExDateDefault();
       setSegActive('adminExProgSeg', 'data-ex-prog', exProgDraft);
+      applyLockedProgToSeg('adminExProgSeg', 'data-ex-prog', lockedProg);
     } else if (activeTab === 'extras-banner') {
       syncBannerFormFromStore();
     } else if (activeTab === 'extras-polls') {
+      if (lockedProg) pollProgDraft = lockedProg;
       setSegActive('adminPollProgSeg', 'data-poll-prog', pollProgDraft);
+      applyLockedProgToSeg('adminPollProgSeg', 'data-poll-prog', lockedProg);
     } else if (activeTab === 'site-settings') {
       maintDraftDirty = false;
       syncMaintenanceFormFromStore(true);
@@ -1335,26 +1655,33 @@ export function initAdminExtras(): void {
     time?: string;
     location?: string;
     instructor?: string;
+    _overrideOrigDate?: string;
+    _overrideOrigSlotNo?: number;
   }) => {
     const bridge = getBridge();
-    if (!bridge || !bridge.isAdmin()) return;
-    ovProgDraft = bridge.getState().lang === 'en' ? 'en' : 'tr';
+    if (!bridge || !(bridge.isAdmin() || bridge.canAccessAdminTab?.('extras-overrides'))) return;
+    const targetDate = slot._overrideOrigDate || slot.date;
+    const targetSlotNo = slot._overrideOrigSlotNo || slot.slotNo;
+    const lockedProg = bridge.getProgramAdminLockedProg?.() || '';
+    ovProgDraft = lockedProg || (bridge.getState().lang === 'en' ? 'en' : 'tr');
     setSegActive('adminOvProgSeg', 'data-ov-prog', ovProgDraft);
-    ovDateInp.value = slot.date;
+    ovDateInp.value = targetDate;
     bridge.openAdminModal('extras-overrides');
-    populateOvSlots(slot.slotNo);
+    populateOvSlots(targetSlotNo);
     if (!ovTimeInp.value && slot.time) ovTimeInp.placeholder = `Yeni Saat (şu an: ${slot.time})`;
   };
 
   window.addEventListener('inonu-open-override-editor', (ev: Event) => {
     const slot = (ev as CustomEvent).detail;
-    if (slot && slot.date && slot.slotNo) openOverrideForSlot(slot);
+    if (slot && (slot._overrideOrigDate || slot.date) && (slot._overrideOrigSlotNo || slot.slotNo)) {
+      openOverrideForSlot(slot);
+    }
   });
 
   window.__INONU_ADMIN_EXTRAS__ = {
     openPane: (paneKey: string) => {
       const bridge = getBridge();
-      if (!bridge || !bridge.isAdmin()) return;
+      if (!bridge || !(bridge.isAdmin() || bridge.canAccessAdminTab?.(paneKey))) return;
       bridge.openAdminModal(paneKey);
     },
     openOverrideForSlot,

@@ -1,5 +1,12 @@
 import { getBridge } from './bridge.ts';
-import { getLiveStore, getMaintenanceStatus, isMaintenanceCurrentlyActive, subscribeLiveStore } from './liveStore.ts';
+import {
+  getLiveStore,
+  getMaintenanceStatus,
+  getStudentAdminMeta,
+  isMaintenanceCurrentlyActive,
+  isStudentCurrentlyRestricted,
+  subscribeLiveStore,
+} from './liveStore.ts';
 import { hashStudentId, isAdminStudentId, normalizeStudentId } from '../studentAllowlist.ts';
 
 let initialized = false;
@@ -87,6 +94,44 @@ export function initMaintenanceGate(): void {
     </div>
   `;
   document.body.appendChild(overlay);
+
+  // 1b) Student Account Restriction Overlay (never blocks Super Admin)
+  const restrictOverlay = document.createElement('div');
+  restrictOverlay.id = 'studentRestrictionOverlay';
+  restrictOverlay.className = 'maint-overlay hidden';
+  restrictOverlay.setAttribute('aria-hidden', 'true');
+  restrictOverlay.innerHTML = `
+    <div class="maint-card ios-glass" role="dialog" aria-modal="true" aria-labelledby="restrictGateTitle">
+      <div class="maint-icon-wrap !text-rose-600 dark:!text-rose-400">
+        <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
+        </svg>
+      </div>
+      <div class="maint-status-pill !text-rose-700 dark:!text-rose-300">
+        <span id="restrictStatusPill">Erişim Kısıtlaması</span>
+      </div>
+      <h2 id="restrictGateTitle" class="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight mt-2">Hesabınız Geçici Olarak Kısıtlandı</h2>
+      <p id="restrictGateMessage" class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed mt-2 max-w-sm mx-auto">Yönetici tarafından hesabınıza geçici erişim kısıtlaması uygulanmıştır.</p>
+      <div id="restrictCountdownWrap" class="hidden mt-3.5 px-3.5 py-2.5 rounded-2xl ios-pill-control text-center space-y-1 max-w-xs mx-auto">
+        <span id="restrictCountdownLabel" class="block text-[10px] font-bold uppercase tracking-wider text-rose-700 dark:text-rose-300">Kısıtlama Bitişine Kalan</span>
+        <div id="restrictCountdownValue" class="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white tabular-nums tracking-tight">00:00:00</div>
+        <span id="restrictCountdownTarget" class="block text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums"></span>
+      </div>
+      <button id="btnRestrictLogout" type="button" class="ios-press mt-4 px-5 py-2.5 rounded-2xl ios-pill-control text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100">Çıkış Yap</button>
+    </div>
+  `;
+  document.body.appendChild(restrictOverlay);
+  const restrictTitleEl = document.getElementById('restrictGateTitle')!;
+  const restrictMsgEl = document.getElementById('restrictGateMessage')!;
+  const restrictPillEl = document.getElementById('restrictStatusPill')!;
+  const restrictCountdownWrap = document.getElementById('restrictCountdownWrap')!;
+  const restrictCountdownLabel = document.getElementById('restrictCountdownLabel')!;
+  const restrictCountdownVal = document.getElementById('restrictCountdownValue')!;
+  const restrictCountdownTarget = document.getElementById('restrictCountdownTarget')!;
+  document.getElementById('btnRestrictLogout')?.addEventListener('click', () => {
+    getBridge()?.triggerHaptic('selection');
+    getBridge()?.logoutSession?.();
+  });
 
   // 2) Subtle Admin indicator banner inside app when Maintenance Mode is active (so Admin remembers it's ON)
   let adminMaintBar = document.getElementById('maintAdminNoticeHost');
@@ -252,10 +297,16 @@ export function initMaintenanceGate(): void {
     const allowed = isCurrentVisitorAllowed();
     const blocked = isActiveNow && !allowed;
 
-    // Keep 1-second timer running whenever maintenance is scheduled for future OR active with auto-end time
+    const session = bridge?.getSession();
+    const studentMeta = session && !session.isAdmin && session.hash ? getStudentAdminMeta(session.hash) : null;
+    const isRestrictedStudent = Boolean(studentMeta && isStudentCurrentlyRestricted(studentMeta, now));
+    const anyBlocked = blocked || isRestrictedStudent;
+
+    // Keep 1-second timer running whenever maintenance or student restriction has a countdown
     const needsTick =
       (status === 'scheduled' && maintenance.startAtMs > now) ||
-      (status === 'active' && maintenance.endAtMs > now);
+      (status === 'active' && maintenance.endAtMs > now) ||
+      (isRestrictedStudent && Boolean(studentMeta && studentMeta.restrictedUntilMs > now));
     ensureScheduleTicker(needsTick);
 
     // Clear stale bypass hash if maintenance is active and user was removed from whitelist
@@ -283,11 +334,52 @@ export function initMaintenanceGate(): void {
       countdownWrap.classList.add('hidden');
     }
 
-    document.documentElement.classList.toggle('site-maintenance-locked', blocked);
+    // Update Student Restriction Overlay
+    const showRestrictOverlay = isRestrictedStudent && !blocked;
+    if (showRestrictOverlay && studentMeta) {
+      restrictPillEl.textContent = isEn ? 'Account Restricted' : 'Erişim Kısıtlaması';
+      restrictTitleEl.textContent = isEn
+        ? 'Your Account Is Temporarily Restricted'
+        : 'Hesabınız Geçici Olarak Kısıtlandı';
+      restrictMsgEl.textContent =
+        studentMeta.restrictedReason ||
+        (isEn
+          ? 'Your account access has been temporarily paused by the administrator.'
+          : 'Yönetici tarafından hesabınıza geçici erişim kısıtlaması uygulanmıştır.');
+      if (studentMeta.restrictedUntilMs > now) {
+        restrictCountdownWrap.classList.remove('hidden');
+        restrictCountdownLabel.textContent = isEn ? 'Time Remaining' : 'Kısıtlama Bitişine Kalan';
+        restrictCountdownVal.textContent = formatRemainingClock(studentMeta.restrictedUntilMs - now);
+        restrictCountdownTarget.textContent = isEn
+          ? `Ends at ${formatShortDate(studentMeta.restrictedUntilMs)}`
+          : `Bitiş: ${formatShortDate(studentMeta.restrictedUntilMs)}`;
+      } else {
+        restrictCountdownWrap.classList.add('hidden');
+      }
+      if (restrictOverlay.classList.contains('hidden')) {
+        restrictOverlay.classList.remove('hidden');
+        restrictOverlay.setAttribute('aria-hidden', 'false');
+        requestAnimationFrame(() => restrictOverlay.classList.add('is-open'));
+      } else if (!restrictOverlay.classList.contains('is-open')) {
+        restrictOverlay.setAttribute('aria-hidden', 'false');
+        requestAnimationFrame(() => restrictOverlay.classList.add('is-open'));
+      }
+    } else if (!restrictOverlay.classList.contains('hidden') && restrictOverlay.classList.contains('is-open')) {
+      restrictOverlay.classList.remove('is-open');
+      restrictOverlay.setAttribute('aria-hidden', 'true');
+      window.setTimeout(() => {
+        if (!restrictOverlay.classList.contains('is-open')) {
+          restrictOverlay.classList.add('hidden');
+          bridge?.syncModalScrollLock();
+        }
+      }, 230);
+    }
+
+    document.documentElement.classList.toggle('site-maintenance-locked', anyBlocked);
     const appShellIds = ['appHeader', 'headerSpacer', 'appMain', 'appNav'];
     appShellIds.forEach((id) => {
       const el = document.getElementById(id);
-      if (el) el.classList.toggle('maint-hidden-shell', blocked);
+      if (el) el.classList.toggle('maint-hidden-shell', anyBlocked);
     });
 
     if (blocked) {
@@ -312,6 +404,7 @@ export function initMaintenanceGate(): void {
           }
         }, 230);
       }
+      if (showRestrictOverlay) bridge?.syncModalScrollLock();
     }
 
     // Show subtle top notice for Admin / whitelisted user while Maintenance Mode is active or scheduled

@@ -5,6 +5,7 @@ import { initBackNavigation } from './backNavigation.ts';
 import { initLazyModules, scheduleDeferredEnhancements } from './lazyLoaders.ts';
 import { initAdminErrorLogsUI } from './errorMonitor.ts';
 import { initQuotaMonitor } from './quotaMonitor.ts';
+import { initAdminPowerSuiteRuntime } from './adminPowerSuite.ts';
 
 export function initModularMenus(): void {
   initLiveStore();
@@ -13,6 +14,7 @@ export function initModularMenus(): void {
     initBackNavigation();
     initAdminErrorLogsUI();
     initQuotaMonitor();
+    initAdminPowerSuiteRuntime();
     initLazyModules();
     scheduleDeferredEnhancements();
   });

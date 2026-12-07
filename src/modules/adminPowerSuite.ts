@@ -1,0 +1,909 @@
+import { getBridge, type AdminStudentRecord } from './bridge.ts';
+import { hashStudentId, normalizeStudentId, verifyStudentId } from '../studentAllowlist.ts';
+import {
+  addProgramAdmin,
+  clearAuditLog,
+  getLiveStore,
+  getProgramAdminsConfig,
+  getStudentAdminMeta,
+  isStudentCurrentlyRestricted,
+  recordAuditEntry,
+  removeProgramAdmin,
+  saveProgramAdminPermissions,
+  saveStudentAdminMeta,
+  subscribeLiveStore,
+  undoAuditEntry,
+  type AuditLogEntry,
+  type ProgramAdminPermissions,
+} from './liveStore.ts';
+
+let runtimeInitialized = false;
+let uiInitialized = false;
+
+function escapeHtml(s: string): string {
+  return String(s || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function toUpperTr(s: string): string {
+  return String(s || '').trim().toLocaleUpperCase('tr-TR');
+}
+
+function formatDtShort(ms: number): string {
+  if (!ms) return '—';
+  const d = new Date(ms);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+// ==================== SAFE EXCEL CSV EXPORT (UTF-8 BOM + FORMULA INJECTION GUARD) ====================
+
+function escapeCsvCell(raw: unknown): string {
+  let str = String(raw ?? '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  if (/^[=+\-@\t]/.test(str)) {
+    str = `'${str}`;
+  }
+  if (/[",\n;]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+function downloadCsvFile(filename: string, headers: string[], rows: Array<Array<unknown>>): void {
+  const lines = [
+    headers.map(escapeCsvCell).join(';'),
+    ...rows.map((r) => r.map(escapeCsvCell).join(';')),
+  ];
+  const blob = new Blob([`\uFEFF${lines.join('\r\n')}`], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+export function exportCsvByKind(kind: 'students' | 'polls' | 'audit'): void {
+  const bridge = getBridge();
+  const store = getLiveStore();
+  const stamp = new Date().toISOString().slice(0, 10);
+
+  if (kind === 'students') {
+    const list = bridge?.getAdminStudents?.() || [];
+    if (list.length === 0) {
+      bridge?.showToast('Dışa aktarılacak öğrenci listesi henüz yüklenmedi.');
+      return;
+    }
+    const cfg = getProgramAdminsConfig();
+    const trSet = new Set(cfg.trAdmins.map((a) => a.authHash));
+    const enSet = new Set(cfg.enAdmins.map((a) => a.authHash));
+    const headers = [
+      'Ad Soyad',
+      'Öğrenci No (Maskeli)',
+      'Program',
+      'MBU Grubu',
+      'LAB Grubu',
+      'Hesap Durumu',
+      'Admin Yetkisi',
+      'Kısıtlama',
+      'Yönetici Notu',
+    ];
+    const rows = list.map((s) => {
+      const meta = getStudentAdminMeta(s.authHash);
+      const restrictedNow = isStudentCurrentlyRestricted(meta);
+      const roles: string[] = [];
+      if (trSet.has(s.authHash)) roles.push('TR Admin');
+      if (enSet.has(s.authHash)) roles.push('EN Admin');
+      return [
+        toUpperTr(s.name || ''),
+        s.maskedId || '',
+        (s.lang || 'tr').toUpperCase(),
+        s.mbu || 'Tümü',
+        s.lab || 'Tümü',
+        s.active === false ? 'Pasif' : 'Aktif',
+        roles.length > 0 ? roles.join(' + ') : 'Öğrenci',
+        restrictedNow
+          ? meta.restrictedUntilMs > 0
+            ? `Kısıtlı (${formatDtShort(meta.restrictedUntilMs)})`
+            : 'Kısıtlı (Süresiz)'
+          : 'Normal',
+        meta.adminNote || '',
+      ];
+    });
+    downloadCsvFile(`inonu-tip-ogrenciler-${stamp}.csv`, headers, rows);
+    bridge?.showToast(`${rows.length} öğrenci Excel (CSV) olarak indirildi.`);
+    return;
+  }
+
+  if (kind === 'polls') {
+    if (store.polls.length === 0) {
+      bridge?.showToast('Dışa aktarılacak anket bulunamadı.');
+      return;
+    }
+    const headers = ['Anket ID', 'Durum', 'Program', 'Soru', 'Seçenek', 'Oy Sayısı', 'Yüzde (%)', 'Toplam Oy'];
+    const rows: Array<Array<unknown>> = [];
+    store.polls.forEach((p) => {
+      const total = p.counts.reduce((acc, c) => acc + (Number(c) || 0), 0);
+      p.options.forEach((opt, i) => {
+        const cnt = Number(p.counts[i]) || 0;
+        const pct = total > 0 ? ((cnt / total) * 100).toFixed(1) : '0.0';
+        rows.push([
+          p.id,
+          p.active ? 'Aktif' : 'Kapalı',
+          p.targetProg ? p.targetProg.toUpperCase() : 'TR+EN',
+          p.question,
+          opt,
+          cnt,
+          pct,
+          total,
+        ]);
+      });
+    });
+    downloadCsvFile(`inonu-tip-anketler-${stamp}.csv`, headers, rows);
+    bridge?.showToast('Anket sonuçları Excel (CSV) olarak indirildi.');
+    return;
+  }
+
+  if (kind === 'audit') {
+    if (store.auditLog.length === 0) {
+      bridge?.showToast('İşlem geçmişinde kayıt bulunmuyor.');
+      return;
+    }
+    const headers = ['Tarih / Saat', 'Yapan Kişi', 'Rol', 'Kategori', 'İşlem', 'Detay', 'Geri Alındı'];
+    const rows = store.auditLog.map((e) => [
+      formatDtShort(e.ts),
+      toUpperTr(e.actorName),
+      e.actorRole === 'assistant' ? 'Program Admini' : 'Yönetici',
+      e.category,
+      e.actionLabel,
+      e.detail,
+      e.undone ? 'Evet' : 'Hayır',
+    ]);
+    downloadCsvFile(`inonu-tip-islem-gecmisi-${stamp}.csv`, headers, rows);
+    bridge?.showToast('İşlem geçmişi Excel (CSV) olarak indirildi.');
+  }
+}
+
+export function initAdminPowerSuiteRuntime(): void {
+  if (runtimeInitialized) return;
+  runtimeInitialized = true;
+
+  window.addEventListener('inonu-record-audit', (ev: Event) => {
+    const detail = (ev as CustomEvent<{
+      category: AuditLogEntry['category'];
+      actionLabel: string;
+      detail: string;
+      undoType?: string;
+      undoData?: Record<string, unknown> | null;
+    }>).detail;
+    if (detail && detail.actionLabel) {
+      void recordAuditEntry(detail);
+    }
+  });
+
+  window.addEventListener('inonu-export-csv', (ev: Event) => {
+    const detail = (ev as CustomEvent<{ kind?: 'students' | 'polls' | 'audit' }>).detail;
+    if (detail?.kind) {
+      exportCsvByKind(detail.kind);
+    }
+  });
+}
+
+// ==================== ADMIN POWER SUITE UI ====================
+
+const POWER_PANE_IDS: Record<string, string> = {
+  'extras-program-admins': 'adminPaneExtrasProgramAdmins',
+  'extras-audit': 'adminPaneExtrasAudit',
+};
+
+const PROGRAM_ADMIN_PERM_META: Array<{
+  key: keyof ProgramAdminPermissions;
+  title: string;
+  desc: string;
+}> = [
+  { key: 'announcements', title: 'Duyurular', desc: 'Kendi programına duyuru yayınla, hedefle ve zamanla' },
+  { key: 'cancellations', title: 'Ders İptali', desc: 'Kendi programındaki dersleri iptal et veya geri al' },
+  { key: 'materials', title: "Ders PDF'leri", desc: 'Ders materyali / PDF yükle ve düzenle' },
+  { key: 'exams', title: 'Sınav Geri Sayımı', desc: 'Sınav tarih, saat ve notlarını yönet' },
+  { key: 'overrides', title: 'Saat / Amfi Değişikliği', desc: 'Ders gün, saat veya amfisini değiştir' },
+  { key: 'extraLessons', title: 'Ek / Telafi Ders', desc: 'Programa ek veya telafi ders ekle' },
+  { key: 'polls', title: 'Canlı Anketler', desc: 'Kendi programına anket aç ve kapat' },
+  { key: 'feedback', title: 'Temsilciye İlet', desc: 'Öğrenci taleplerini gör ve yanıtla' },
+];
+
+function replayPaneEnter(el: HTMLElement, dir: string): void {
+  el.classList.remove('admin-pane-enter', 'admin-pane-enter-right', 'admin-pane-enter-left');
+  void el.offsetWidth;
+  if (dir === 'right') el.classList.add('admin-pane-enter-right');
+  else if (dir === 'left') el.classList.add('admin-pane-enter-left');
+  else el.classList.add('admin-pane-enter');
+}
+
+export function initAdminPowerSuiteUI(): void {
+  if (uiInitialized) return;
+  const hubPane = document.getElementById('adminPaneHub');
+  const scrollBody = document.getElementById('adminModalScrollBody');
+  if (!hubPane || !scrollBody) return;
+  uiInitialized = true;
+
+  // 1) Inject "TR & EN Admin Ayarları" row into "Öğrenciler & Sistem" group (Super Admin only)
+  if (!document.getElementById('btnHubProgramAdmins')) {
+    const studentsHubRow = hubPane.querySelector<HTMLElement>('[data-admin-hub-open="students"]');
+    const systemCard = studentsHubRow?.parentElement;
+    if (systemCard) {
+      const btn = document.createElement('button');
+      btn.id = 'btnHubProgramAdmins';
+      btn.type = 'button';
+      btn.setAttribute('data-admin-hub-open', 'extras-program-admins');
+      btn.className = 'admin-hub-row w-full px-3.5 py-3 flex items-center gap-3 text-left border-t border-slate-200/60 dark:border-slate-800/80';
+      btn.innerHTML = `
+        <span class="w-9 h-9 rounded-xl bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+          <svg class="w-4.5 h-4.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
+        </span>
+        <div class="min-w-0 flex-1">
+          <span class="block text-sm font-bold text-slate-900 dark:text-white leading-tight truncate">Admin Ayarları (TR &amp; EN)</span>
+          <span class="block text-[11.5px] text-slate-500 dark:text-slate-400 truncate mt-0.5">Türkçe ve İngilizce admin atama ve kısıtlı yetkiler</span>
+        </div>
+        <span id="countHubProgramAdmins" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 tabular-nums shrink-0">0</span>
+        <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+      `;
+      btn.addEventListener('click', () => {
+        getBridge()?.triggerHaptic('selection');
+        getBridge()?.switchAdminTab('extras-program-admins', true);
+      });
+      if (studentsHubRow && studentsHubRow.nextSibling) {
+        systemCard.insertBefore(btn, studentsHubRow.nextSibling);
+      } else {
+        systemCard.appendChild(btn);
+      }
+    }
+  }
+
+  // 2) Inject ONLY "İşlem Geçmişi & Excel" at the VERY BOTTOM of the Hub (Super Admin only)
+  if (!document.getElementById('adminHubGroupAuditOnly')) {
+    const group = document.createElement('div');
+    group.id = 'adminHubGroupAuditOnly';
+    group.className = 'admin-hub-group space-y-2';
+    group.innerHTML = `
+      <span id="lblAdminHubGroupAudit" class="block px-1 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Kayıt &amp; Dışa Aktarma</span>
+      <div class="admin-glass-section overflow-hidden">
+        <button type="button" data-admin-hub-open="extras-audit" class="admin-hub-row w-full px-3.5 py-3 flex items-center gap-3 text-left">
+          <span class="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+            <svg class="w-4.5 h-4.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+          </span>
+          <div class="min-w-0 flex-1">
+            <span class="block text-sm font-bold text-slate-900 dark:text-white leading-tight truncate">İşlem Geçmişi &amp; Excel</span>
+            <span class="block text-[11.5px] text-slate-500 dark:text-slate-400 truncate mt-0.5">Kim ne değiştirdi, tek tıkla geri al ve CSV indir</span>
+          </div>
+          <span id="countHubAudit" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 tabular-nums shrink-0">0</span>
+          <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+        </button>
+      </div>
+    `;
+    hubPane.appendChild(group);
+
+    group.querySelector<HTMLButtonElement>('[data-admin-hub-open="extras-audit"]')?.addEventListener('click', () => {
+      getBridge()?.triggerHaptic('selection');
+      getBridge()?.switchAdminTab('extras-audit', true);
+    });
+  }
+
+  // 3) Mount 2 Panes inside #adminModalScrollBody: TR & EN Admin Ayarları + İşlem Geçmişi & Excel
+  const panesHost = document.createElement('div');
+  panesHost.innerHTML = `
+    <!-- PANE: TR & EN ADMIN AYARLARI (YÖNETİCİ ONLY) -->
+    <div id="adminPaneExtrasProgramAdmins" class="hidden space-y-4">
+      <div class="admin-glass-section p-3.5 sm:p-4 space-y-3">
+        <div class="flex items-start justify-between gap-2 flex-wrap">
+          <div>
+            <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">TR &amp; EN Admin Ayarları</h4>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Türkçe ve İngilizce programları için ayrı adminler atayın ve kısıtlı yetkilerini ayrı ayrı belirleyin.</p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-1.5">
+          <button type="button" data-pa-prog-tab="tr" class="group-chip group-chip-active min-h-[36px] px-3 text-xs flex-1 font-bold">Türkçe (TR) Adminler</button>
+          <button type="button" data-pa-prog-tab="en" class="group-chip min-h-[36px] px-3 text-xs flex-1 font-bold">İngilizce (EN) Adminler</button>
+        </div>
+
+        <div class="rounded-2xl bg-indigo-500/10 border border-indigo-500/20 px-3 py-2 text-[11px] text-indigo-700 dark:text-indigo-300 leading-relaxed">
+          Program adminleri yalnızca kendi programındaki izin verilen işlemleri yapabilir. Site ayarları, öğrenci yönetimi, hata kayıtları, işlem geçmişi ve admin atamaları sadece <strong>Yönetici Ayarları</strong> bölümünde kalır.
+        </div>
+
+        <!-- Add Admin by Student Number or Roster Search -->
+        <div class="space-y-2 ios-pill-control rounded-2xl p-3">
+          <span id="lblPaAddHeading" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Öğrenci Numarasından TR Admin Seç</span>
+          <div class="flex items-center gap-1.5">
+            <input id="adminPaSearchInput" type="search" autocomplete="off" placeholder="Öğrenci numarası (01...) veya ad soyad yaz..." class="flex-1 min-w-0 ios-pill-control rounded-xl px-3 py-2 text-xs font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40" />
+            <button id="btnAdminPaAddById" type="button" class="ios-press vibrant-cta-btn min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-bold shrink-0">Ekle</button>
+          </div>
+          <div id="adminPaStudentPickerResults" class="max-h-44 overflow-y-auto space-y-1"></div>
+        </div>
+
+        <!-- Assigned Admins List -->
+        <div class="space-y-2">
+          <div class="flex items-center justify-between gap-2 px-0.5">
+            <span id="lblPaAssignedHeading" class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Atanmış TR Adminler</span>
+            <span id="lblPaAssignedCount" class="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 tabular-nums">0</span>
+          </div>
+          <div id="adminPaAssignedList" class="space-y-1.5"></div>
+        </div>
+      </div>
+
+      <!-- Independent Restricted Permissions for Active Program (TR or EN) -->
+      <div class="admin-glass-section p-3.5 sm:p-4 space-y-3">
+        <div>
+          <h4 id="lblPaPermsHeading" class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">TR Admin Kısıtlı Yetkileri</h4>
+          <p id="lblPaPermsSub" class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">TR adminlerinin görebileceği ve düzenleyebileceği özellikleri seçin.</p>
+        </div>
+        <div id="adminPaPermsList" class="space-y-2"></div>
+      </div>
+    </div>
+
+    <!-- PANE: İŞLEM GEÇMİŞİ & EXCEL DIŞA AKTARMA -->
+    <div id="adminPaneExtrasAudit" class="hidden space-y-4">
+      <div class="admin-glass-section p-3.5 sm:p-4 space-y-2.5">
+        <div>
+          <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">Excel (CSV) Dışa Aktarma</h4>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Türkçe karakter uyumlu (UTF-8 BOM) tablo olarak cihazınıza indirin.</p>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <button id="btnAuditCsvStudents" type="button" class="ios-press ios-pill-control min-h-[40px] px-3 py-2 rounded-2xl text-xs font-bold text-blue-600 dark:text-blue-400">Öğrenci Listesi (.csv)</button>
+          <button id="btnAuditCsvPolls" type="button" class="ios-press ios-pill-control min-h-[40px] px-3 py-2 rounded-2xl text-xs font-bold text-emerald-600 dark:text-emerald-400">Anket Sonuçları (.csv)</button>
+          <button id="btnAuditCsvLog" type="button" class="ios-press ios-pill-control min-h-[40px] px-3 py-2 rounded-2xl text-xs font-bold text-amber-600 dark:text-amber-400">İşlem Geçmişi (.csv)</button>
+        </div>
+      </div>
+
+      <div class="space-y-2.5">
+        <div class="flex items-center justify-between gap-2 px-1 flex-wrap">
+          <h4 class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">İşlem Geçmişi (Kim Ne Değiştirdi?)</h4>
+          <button id="btnAdminAuditClear" type="button" class="ios-press text-[11px] font-semibold text-rose-600 dark:text-rose-400">Geçmişi Temizle</button>
+        </div>
+        <div id="adminAuditFilterChips" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+          <button type="button" data-audit-cat="" class="group-chip min-h-[32px] px-3 shrink-0 text-xs">Tümü</button>
+          <button type="button" data-audit-cat="schedule" class="group-chip min-h-[32px] px-3 shrink-0 text-xs">Ders / Program</button>
+          <button type="button" data-audit-cat="notice" class="group-chip min-h-[32px] px-3 shrink-0 text-xs">Duyuru</button>
+          <button type="button" data-audit-cat="student" class="group-chip min-h-[32px] px-3 shrink-0 text-xs">Öğrenci</button>
+          <button type="button" data-audit-cat="material" class="group-chip min-h-[32px] px-3 shrink-0 text-xs">PDF</button>
+          <button type="button" data-audit-cat="settings" class="group-chip min-h-[32px] px-3 shrink-0 text-xs">Ayarlar</button>
+        </div>
+        <div id="adminAuditLogList" class="space-y-2"></div>
+      </div>
+    </div>
+  `;
+  while (panesHost.firstElementChild) {
+    scrollBody.appendChild(panesHost.firstElementChild);
+  }
+
+  // ==================== 4) ENHANCE #adminStudentEditorCard (ACCESS RESTRICTION & NOTE) ====================
+  const studentEditorCard = document.getElementById('adminStudentEditorCard');
+  let editingStudentHash = '';
+  let editingStudentLabel = '';
+  let restrictedDraft = false;
+  let restrictedUntilDraft = 0;
+
+  if (studentEditorCard && !document.getElementById('adminStudentPowerPanel')) {
+    const saveFooter = document.getElementById('btnAdminSaveStudentEdit')?.closest('.flex');
+    const powerPanel = document.createElement('div');
+    powerPanel.id = 'adminStudentPowerPanel';
+    powerPanel.className = 'pt-3 border-t border-slate-200/60 dark:border-slate-800/80 space-y-3';
+    powerPanel.innerHTML = `
+      <span class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Erişim Durumu &amp; Yönetici Notu</span>
+      <div id="adminStudentMetaSummary" class="text-[11px] text-slate-500 dark:text-slate-400 ios-pill-control rounded-xl px-3 py-2 flex items-center justify-between gap-2 flex-wrap"></div>
+
+      <div class="ios-pill-control rounded-2xl p-3 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <span class="block text-xs font-bold text-slate-800 dark:text-slate-100">Geçici Erişim Kısıtlaması</span>
+            <span id="lblAdminStuRestrictStatus" class="block text-[10.5px] text-slate-500 dark:text-slate-400">Erişim normal</span>
+          </div>
+          <button id="btnAdminStuRestrictToggle" type="button" role="switch" aria-checked="false" class="ios-toggle-switch shrink-0">
+            <span class="ios-toggle-knob"></span>
+          </button>
+        </div>
+        <div id="adminStuRestrictDetails" class="hidden space-y-2 pt-1">
+          <input id="adminStuRestrictReason" type="text" maxlength="240" autocomplete="off" placeholder="Kısıtlama açıklaması (öğrenci ekranında görünür)" class="w-full ios-pill-control rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white placeholder:text-slate-400" />
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <button type="button" data-stu-res-dur="24h" class="ios-press px-2.5 py-1 rounded-full ios-pill-control text-[10.5px] font-semibold text-slate-600 dark:text-slate-300">+24 saat</button>
+            <button type="button" data-stu-res-dur="7d" class="ios-press px-2.5 py-1 rounded-full ios-pill-control text-[10.5px] font-semibold text-slate-600 dark:text-slate-300">+7 gün</button>
+            <button type="button" data-stu-res-dur="forever" class="ios-press px-2.5 py-1 rounded-full ios-pill-control text-[10.5px] font-semibold text-rose-600 dark:text-rose-400">Süresiz</button>
+          </div>
+        </div>
+      </div>
+
+      <input id="adminStuNoteInput" type="text" maxlength="300" autocomplete="off" placeholder="Yönetici özel notu (sadece yöneticiler görür)" class="w-full ios-pill-control rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white placeholder:text-slate-400" />
+    `;
+    if (saveFooter && saveFooter.parentElement === studentEditorCard) {
+      studentEditorCard.insertBefore(powerPanel, saveFooter);
+    } else {
+      studentEditorCard.appendChild(powerPanel);
+    }
+  }
+
+  // Add Students CSV export button next to #adminStudentsCountLabel
+  const countLbl = document.getElementById('adminStudentsCountLabel');
+  if (countLbl && countLbl.parentElement && !document.getElementById('btnAdminStudentsExportCsv')) {
+    const row = document.createElement('div');
+    row.className = 'flex items-center justify-between gap-2 px-1';
+    countLbl.parentElement.insertBefore(row, countLbl);
+    row.appendChild(countLbl);
+    const csvBtn = document.createElement('button');
+    csvBtn.id = 'btnAdminStudentsExportCsv';
+    csvBtn.type = 'button';
+    csvBtn.className = 'ios-press px-2.5 py-1 rounded-full ios-pill-control text-[10.5px] font-semibold text-blue-600 dark:text-blue-400 shrink-0';
+    csvBtn.textContent = 'Excel (CSV) İndir';
+    csvBtn.addEventListener('click', () => {
+      getBridge()?.triggerHaptic('selection');
+      exportCsvByKind('students');
+    });
+    row.appendChild(csvBtn);
+  }
+
+  // ==================== STUDENT EDITOR POWER BINDINGS ====================
+  const syncStudentPowerUI = () => {
+    const toggleBtn = document.getElementById('btnAdminStuRestrictToggle');
+    if (toggleBtn) {
+      toggleBtn.setAttribute('aria-checked', restrictedDraft ? 'true' : 'false');
+      toggleBtn.classList.toggle('is-on', restrictedDraft);
+    }
+    const resDetails = document.getElementById('adminStuRestrictDetails');
+    if (resDetails) resDetails.classList.toggle('hidden', !restrictedDraft);
+    const resLbl = document.getElementById('lblAdminStuRestrictStatus');
+    if (resLbl) {
+      if (!restrictedDraft) {
+        resLbl.textContent = 'Erişim normal';
+      } else if (restrictedUntilDraft > 0) {
+        resLbl.textContent = `Kısıtlı · Bitiş: ${formatDtShort(restrictedUntilDraft)}`;
+      } else {
+        resLbl.textContent = 'Kısıtlı (Süresiz)';
+      }
+    }
+  };
+
+  const loadEditingStudentMeta = (student: AdminStudentRecord | null) => {
+    if (!student || !student.authHash) {
+      editingStudentHash = '';
+      editingStudentLabel = '';
+      return;
+    }
+    editingStudentHash = student.authHash;
+    editingStudentLabel = `${toUpperTr(student.name)} (${student.maskedId})`;
+    const meta = getStudentAdminMeta(student.authHash);
+    restrictedDraft = isStudentCurrentlyRestricted(meta);
+    restrictedUntilDraft = meta.restrictedUntilMs || 0;
+    const reasonInp = document.getElementById('adminStuRestrictReason') as HTMLInputElement | null;
+    const noteInp = document.getElementById('adminStuNoteInput') as HTMLInputElement | null;
+    if (reasonInp) reasonInp.value = meta.restrictedReason || '';
+    if (noteInp) noteInp.value = meta.adminNote || '';
+    const sumEl = document.getElementById('adminStudentMetaSummary');
+    if (sumEl) {
+      const lastSeen = meta.lastSeenMs > 0 ? formatDtShort(meta.lastSeenMs) : 'Henüz kaydedilmedi';
+      const dev = meta.lastDevice || 'Bilinmiyor';
+      const cfg = getProgramAdminsConfig();
+      const progRoles: string[] = [];
+      if (cfg.trAdmins.some((a) => a.authHash === student.authHash)) progRoles.push('TR Admin');
+      if (cfg.enAdmins.some((a) => a.authHash === student.authHash)) progRoles.push('EN Admin');
+      const roleHtml = progRoles.length
+        ? `<span class="px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 font-bold text-[10px]">${escapeHtml(progRoles.join(' · '))}</span>`
+        : '';
+      sumEl.innerHTML = `<span>Son aktiflik: <strong class="text-slate-700 dark:text-slate-200">${escapeHtml(lastSeen)}</strong></span><span>Cihaz: <strong class="text-slate-700 dark:text-slate-200">${escapeHtml(dev)}</strong></span>${roleHtml}`;
+    }
+    syncStudentPowerUI();
+  };
+
+  window.addEventListener('inonu-admin-student-editing', (ev: Event) => {
+    const detail = (ev as CustomEvent<{ student?: AdminStudentRecord | null }>).detail;
+    loadEditingStudentMeta(detail?.student || getBridge()?.getEditingStudent?.() || null);
+  });
+
+  document.getElementById('btnAdminStuRestrictToggle')?.addEventListener('click', () => {
+    restrictedDraft = !restrictedDraft;
+    if (!restrictedDraft) restrictedUntilDraft = 0;
+    syncStudentPowerUI();
+    getBridge()?.triggerHaptic('selection');
+  });
+
+  document.getElementById('adminStudentPowerPanel')?.addEventListener('click', (e) => {
+    const durBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-stu-res-dur]');
+    if (!durBtn) return;
+    const d = durBtn.dataset.stuResDur || '';
+    if (d === '24h') restrictedUntilDraft = Date.now() + 24 * 60 * 60 * 1000;
+    else if (d === '7d') restrictedUntilDraft = Date.now() + 7 * 24 * 60 * 60 * 1000;
+    else restrictedUntilDraft = 0;
+    restrictedDraft = true;
+    syncStudentPowerUI();
+    getBridge()?.triggerHaptic('selection');
+  });
+
+  document.getElementById('btnAdminSaveStudentEdit')?.addEventListener('click', () => {
+    if (!editingStudentHash) return;
+    const reasonInp = document.getElementById('adminStuRestrictReason') as HTMLInputElement | null;
+    const noteInp = document.getElementById('adminStuNoteInput') as HTMLInputElement | null;
+    void saveStudentAdminMeta(
+      editingStudentHash,
+      {
+        restricted: restrictedDraft,
+        restrictedReason: reasonInp?.value.trim() || '',
+        restrictedUntilMs: restrictedDraft ? restrictedUntilDraft : 0,
+        adminNote: noteInp?.value.trim() || '',
+      },
+      editingStudentLabel,
+    );
+  });
+
+  // ==================== TR & EN PROGRAM ADMINS LOGIC ====================
+  let activePaProg: 'tr' | 'en' = 'tr';
+  const paSearchInp = document.getElementById('adminPaSearchInput') as HTMLInputElement;
+  const paPickerResults = document.getElementById('adminPaStudentPickerResults') as HTMLDivElement;
+  const paAssignedList = document.getElementById('adminPaAssignedList') as HTMLDivElement;
+  const paPermsList = document.getElementById('adminPaPermsList') as HTMLDivElement;
+
+  const renderProgramAdminsPane = () => {
+    const cfg = getProgramAdminsConfig();
+    const progUpper = activePaProg.toUpperCase();
+    const progLabel = activePaProg === 'en' ? 'İngilizce (EN)' : 'Türkçe (TR)';
+
+    document.querySelectorAll<HTMLButtonElement>('[data-pa-prog-tab]').forEach((b) => {
+      b.classList.toggle('group-chip-active', b.dataset.paProgTab === activePaProg);
+    });
+
+    const addHeading = document.getElementById('lblPaAddHeading');
+    if (addHeading) addHeading.textContent = `Öğrenci Numarasından ${progUpper} Admin Seç`;
+    const assignedHeading = document.getElementById('lblPaAssignedHeading');
+    if (assignedHeading) assignedHeading.textContent = `Atanmış ${progLabel} Adminleri`;
+    const permsHeading = document.getElementById('lblPaPermsHeading');
+    if (permsHeading) permsHeading.textContent = `${progUpper} Admin Kısıtlı Yetkileri`;
+    const permsSub = document.getElementById('lblPaPermsSub');
+    if (permsSub) permsSub.textContent = `${progLabel} adminlerinin kendi programında kullanabileceği özellikleri seçin.`;
+
+    const assigned = activePaProg === 'en' ? cfg.enAdmins : cfg.trAdmins;
+    const assignedCountEl = document.getElementById('lblPaAssignedCount');
+    if (assignedCountEl) assignedCountEl.textContent = `${assigned.length} kişi`;
+
+    if (paAssignedList) {
+      if (assigned.length === 0) {
+        paAssignedList.innerHTML = `<div class="ios-pill-control rounded-2xl p-4 text-center text-xs text-slate-500 dark:text-slate-400">Henüz ${escapeHtml(progUpper)} admin atanmadı. Yukarıdan öğrenci numarası ile seçebilirsiniz.</div>`;
+      } else {
+        paAssignedList.innerHTML = assigned
+          .map(
+            (a) => `
+            <div class="ios-pill-control rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <p class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">${escapeHtml(toUpperTr(a.name))}</p>
+                <p class="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">${escapeHtml(a.maskedId)} · ${escapeHtml(progUpper)} ADMİN</p>
+              </div>
+              <button type="button" data-pa-remove="${escapeHtml(a.authHash)}" class="ios-press px-3 py-1 rounded-full bg-rose-500/15 hover:bg-rose-500/25 text-rose-600 dark:text-rose-400 text-[11px] font-semibold shrink-0">Kaldır</button>
+            </div>
+          `,
+          )
+          .join('');
+      }
+    }
+
+    // Student picker results
+    if (paPickerResults) {
+      const assignedSet = new Set(assigned.map((a) => a.authHash));
+      const allStudents = getBridge()?.getAdminStudents?.() || [];
+      const qRaw = (paSearchInp?.value || '').trim();
+      const q = qRaw.toLocaleLowerCase('tr-TR');
+      const digitsOnly = qRaw.replace(/\D+/g, '');
+
+      const matches = allStudents
+        .filter((s) => {
+          if (!s.authHash || assignedSet.has(s.authHash)) return false;
+          if (!q) return (s.lang || 'tr') === activePaProg;
+          const hay = `${s.name} ${s.maskedId} ${s.last4} ${s.mbu} ${s.lang}`.toLocaleLowerCase('tr-TR');
+          return hay.includes(q);
+        })
+        .sort((a, b) => {
+          const aMatch = (a.lang || 'tr') === activePaProg ? 0 : 1;
+          const bMatch = (b.lang || 'tr') === activePaProg ? 0 : 1;
+          if (aMatch !== bMatch) return aMatch - bMatch;
+          return toUpperTr(a.name).localeCompare(toUpperTr(b.name), 'tr');
+        })
+        .slice(0, 12);
+
+      if (matches.length === 0) {
+        if (/^01\d{9}$/.test(digitsOnly)) {
+          paPickerResults.innerHTML = `<div class="px-2 py-2 text-[11px] text-blue-600 dark:text-blue-400 font-semibold">Öğrenci numarası hazır (${escapeHtml(digitsOnly)}) — "Ekle" butonuna dokunarak ${escapeHtml(progUpper)} admin olarak atayabilirsiniz.</div>`;
+        } else if (allStudents.length === 0) {
+          paPickerResults.innerHTML = `<div class="px-2 py-2 text-[11px] text-slate-400">Öğrenci listesi yükleniyor veya doğrudan 11 haneli öğrenci numarası (01...) yazıp Ekle'ye basın.</div>`;
+        } else {
+          paPickerResults.innerHTML = `<div class="px-2 py-2 text-[11px] text-slate-400">Eşleşen öğrenci bulunamadı. 11 haneli öğrenci numarasını (01...) doğrudan yazıp ekleyebilirsiniz.</div>`;
+        }
+      } else {
+        paPickerResults.innerHTML = matches
+          .map(
+            (s) => `
+            <button type="button" data-pa-pick-hash="${escapeHtml(s.authHash)}" class="w-full text-left px-3 py-2 rounded-xl hover:bg-blue-500/10 flex items-center justify-between gap-2 transition">
+              <div class="min-w-0">
+                <span class="block text-xs font-bold text-slate-900 dark:text-white truncate">${escapeHtml(toUpperTr(s.name))}</span>
+                <span class="block text-[10.5px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">${escapeHtml(s.maskedId)} · ${(s.lang || 'tr').toUpperCase()}${s.mbu ? ` · MBU ${escapeHtml(s.mbu)}` : ''}</span>
+              </div>
+              <span class="px-2.5 py-1 rounded-full bg-blue-500/15 text-blue-600 dark:text-blue-400 text-[10.5px] font-bold shrink-0">+ ${escapeHtml(progUpper)} Admin</span>
+            </button>
+          `,
+          )
+          .join('');
+      }
+    }
+
+    // Independent Restricted Permissions Toggles for activePaProg
+    if (paPermsList) {
+      const perms = activePaProg === 'en' ? cfg.enPermissions : cfg.trPermissions;
+      paPermsList.innerHTML = PROGRAM_ADMIN_PERM_META.map((item) => {
+        const on = Boolean(perms[item.key]);
+        return `
+          <div class="ios-pill-control rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-3">
+            <div class="min-w-0">
+              <span class="block text-xs sm:text-sm font-bold text-slate-900 dark:text-white leading-tight">${escapeHtml(item.title)}</span>
+              <span class="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">${escapeHtml(item.desc)}</span>
+            </div>
+            <button type="button" data-pa-perm-key="${item.key}" role="switch" aria-checked="${on ? 'true' : 'false'}" class="ios-toggle-switch shrink-0 ${on ? 'is-on' : ''}">
+              <span class="ios-toggle-knob"></span>
+            </button>
+          </div>
+        `;
+      }).join('');
+    }
+  };
+
+  document.querySelectorAll<HTMLButtonElement>('[data-pa-prog-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      activePaProg = btn.dataset.paProgTab === 'en' ? 'en' : 'tr';
+      renderProgramAdminsPane();
+      getBridge()?.triggerHaptic('selection');
+    });
+  });
+
+  paSearchInp?.addEventListener('input', () => renderProgramAdminsPane());
+
+  paPickerResults?.addEventListener('click', async (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-pa-pick-hash]');
+    if (!btn) return;
+    const hash = btn.dataset.paPickHash || '';
+    const allStudents = getBridge()?.getAdminStudents?.() || [];
+    const stu = allStudents.find((s) => s.authHash === hash);
+    if (!stu) return;
+    btn.disabled = true;
+    try {
+      await addProgramAdmin(activePaProg, {
+        authHash: stu.authHash,
+        name: toUpperTr(stu.name),
+        maskedId: stu.maskedId,
+        last4: stu.last4,
+      });
+      if (paSearchInp) paSearchInp.value = '';
+      getBridge()?.triggerHaptic('success');
+      getBridge()?.showToast(`${toUpperTr(stu.name)} → ${activePaProg.toUpperCase()} Admin olarak atandı.`);
+      renderProgramAdminsPane();
+    } catch (err) {
+      getBridge()?.showToast(err instanceof Error ? err.message : 'Admin eklenemedi.');
+    }
+  });
+
+  document.getElementById('btnAdminPaAddById')?.addEventListener('click', async () => {
+    const raw = (paSearchInp?.value || '').trim();
+    const sid = normalizeStudentId(raw);
+    if (!/^01\d{9}$/.test(sid)) {
+      getBridge()?.showToast('Lütfen 01 ile başlayan 11 haneli geçerli bir öğrenci numarası girin veya listeden seçin.');
+      return;
+    }
+    const authHash = hashStudentId(sid);
+    const allStudents = getBridge()?.getAdminStudents?.() || [];
+    const rosterStu = allStudents.find((s) => s.authHash === authHash);
+    const allowMatch = verifyStudentId(sid);
+    const resolvedName = toUpperTr(rosterStu?.name || allowMatch?.name || `ÖĞRENCİ •••${sid.slice(-4)}`);
+    try {
+      await addProgramAdmin(activePaProg, {
+        authHash,
+        name: resolvedName,
+        maskedId: sid,
+        last4: sid.slice(-4),
+      });
+      if (paSearchInp) paSearchInp.value = '';
+      getBridge()?.triggerHaptic('success');
+      getBridge()?.showToast(`${resolvedName} (${sid}) → ${activePaProg.toUpperCase()} Admin olarak eklendi.`);
+      renderProgramAdminsPane();
+    } catch (err) {
+      getBridge()?.showToast(err instanceof Error ? err.message : 'Admin eklenemedi.');
+    }
+  });
+
+  paAssignedList?.addEventListener('click', async (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-pa-remove]');
+    if (!btn) return;
+    const hash = btn.dataset.paRemove || '';
+    if (!hash) return;
+    btn.disabled = true;
+    try {
+      await removeProgramAdmin(activePaProg, hash);
+      getBridge()?.triggerHaptic('selection');
+      getBridge()?.showToast(`${activePaProg.toUpperCase()} admin yetkisi kaldırıldı.`);
+      renderProgramAdminsPane();
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  paPermsList?.addEventListener('click', async (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-pa-perm-key]');
+    if (!btn) return;
+    const key = btn.dataset.paPermKey as keyof ProgramAdminPermissions | undefined;
+    if (!key) return;
+    const cfg = getProgramAdminsConfig();
+    const curPerms = activePaProg === 'en' ? cfg.enPermissions : cfg.trPermissions;
+    const nextVal = !curPerms[key];
+    btn.disabled = true;
+    try {
+      await saveProgramAdminPermissions(activePaProg, { [key]: nextVal });
+      getBridge()?.triggerHaptic('selection');
+      renderProgramAdminsPane();
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  // ==================== AUDIT LOG & CSV LOGIC ====================
+  let auditCatFilter = '';
+  document.getElementById('btnAuditCsvStudents')?.addEventListener('click', () => exportCsvByKind('students'));
+  document.getElementById('btnAuditCsvPolls')?.addEventListener('click', () => exportCsvByKind('polls'));
+  document.getElementById('btnAuditCsvLog')?.addEventListener('click', () => exportCsvByKind('audit'));
+
+  document.getElementById('btnAdminAuditClear')?.addEventListener('click', async () => {
+    await clearAuditLog();
+    getBridge()?.triggerHaptic('selection');
+    getBridge()?.showToast('İşlem geçmişi temizlendi.');
+  });
+
+  document.getElementById('adminAuditFilterChips')?.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-audit-cat]');
+    if (!btn) return;
+    auditCatFilter = btn.dataset.auditCat || '';
+    renderPowerLists();
+    getBridge()?.triggerHaptic('selection');
+  });
+
+  // ==================== LIST RENDERERS ====================
+  const renderPowerLists = () => {
+    const store = getLiveStore();
+    const cfg = getProgramAdminsConfig();
+
+    const cPa = document.getElementById('countHubProgramAdmins');
+    if (cPa) cPa.textContent = String(cfg.trAdmins.length + cfg.enAdmins.length);
+
+    const cAud = document.getElementById('countHubAudit');
+    if (cAud) cAud.textContent = String(store.auditLog.length);
+
+    renderProgramAdminsPane();
+
+    // Audit Log list
+    document.querySelectorAll<HTMLButtonElement>('[data-audit-cat]').forEach((b) => {
+      b.classList.toggle('group-chip-active', (b.dataset.auditCat || '') === auditCatFilter);
+    });
+    const auditList = document.getElementById('adminAuditLogList');
+    if (auditList) {
+      const filtered = store.auditLog.filter((e) => !auditCatFilter || e.category === auditCatFilter);
+      if (filtered.length === 0) {
+        auditList.innerHTML = `<div class="ios-pill-control rounded-2xl p-5 text-center text-xs text-slate-500 dark:text-slate-400">Bu filtrede işlem kaydı bulunmuyor.</div>`;
+      } else {
+        auditList.innerHTML = filtered
+          .map((entry) => {
+            const roleBadge =
+              entry.actorRole === 'assistant'
+                ? `<span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-indigo-500/15 text-indigo-600 dark:text-indigo-400">Admin</span>`
+                : `<span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-blue-500/15 text-blue-600 dark:text-blue-400">Yönetici</span>`;
+            const canUndo = Boolean(entry.undoType && !entry.undone);
+            return `
+              <div class="ios-pill-control rounded-2xl p-3 flex items-start justify-between gap-2.5">
+                <div class="min-w-0 space-y-0.5">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    ${roleBadge}
+                    <span class="text-[11px] font-bold text-slate-700 dark:text-slate-200">${escapeHtml(toUpperTr(entry.actorName))}</span>
+                    <span class="text-[10px] text-slate-400 tabular-nums">${escapeHtml(formatDtShort(entry.ts))}</span>
+                  </div>
+                  <p class="text-xs font-bold text-slate-900 dark:text-white">${escapeHtml(entry.actionLabel)}</p>
+                  ${entry.detail ? `<p class="text-[11px] text-slate-500 dark:text-slate-400 break-words">${escapeHtml(entry.detail)}</p>` : ''}
+                </div>
+                <div class="shrink-0">
+                  ${
+                    entry.undone
+                      ? `<span class="px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">Geri Alındı</span>`
+                      : canUndo
+                        ? `<button type="button" data-audit-undo="${escapeHtml(entry.id)}" class="ios-press px-3 py-1 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[11px] font-bold">Geri Al</button>`
+                        : ''
+                  }
+                </div>
+              </div>
+            `;
+          })
+          .join('');
+      }
+    }
+  };
+
+  scrollBody.addEventListener('click', async (e) => {
+    const t = e.target as HTMLElement;
+    const undoBtn = t.closest<HTMLButtonElement>('[data-audit-undo]');
+    if (undoBtn) {
+      undoBtn.disabled = true;
+      const res = await undoAuditEntry(undoBtn.dataset.auditUndo || '');
+      getBridge()?.triggerHaptic(res.ok ? 'success' : 'error');
+      getBridge()?.showToast(res.message);
+    }
+  });
+
+  // ==================== HUB RBAC FILTERING FOR TR / EN PROGRAM ADMINS ====================
+  const filterHubByPermissions = () => {
+    const bridge = getBridge();
+    if (!bridge || !hubPane) return;
+    const isSuperAdmin = bridge.isAdmin();
+
+    // Quick Action tiles visibility
+    const quickCancel = document.getElementById('btnAdminQuickCancelToday');
+    const quickAnn = document.getElementById('btnAdminQuickUrgentAnn');
+    const quickLock = document.getElementById('btnAdminQuickSiteLock');
+    if (quickCancel) quickCancel.classList.toggle('hidden', !isSuperAdmin && !bridge.canAccessAdminTab?.('cancellations'));
+    if (quickAnn) quickAnn.classList.toggle('hidden', !isSuperAdmin && !bridge.canAccessAdminTab?.('announcements'));
+    if (quickLock) quickLock.classList.toggle('hidden', !isSuperAdmin);
+    const quickGrid = quickCancel?.parentElement;
+    if (quickGrid) {
+      const visibleTiles = quickGrid.querySelectorAll('button:not(.hidden)').length;
+      quickGrid.parentElement?.classList.toggle('hidden', visibleTiles === 0);
+    }
+
+    // Hub rows visibility
+    hubPane.querySelectorAll<HTMLElement>('[data-admin-hub-open]').forEach((el) => {
+      const tabKey = el.getAttribute('data-admin-hub-open') || '';
+      const allowed = isSuperAdmin || Boolean(bridge.canAccessAdminTab?.(tabKey));
+      el.classList.toggle('hidden', !allowed);
+    });
+
+    // Hide empty hub groups
+    Array.from(hubPane.children).forEach((child) => {
+      const el = child as HTMLElement;
+      const buttons = el.querySelectorAll('[data-admin-hub-open]');
+      if (buttons.length === 0) return;
+      const visibleButtons = el.querySelectorAll('[data-admin-hub-open]:not(.hidden)');
+      el.classList.toggle('hidden', visibleButtons.length === 0);
+    });
+  };
+
+  const syncPowerPaneVisibility = (activeTab: string, dir: string = 'right') => {
+    Object.entries(POWER_PANE_IDS).forEach(([tabKey, domId]) => {
+      const el = document.getElementById(domId);
+      if (!el) return;
+      const isMatch = activeTab === tabKey;
+      el.classList.toggle('hidden', !isMatch);
+      if (isMatch) replayPaneEnter(el, dir);
+    });
+    if (activeTab === 'hub') {
+      filterHubByPermissions();
+      renderPowerLists();
+    } else if (activeTab === 'extras-program-admins') {
+      renderProgramAdminsPane();
+    } else if (activeTab === 'extras-audit') {
+      renderPowerLists();
+    }
+  };
+
+  window.addEventListener('inonu-admin-tab-changed', (ev: Event) => {
+    const detail = (ev as CustomEvent<{ tabKey?: string; dir?: string }>).detail;
+    syncPowerPaneVisibility(detail?.tabKey || 'hub', detail?.dir || 'right');
+  });
+  window.addEventListener('inonu-program-admins-changed', () => {
+    filterHubByPermissions();
+    renderPowerLists();
+  });
+
+  renderPowerLists();
+  filterHubByPermissions();
+  syncPowerPaneVisibility(getBridge()?.getAdminActiveTab() || 'hub', 'up');
+  subscribeLiveStore(renderPowerLists);
+}

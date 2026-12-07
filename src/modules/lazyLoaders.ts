@@ -21,9 +21,6 @@ let pdfViewerLoaded = false;
 let foodRatingsPromise: Promise<void> | null = null;
 let foodRatingsLoaded = false;
 
-let committeeScoresPromise: Promise<void> | null = null;
-let committeeScoresLoaded = false;
-
 let deferredEnhancementsScheduled = false;
 
 async function importWithRetry<T>(importer: () => Promise<T>, retries = 2): Promise<T> {
@@ -106,9 +103,13 @@ export async function ensureStudentFeedback(): Promise<void> {
 export async function ensureAdminExtras(): Promise<void> {
   if (adminExtrasLoaded) return;
   if (!adminExtrasPromise) {
-    adminExtrasPromise = importWithRetry(() => import('./adminExtras.ts'))
-      .then((m) => {
-        m.initAdminExtras();
+    adminExtrasPromise = Promise.all([
+      importWithRetry(() => import('./adminExtras.ts')),
+      importWithRetry(() => import('./adminPowerSuite.ts')),
+    ])
+      .then(([extrasMod, powerMod]) => {
+        extrasMod.initAdminExtras();
+        powerMod.initAdminPowerSuiteUI();
         adminExtrasLoaded = true;
       })
       .catch((err) => {
@@ -149,22 +150,6 @@ export async function ensureFoodRatings(): Promise<void> {
       });
   }
   return foodRatingsPromise;
-}
-
-export async function ensureCommitteeScores(): Promise<void> {
-  if (committeeScoresLoaded) return;
-  if (!committeeScoresPromise) {
-    committeeScoresPromise = importWithRetry(() => import('./committeeScores.ts'))
-      .then((m) => {
-        m.initCommitteeScores();
-        committeeScoresLoaded = true;
-      })
-      .catch((err) => {
-        committeeScoresPromise = null;
-        throw err;
-      });
-  }
-  return committeeScoresPromise;
 }
 
 export function scheduleDeferredEnhancements(): void {
@@ -466,9 +451,11 @@ export function initLazyModules(): void {
         return;
       }
 
-      if (!adminExtrasLoaded && target.closest('#btnOpenAdminModal') && getBridge()?.isAdmin()) {
+      const b = getBridge();
+      const hasAdminAccess = Boolean(b?.isAdmin() || b?.isProgramAdmin?.() || b?.isAssistant?.());
+      if (!adminExtrasLoaded && target.closest('#btnOpenAdminModal') && hasAdminAccess) {
         ensureAndSyncAdminExtras(
-          { tabKey: getBridge()?.getAdminActiveTab() || 'hub', dir: 'up' },
+          { tabKey: b?.getAdminActiveTab() || 'hub', dir: 'up' },
           true
         );
       }
@@ -478,13 +465,15 @@ export function initLazyModules(): void {
 
   // Admin panel lazy triggers (tab switch / slot quick override)
   window.addEventListener('inonu-admin-tab-changed', (ev: Event) => {
-    if (adminExtrasLoaded || !getBridge()?.isAdmin()) return;
+    const b = getBridge();
+    if (adminExtrasLoaded || !(b?.isAdmin() || b?.isProgramAdmin?.() || b?.isAssistant?.())) return;
     const detail = (ev as CustomEvent<{ tabKey?: string; dir?: string }>).detail;
     ensureAndSyncAdminExtras(detail, false);
   });
 
   window.addEventListener('inonu-open-override-editor', (ev: Event) => {
-    if (adminExtrasLoaded || !getBridge()?.isAdmin()) return;
+    const b = getBridge();
+    if (adminExtrasLoaded || !(b?.isAdmin() || b?.canAccessAdminTab?.('extras-overrides'))) return;
     const detail = (ev as CustomEvent).detail;
     void ensureAdminExtras()
       .then(() => {
@@ -502,10 +491,6 @@ export function initLazyModules(): void {
     if (activeTab === 'food') {
       void ensureFoodRatings().catch(() => {
         // retry on next tab/menu event
-      });
-    } else if (activeTab === 'info') {
-      void ensureCommitteeScores().catch(() => {
-        // retry on next tab event
       });
     }
   };

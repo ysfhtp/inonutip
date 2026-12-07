@@ -177,7 +177,7 @@ export function handleFirestoreError(
 
 export interface CloudStoreBundle {
   config: {
-    access: { requireStudentLogin?: boolean; updatedAtMs?: number } | null;
+    access: (Record<string, unknown> & { requireStudentLogin?: boolean; updatedAtMs?: number }) | null;
     emergencyBanner: Record<string, unknown> | null;
     maintenance: Record<string, unknown> | null;
   };
@@ -540,12 +540,37 @@ export async function saveFirebaseSiteAccess(
   requireStudentLogin: boolean,
   updatedAtMs: number,
 ): Promise<boolean> {
-  const payload = {
+  const existing = (cachedSnapshot?.bundle?.config?.access || {}) as Record<string, unknown>;
+  const payload: Record<string, unknown> & { requireStudentLogin: boolean; updatedAtMs: number } = {
+    ...existing,
     requireStudentLogin: Boolean(requireStudentLogin),
     updatedAtMs: Number(updatedAtMs) || Date.now(),
   };
   mutateCachedCloudSnapshot((draft) => {
     draft.bundle.config.access = payload;
+  });
+  const res = await cfStoreRequest('config/access', {
+    method: 'PUT',
+    body: payload,
+    admin: true,
+  });
+  return res.ok;
+}
+
+export async function saveCloudAccessConfigPatch(
+  patch: Record<string, unknown>,
+): Promise<boolean> {
+  const existing = (cachedSnapshot?.bundle?.config?.access || {}) as Record<string, unknown>;
+  const payload: Record<string, unknown> = {
+    ...existing,
+    ...patch,
+    requireStudentLogin: Boolean(
+      patch.requireStudentLogin !== undefined ? patch.requireStudentLogin : existing.requireStudentLogin,
+    ),
+    updatedAtMs: Date.now(),
+  };
+  mutateCachedCloudSnapshot((draft) => {
+    draft.bundle.config.access = payload as CloudStoreBundle['config']['access'];
   });
   const res = await cfStoreRequest('config/access', {
     method: 'PUT',

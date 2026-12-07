@@ -2,6 +2,7 @@ import { getBridge } from './bridge.ts';
 import {
   FOOD_RATING_TAGS,
   getFoodRatingForDate,
+  getLiveStore,
   getLocalFoodVote,
   submitFoodRating,
   subscribeLiveStore,
