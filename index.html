@@ -37,13 +37,21 @@
             savedPalette = parsedPal;
           }
         }
+        var glassMigratedKey = 'inonu_tip_d1_ios_v3_glassDefaultUltraMigrated_v1';
         var savedGlassRaw = localStorage.getItem('inonu_tip_d1_ios_v3_glassDensity');
-        var savedGlass = 'balanced';
+        var savedGlass = 'ultra';
         if (savedGlassRaw) {
           var parsedGlass = JSON.parse(savedGlassRaw);
           if (parsedGlass === 'ultra' || parsedGlass === 'balanced' || parsedGlass === 'frosted') {
             savedGlass = parsedGlass;
           }
+        }
+        if (!localStorage.getItem(glassMigratedKey)) {
+          if (savedGlass === 'balanced') {
+            savedGlass = 'ultra';
+            localStorage.setItem('inonu_tip_d1_ios_v3_glassDensity', JSON.stringify('ultra'));
+          }
+          localStorage.setItem(glassMigratedKey, '1');
         }
         root.classList.toggle('dark', isDark);
         root.setAttribute('data-palette', savedPalette);
@@ -272,13 +280,13 @@
       <div class="space-y-1.5">
         <div class="flex items-center justify-between gap-2 px-0.5">
           <p id="lblSettingsGlassDensity" class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Cam Yoğunluğu</p>
-          <span id="lblGlassDensityCurrent" class="text-[10.5px] font-bold text-blue-600 dark:text-blue-400">Dengeli</span>
+          <span id="lblGlassDensityCurrent" class="text-[10.5px] font-bold text-blue-600 dark:text-blue-400">Ultra Saydam</span>
         </div>
         <div class="glass-density-slider-wrap">
-          <input id="glassDensitySlider" type="range" min="0" max="2" step="1" value="1" aria-labelledby="lblSettingsGlassDensity" class="glass-density-range">
+          <input id="glassDensitySlider" type="range" min="0" max="2" step="1" value="0" aria-labelledby="lblSettingsGlassDensity" class="glass-density-range">
           <div class="glass-density-stops">
-            <button type="button" data-glass-stop="0" id="lblGlassStopUltra" class="glass-density-stop">Ultra Saydam</button>
-            <button type="button" data-glass-stop="1" id="lblGlassStopBalanced" class="glass-density-stop is-active">Dengeli</button>
+            <button type="button" data-glass-stop="0" id="lblGlassStopUltra" class="glass-density-stop is-active">Ultra Saydam</button>
+            <button type="button" data-glass-stop="1" id="lblGlassStopBalanced" class="glass-density-stop">Dengeli</button>
             <button type="button" data-glass-stop="2" id="lblGlassStopFrosted" class="glass-density-stop">Yoğun Buzlu</button>
           </div>
         </div>

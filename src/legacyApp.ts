@@ -60,6 +60,16 @@ export function initInonuApp() {
     } catch (e) {}
   }
 
+  try {
+    const glassMigKey = `${STORE_KEY}glassDefaultUltraMigrated_v1`;
+    if (!localStorage.getItem(glassMigKey)) {
+      if (loadStore('glassDensity', 'ultra') === 'balanced') {
+        saveStore('glassDensity', 'ultra');
+      }
+      localStorage.setItem(glassMigKey, '1');
+    }
+  } catch (e) {}
+
   const state = {
     lang: loadStore('lang', 'tr') === 'en' ? 'en' : 'tr',
     notes: loadStore('notes', {}),
@@ -73,7 +83,7 @@ export function initInonuApp() {
     modalSlotKey: null,
     darkMode: loadStore('darkMode', true),
     palette: loadStore('palette', 'medical-blue'),
-    glassDensity: loadStore('glassDensity', 'balanced'),
+    glassDensity: loadStore('glassDensity', 'ultra'),
     cardDensity: loadStore('cardDensity', 'comfortable') === 'compact' ? 'compact' : 'comfortable',
     pdfClickMode: loadStore('pdfClickMode', 'preview') === 'download' ? 'download' : 'preview',
     spotlightCategory: 'all',
@@ -834,7 +844,7 @@ export function initInonuApp() {
     if (Number.isInteger(idx) && idx >= 0 && idx < GLASS_DENSITY_LEVELS.length) {
       return GLASS_DENSITY_LEVELS[idx];
     }
-    return 'balanced';
+    return 'ultra';
   }
 
   function applyGlassDensity(densityKey, animate = false) {
@@ -928,7 +938,7 @@ export function initInonuApp() {
     const titleEl = document.getElementById('lblSettingsGlassDensity');
     if (titleEl) titleEl.textContent = labels.title;
     const curEl = document.getElementById('lblGlassDensityCurrent');
-    if (curEl) curEl.textContent = labels[key] || labels.balanced;
+    if (curEl) curEl.textContent = labels[key] || labels.ultra;
     const stopUltra = document.getElementById('lblGlassStopUltra');
     const stopBalanced = document.getElementById('lblGlassStopBalanced');
     const stopFrosted = document.getElementById('lblGlassStopFrosted');
