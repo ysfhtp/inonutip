@@ -252,7 +252,14 @@ export function initAnnouncementReads(): void {
     reorderCards();
   };
 
-  const obs = new MutationObserver(() => enhanceCards());
+  let enhanceRaf = 0;
+  const obs = new MutationObserver(() => {
+    if (enhanceRaf) return;
+    enhanceRaf = requestAnimationFrame(() => {
+      enhanceRaf = 0;
+      enhanceCards();
+    });
+  });
   obs.observe(container, { childList: true });
 
   document.addEventListener('click', (e) => {

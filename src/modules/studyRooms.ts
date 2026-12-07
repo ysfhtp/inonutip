@@ -885,6 +885,8 @@ export function initStudyRooms(): void {
 
     heartbeatIntervalId = window.setInterval(() => {
       if (!activeRoom || !myMember || myMember.status !== 'studying') return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       const now = Date.now();
       const streakDays = recordFocusDayToday();
       void saveMyMemberState({
@@ -1477,6 +1479,10 @@ export function initStudyRooms(): void {
                   id="srCheerMsgInput"
                   type="text"
                   maxlength="100"
+                  autocomplete="off"
+                  data-lpignore="true"
+                  data-1p-ignore="true"
+                  data-bwignore="true"
                   placeholder="${en ? 'Leave a short note...' : 'Kısa not bırak...'}"
                   class="flex-1 min-w-0 ios-pill-control sr-focus-input rounded-full px-3 py-1.5 text-[11.5px] text-slate-900 dark:text-white placeholder:text-slate-400"
                 />
@@ -1555,6 +1561,10 @@ export function initStudyRooms(): void {
                   id="srSubjectInput"
                   type="text"
                   maxlength="80"
+                  autocomplete="off"
+                  data-lpignore="true"
+                  data-1p-ignore="true"
+                  data-bwignore="true"
                   value="${escapeHtml(myMember.subject)}"
                   placeholder="${en ? 'Current topic (e.g. Histology)' : 'Çalıştığın konu (ör. Histoloji)'}"
                   class="flex-1 min-w-0 ios-pill-control sr-focus-input rounded-2xl px-3.5 py-2.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400"
@@ -1929,6 +1939,9 @@ export function initStudyRooms(): void {
                 type="text"
                 maxlength="6"
                 autocomplete="off"
+                data-lpignore="true"
+                data-1p-ignore="true"
+                data-bwignore="true"
                 placeholder="${en ? 'E.G. TIP482' : 'ÖRN: TIP482'}"
                 class="flex-1 min-w-0 ios-pill-control sr-focus-input rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-mono uppercase tracking-widest text-slate-900 dark:text-white placeholder:text-slate-400"
               />
@@ -1999,6 +2012,10 @@ export function initStudyRooms(): void {
                 id="srRoomNameInput"
                 type="text"
                 maxlength="60"
+                autocomplete="off"
+                data-lpignore="true"
+                data-1p-ignore="true"
+                data-bwignore="true"
                 placeholder="${en ? 'e.g. Biochemistry Review' : 'ör. Biyokimya Tekrar'}"
                 class="w-full ios-pill-control sr-focus-input rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400"
               />
@@ -2012,6 +2029,10 @@ export function initStudyRooms(): void {
                 id="srRoomTopicInput"
                 type="text"
                 maxlength="80"
+                autocomplete="off"
+                data-lpignore="true"
+                data-1p-ignore="true"
+                data-bwignore="true"
                 placeholder="${en ? 'e.g. Histology & Anatomy' : 'ör. Histoloji ve Anatomi'}"
                 class="w-full ios-pill-control sr-focus-input rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400"
               />

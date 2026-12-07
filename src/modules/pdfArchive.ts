@@ -53,7 +53,7 @@ export function initPdfArchive(): void {
       </div>
 
       <div class="pdf-arch-controls">
-        <input id="pdfArchSearchInput" type="search" placeholder="Ders, konu veya tarih ara..." class="w-full ios-pill-control sr-focus-input rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400" />
+        <input id="pdfArchSearchInput" type="search" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="Ders, konu veya tarih ara..." class="w-full ios-pill-control sr-focus-input rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400" />
         <div class="flex items-center justify-between gap-2 flex-wrap">
           <div id="pdfArchProgChips" class="flex items-center gap-1">
             <button type="button" data-arch-prog="" class="ios-press pdf-arch-chip is-active">Tümü</button>

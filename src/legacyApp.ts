@@ -2339,7 +2339,7 @@ export function initInonuApp() {
             <div class="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-400 dark:text-slate-500">
               <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
             </div>
-            <input id="inputInstQuickSearch" type="search" value="${escapeHtml(activeInstructorSearchQuery)}" placeholder="${isEn ? 'Search lessons, dates, or committees...' : 'Ders adı, kurul veya tarih ile ara...'}" class="w-full pl-8 pr-7 py-1.5 text-xs rounded-xl bg-slate-500/10 dark:bg-slate-800/80 border border-slate-200/60 dark:border-slate-700/60 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500/50" />
+            <input id="inputInstQuickSearch" type="search" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" value="${escapeHtml(activeInstructorSearchQuery)}" placeholder="${isEn ? 'Search lessons, dates, or committees...' : 'Ders adı, kurul veya tarih ile ara...'}" class="w-full pl-8 pr-7 py-1.5 text-xs rounded-xl bg-slate-500/10 dark:bg-slate-800/80 border border-slate-200/60 dark:border-slate-700/60 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500/50" />
             ${activeInstructorSearchQuery ? `<button type="button" id="btnClearInstQuickSearch" class="absolute inset-y-0 right-0 pr-2.5 flex items-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xs" aria-label="${isEn ? 'Clear' : 'Temizle'}">✕</button>` : ''}
           </div>
           ${commChipsHtml}
@@ -7691,8 +7691,9 @@ export function initInonuApp() {
       }
       studentAccountCheckTimer = setInterval(() => {
         if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
         void verifyActiveStudentSessionNow();
-      }, 2500);
+      }, 30000);
     }
     void verifyActiveStudentSessionNow();
   }
@@ -11254,7 +11255,7 @@ export function initInonuApp() {
       row.innerHTML = `
         <span class="text-[10.5px] font-bold text-slate-400 tabular-nums shrink-0 w-4 text-center">${idx + 1}.</span>
         <div class="min-w-0 flex-1 space-y-0.5">
-          <input type="text" maxlength="120" value="${escapeHtml(item.title)}" ${isUploading || item.status === 'done' ? 'disabled' : ''} class="queue-title-input w-full bg-transparent text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500/50 rounded px-1 -mx-1" placeholder="PDF başlığı">
+          <input type="text" maxlength="120" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" value="${escapeHtml(item.title)}" ${isUploading || item.status === 'done' ? 'disabled' : ''} class="queue-title-input w-full bg-transparent text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500/50 rounded px-1 -mx-1" placeholder="PDF başlığı">
           <div class="text-[10px] text-slate-400 dark:text-slate-500 truncate tabular-nums">${escapeHtml(item.file.name)} · ${formatPdfBytesLabel(item.size)}</div>
         </div>
         <span data-queue-status-id="${escapeHtml(item.id)}" class="${statusCls}">${statusText}</span>
@@ -11724,11 +11725,16 @@ export function initInonuApp() {
       new ResizeObserver(syncHeaderSpacer).observe(appHeaderEl);
     }
     window.addEventListener('scroll', updateHeaderScrollState, { passive: true });
+    let headerResizeRaf = 0;
     window.addEventListener('resize', () => {
-      syncHeaderSpacer();
-      updateHeaderScrollState();
-      syncCardDensityUI(false);
-    });
+      if (headerResizeRaf) return;
+      headerResizeRaf = requestAnimationFrame(() => {
+        headerResizeRaf = 0;
+        syncHeaderSpacer();
+        updateHeaderScrollState();
+        syncCardDensityUI(false);
+      });
+    }, { passive: true });
     window.addEventListener('load', scheduleLayoutResync);
     window.addEventListener('pageshow', scheduleLayoutResync);
     window.addEventListener('orientationchange', () => {
@@ -11741,7 +11747,10 @@ export function initInonuApp() {
       document.fonts.ready.then(scheduleLayoutResync);
     }
 
-    setInterval(updateHeaderClock, 60000);
+    setInterval(() => {
+      if (document.hidden) return;
+      updateHeaderClock();
+    }, 60000);
 
     document.getElementById('btnLangTr').addEventListener('click', () => setLanguage('tr'));
     document.getElementById('btnLangEn').addEventListener('click', () => setLanguage('en'));
@@ -11754,62 +11763,6 @@ export function initInonuApp() {
     setupCarouselScrollIndicator();
     setupFoodCarouselScrollIndicator();
     setupDailyCalSwipe();
-
-    // Delegated Card 3D Tilt & Parallax
-    (() => {
-      const mainEl = document.getElementById('appMain');
-      if (!mainEl) return;
-      let activeCard = null;
-      let touchStartX = 0;
-      let touchStartY = 0;
-
-      const clearTilt = (card) => {
-        if (!card) return;
-        card.classList.remove('is-tilting');
-        if (activeCard === card) activeCard = null;
-      };
-
-      const applyTilt = (_card, _clientX, _clientY) => {
-        // Card glare & 3D tilt disabled for crisp, non-glossy interaction
-      };
-
-      mainEl.addEventListener('pointerdown', (e) => {
-        const card = e.target && e.target.closest && e.target.closest('.slot-tilt-card');
-        if (!card) return;
-        if (activeCard && activeCard !== card) clearTilt(activeCard);
-        activeCard = card;
-        touchStartX = e.clientX;
-        touchStartY = e.clientY;
-        if (e.pointerType !== 'mouse') {
-          applyTilt(card, e.clientX, e.clientY);
-        }
-      }, { passive: true });
-
-      mainEl.addEventListener('pointermove', (e) => {
-        const card = e.target && e.target.closest && e.target.closest('.slot-tilt-card');
-        if (e.pointerType === 'mouse') {
-          if (activeCard && activeCard !== card) clearTilt(activeCard);
-          if (!card) return;
-          activeCard = card;
-          applyTilt(card, e.clientX, e.clientY);
-        } else if (activeCard) {
-          if (Math.abs(e.clientY - touchStartY) > 10 || Math.abs(e.clientX - touchStartX) > 14) {
-            clearTilt(activeCard);
-          } else {
-            applyTilt(activeCard, e.clientX, e.clientY);
-          }
-        }
-      }, { passive: true });
-
-      const handleLeave = (e) => {
-        if (!activeCard) return;
-        if (e.type === 'pointerout' && activeCard.contains(e.relatedTarget)) return;
-        clearTilt(activeCard);
-      };
-      mainEl.addEventListener('pointerup', handleLeave, { passive: true });
-      mainEl.addEventListener('pointercancel', handleLeave, { passive: true });
-      mainEl.addEventListener('pointerout', handleLeave, { passive: true });
-    })();
 
     // Hide fixed bottom dock ONLY while virtual keyboard is actually open + keep modals keyboard-aware across iOS & Android
     (() => {
@@ -15040,84 +14993,89 @@ export function initInonuApp() {
       if (e.persisted) handleAppResume();
     });
 
+    let indicatorsResizeRaf = 0;
     window.addEventListener('resize', () => {
-      updateTabIndicator(state.activeTab, false);
-      updateSegmentedIndicator(
-        document.getElementById('langSegmentedBar'),
-        document.getElementById('langSegmentedIndicator'),
-        state.lang === 'tr' ? document.getElementById('btnLangTr') : document.getElementById('btnLangEn'),
-        false
-      );
-      updateSegmentedIndicator(
-        document.getElementById('authLangSegmentedBar'),
-        document.getElementById('authLangSegmentedIndicator'),
-        state.lang === 'tr' ? document.getElementById('btnAuthLangTr') : document.getElementById('btnAuthLangEn'),
-        false
-      );
-      const days = getScheduleDays();
-      const curDay = days.find((d) => d.date === state.selectedDate);
-      if (state.activeTab === 'daily') {
-        const todayTarget = getBestDefaultDate();
-        const tomTarget = getTomorrowTargetDate();
-        const activeBannerBtn = state.selectedDate === todayTarget
-          ? document.getElementById('btnBannerToday')
-          : (state.selectedDate === tomTarget ? document.getElementById('btnBannerTomorrow') : null);
+      if (indicatorsResizeRaf) return;
+      indicatorsResizeRaf = requestAnimationFrame(() => {
+        indicatorsResizeRaf = 0;
+        updateTabIndicator(state.activeTab, false);
         updateSegmentedIndicator(
-          document.getElementById('dailyBannerSegmentedBar'),
-          document.getElementById('dailyBannerSegmentedIndicator'),
-          activeBannerBtn,
-          false
-        );
-      }
-      if (state.activeTab === 'weekly') {
-        const activeKBtn = ['1', '2', '3', '4', '5'].includes(state.weeklyFilterKurul)
-          ? document.getElementById(`btnFilterKurul${state.weeklyFilterKurul}`)
-          : document.getElementById('btnFilterKurulAll');
-        updateSegmentedIndicator(
-          document.getElementById('weeklyViewModeBar'),
-          document.getElementById('weeklyViewModeIndicator'),
-          state.weeklyDisplayMode === 'compact'
-            ? document.getElementById('btnWeeklyModeCompact')
-            : document.getElementById('btnWeeklyModeCards'),
+          document.getElementById('langSegmentedBar'),
+          document.getElementById('langSegmentedIndicator'),
+          state.lang === 'tr' ? document.getElementById('btnLangTr') : document.getElementById('btnLangEn'),
           false
         );
         updateSegmentedIndicator(
-          document.getElementById('weeklyKurulSegmentedBar'),
-          document.getElementById('weeklyKurulSegmentedIndicator'),
-          activeKBtn,
+          document.getElementById('authLangSegmentedBar'),
+          document.getElementById('authLangSegmentedIndicator'),
+          state.lang === 'tr' ? document.getElementById('btnAuthLangTr') : document.getElementById('btnAuthLangEn'),
           false
         );
-        const pillsEl = document.getElementById('weekSelectorPills');
-        const weekIndEl = document.getElementById('weekSelectorIndicator');
-        const activeWeekPill = pillsEl && Array.from(pillsEl.querySelectorAll('button')).find((b) => b.classList.contains('text-white'));
-        updateSegmentedIndicator(pillsEl, weekIndEl, activeWeekPill || null, false, 'segmented-pill-indicator-blue');
-      }
-      if (state.activeTab === 'food') {
-        updateSegmentedIndicator(
-          document.getElementById('foodModeSegmentedBar'),
-          document.getElementById('foodModeSegmentedIndicator'),
-          state.foodViewMode === 'weekly' ? document.getElementById('btnFoodModeWeekly') : document.getElementById('btnFoodModeDaily'),
-          false
-        );
-      }
-      const adminModalEl = document.getElementById('adminModal');
-      if (adminModalEl && !adminModalEl.classList.contains('hidden')) {
-        syncAllAdminSegmentedIndicators(false);
-      }
-      const carousel = document.getElementById('weekCarousel');
-      if (curDay && carousel.clientWidth > 0) {
-        const weeks = getUniqueWeeks();
-        const idx = weeks.findIndex((w) => w.key === `${curDay.kurulNo}-${curDay.haftaNo}`);
-        if (idx >= 0) carousel.scrollLeft = idx * carousel.clientWidth;
-      }
-      const foodCarousel = document.getElementById('foodWeekCarousel');
-      if (foodCarousel && foodCarousel.clientWidth > 0 && state.foodDateISO) {
-        const foodWeeks = getFoodCarouselWeeks(state.foodDateISO);
-        const activeMon = getWeekdaysForISO(state.foodDateISO)[0].iso;
-        const fIdx = foodWeeks.findIndex((w) => w[0].iso === activeMon);
-        if (fIdx >= 0) foodCarousel.scrollLeft = fIdx * foodCarousel.clientWidth;
-      }
-    });
+        const days = getScheduleDays();
+        const curDay = days.find((d) => d.date === state.selectedDate);
+        if (state.activeTab === 'daily') {
+          const todayTarget = getBestDefaultDate();
+          const tomTarget = getTomorrowTargetDate();
+          const activeBannerBtn = state.selectedDate === todayTarget
+            ? document.getElementById('btnBannerToday')
+            : (state.selectedDate === tomTarget ? document.getElementById('btnBannerTomorrow') : null);
+          updateSegmentedIndicator(
+            document.getElementById('dailyBannerSegmentedBar'),
+            document.getElementById('dailyBannerSegmentedIndicator'),
+            activeBannerBtn,
+            false
+          );
+        }
+        if (state.activeTab === 'weekly') {
+          const activeKBtn = ['1', '2', '3', '4', '5'].includes(state.weeklyFilterKurul)
+            ? document.getElementById(`btnFilterKurul${state.weeklyFilterKurul}`)
+            : document.getElementById('btnFilterKurulAll');
+          updateSegmentedIndicator(
+            document.getElementById('weeklyViewModeBar'),
+            document.getElementById('weeklyViewModeIndicator'),
+            state.weeklyDisplayMode === 'compact'
+              ? document.getElementById('btnWeeklyModeCompact')
+              : document.getElementById('btnWeeklyModeCards'),
+            false
+          );
+          updateSegmentedIndicator(
+            document.getElementById('weeklyKurulSegmentedBar'),
+            document.getElementById('weeklyKurulSegmentedIndicator'),
+            activeKBtn,
+            false
+          );
+          const pillsEl = document.getElementById('weekSelectorPills');
+          const weekIndEl = document.getElementById('weekSelectorIndicator');
+          const activeWeekPill = pillsEl && Array.from(pillsEl.querySelectorAll('button')).find((b) => b.classList.contains('text-white'));
+          updateSegmentedIndicator(pillsEl, weekIndEl, activeWeekPill || null, false, 'segmented-pill-indicator-blue');
+        }
+        if (state.activeTab === 'food') {
+          updateSegmentedIndicator(
+            document.getElementById('foodModeSegmentedBar'),
+            document.getElementById('foodModeSegmentedIndicator'),
+            state.foodViewMode === 'weekly' ? document.getElementById('btnFoodModeWeekly') : document.getElementById('btnFoodModeDaily'),
+            false
+          );
+        }
+        const adminModalEl = document.getElementById('adminModal');
+        if (adminModalEl && !adminModalEl.classList.contains('hidden')) {
+          syncAllAdminSegmentedIndicators(false);
+        }
+        const carousel = document.getElementById('weekCarousel');
+        if (curDay && carousel.clientWidth > 0) {
+          const weeks = getUniqueWeeks();
+          const idx = weeks.findIndex((w) => w.key === `${curDay.kurulNo}-${curDay.haftaNo}`);
+          if (idx >= 0) carousel.scrollLeft = idx * carousel.clientWidth;
+        }
+        const foodCarousel = document.getElementById('foodWeekCarousel');
+        if (foodCarousel && foodCarousel.clientWidth > 0 && state.foodDateISO) {
+          const foodWeeks = getFoodCarouselWeeks(state.foodDateISO);
+          const activeMon = getWeekdaysForISO(state.foodDateISO)[0].iso;
+          const fIdx = foodWeeks.findIndex((w) => w[0].iso === activeMon);
+          if (fIdx >= 0) foodCarousel.scrollLeft = fIdx * foodCarousel.clientWidth;
+        }
+      });
+    }, { passive: true });
 
     let navScrollPersistTimer = null;
     window.addEventListener('scroll', () => {
@@ -15920,7 +15878,12 @@ export function initInonuApp() {
       if (state.activeTab === 'daily') renderDailyView();
     });
     setInterval(() => {
-      if ((activeAnnouncementsList || []).some((a) => a && a.publishAtMs && Number(a.publishAtMs) > 0)) {
+      if (document.hidden) return;
+      const nowMs = Date.now();
+      const hasUpcomingOrJustPublished = (activeAnnouncementsList || []).some(
+        (a) => a && a.publishAtMs && Number(a.publishAtMs) > nowMs - 35000
+      );
+      if (hasUpcomingOrJustPublished) {
         runWithStaggerSuppressed(() => renderDailyAnnouncements());
       }
     }, 30000);

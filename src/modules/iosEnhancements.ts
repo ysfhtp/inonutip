@@ -1000,7 +1000,7 @@ function initStudentSlotContextMenu(): {
     const reasonInputHtml = !isCancelled
       ? `
         <div class="px-3 pt-2.5 pb-2 border-b border-slate-200/50 dark:border-slate-800/70">
-          <input id="iosCtxAdminReasonInput" type="text" maxlength="200" value="${escapeHtml(cancelInfo.reason || '')}" placeholder="${isEn ? 'Cancellation note (optional)...' : 'İptal notu (opsiyonel)...'}" class="w-full ios-pill-control rounded-xl px-3 py-2 text-xs font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-rose-500/40" />
+          <input id="iosCtxAdminReasonInput" type="text" maxlength="200" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" value="${escapeHtml(cancelInfo.reason || '')}" placeholder="${isEn ? 'Cancellation note (optional)...' : 'İptal notu (opsiyonel)...'}" class="w-full ios-pill-control rounded-xl px-3 py-2 text-xs font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-rose-500/40" />
         </div>
       `
       : '';

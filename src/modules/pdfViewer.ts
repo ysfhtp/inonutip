@@ -91,7 +91,7 @@ function ensureViewerModal(): HTMLElement {
             <span id="lblPdfJumpRange" class="text-[10px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums">1 - 1</span>
           </div>
           <form id="pdfViewerJumpForm" class="flex items-center gap-1.5" novalidate>
-            <input id="pdfViewerJumpInput" type="number" inputmode="numeric" min="1" max="999" placeholder="Sayfa..." class="w-20 ios-pill-control rounded-xl px-2.5 py-1.5 text-xs font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/45" />
+            <input id="pdfViewerJumpInput" type="number" inputmode="numeric" min="1" max="999" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="Sayfa..." class="w-20 ios-pill-control rounded-xl px-2.5 py-1.5 text-xs font-bold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/45" />
             <button id="btnPdfJumpSubmit" type="submit" class="ios-press px-3 py-1.5 rounded-xl vibrant-cta-btn text-xs font-bold shrink-0">Git</button>
           </form>
           <div id="pdfViewerJumpQuickChips" class="flex items-center gap-1 flex-wrap mt-2"></div>

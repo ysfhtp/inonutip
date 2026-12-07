@@ -317,21 +317,30 @@ if (import.meta.env.DEV) {
     });
 
     navigator.serviceWorker.ready.then((reg) => {
-      // Immediate update check on ready
-      reg.update().catch(() => {});
-
-      setInterval(() => {
-        reg.update().catch(() => {});
-      }, 30 * 1000);
-
-      const triggerImmediateCheck = () => {
+      let lastUpdateCheckMs = Date.now();
+      const triggerUpdateCheck = (minGapMs = 60_000) => {
+        if (document.visibilityState === 'hidden') return;
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+        const now = Date.now();
+        if (now - lastUpdateCheckMs < minGapMs) return;
+        lastUpdateCheckMs = now;
         reg.update().catch(() => {});
       };
+
+      // Immediate update check on ready
+      if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+        reg.update().catch(() => {});
+      }
+
+      window.setInterval(() => {
+        triggerUpdateCheck(4 * 60 * 1000);
+      }, 5 * 60 * 1000);
+
       document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') triggerImmediateCheck();
+        if (document.visibilityState === 'visible') triggerUpdateCheck(60_000);
       });
-      window.addEventListener('focus', triggerImmediateCheck);
-      window.addEventListener('pageshow', triggerImmediateCheck);
+      window.addEventListener('focus', () => triggerUpdateCheck(60_000));
+      window.addEventListener('pageshow', () => triggerUpdateCheck(60_000));
     }).catch(() => {});
   }
 }

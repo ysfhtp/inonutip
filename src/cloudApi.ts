@@ -203,13 +203,21 @@ function compareSemver(a: string, b: string): number {
 
 export function getAppVersion(): string {
   if (typeof localStorage === 'undefined') return APP_CODE_VERSION;
-  const v = localStorage.getItem('inonu_tip_d1_ios_v3_version');
-  if (v && /^[0-9]+\.[0-9]+\.[0-9]+$/.test(v)) {
-    if (compareSemver(APP_CODE_VERSION, v) > 0) {
-      localStorage.setItem('inonu_tip_d1_ios_v3_version', APP_CODE_VERSION);
-      return APP_CODE_VERSION;
+  try {
+    const v = localStorage.getItem('inonu_tip_d1_ios_v3_version');
+    if (v && /^[0-9]+\.[0-9]+\.[0-9]+$/.test(v)) {
+      if (compareSemver(APP_CODE_VERSION, v) > 0) {
+        try {
+          localStorage.setItem('inonu_tip_d1_ios_v3_version', APP_CODE_VERSION);
+        } catch {
+          // ignore storage quota errors
+        }
+        return APP_CODE_VERSION;
+      }
+      return v;
     }
-    return v;
+  } catch {
+    // ignore storage access errors
   }
   return APP_CODE_VERSION;
 }
@@ -222,7 +230,11 @@ export function bumpAppVersion(): string {
   const minor = parts[1] || '2';
   const patch = parseInt(parts[2] || '1', 10) + 1;
   const next = `${major}.${minor}.${patch}`;
-  localStorage.setItem('inonu_tip_d1_ios_v3_version', next);
+  try {
+    localStorage.setItem('inonu_tip_d1_ios_v3_version', next);
+  } catch {
+    // ignore storage quota errors
+  }
   emitLocalTopic('version', { version: next });
   return next;
 }
@@ -509,7 +521,7 @@ function ensureStaticLivePolling(): void {
     const now = Date.now();
     void probeApiBackend().then((status) => {
       if (status !== 'online') {
-        if (now - lastOfflineStaticPollMs < 5000) return;
+        if (now - lastOfflineStaticPollMs < 15_000) return;
         lastOfflineStaticPollMs = now;
         void syncStaticStoreFromDataJson(false);
       } else {
@@ -518,7 +530,7 @@ function ensureStaticLivePolling(): void {
         void loadSiteAccessSettings().then((s) => notifyLocalSubscribersOnly('access', s));
       }
     });
-  }, 5000);
+  }, 15_000);
 }
 
 function addSseListener(topic: string, handler: SseHandler): Unsubscribe {

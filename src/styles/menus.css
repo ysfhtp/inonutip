@@ -947,7 +947,6 @@
   align-items: center;
   justify-content: center;
   transform-origin: center center;
-  will-change: transform, opacity;
   transition: color 0.18s ease, filter 0.22s ease;
 }
 
@@ -2298,30 +2297,39 @@
 
 /* ==================== SKELETON SHIMMER & IN-APP PDF VIEWER ==================== */
 @keyframes skeletonShimmerSweep {
-  0% { background-position: 180% 0; }
-  100% { background-position: -80% 0; }
+  0% { transform: translate3d(-100%, 0, 0); }
+  100% { transform: translate3d(100%, 0, 0); }
 }
 
 .skeleton-shimmer {
   position: relative;
   overflow: hidden;
+  background: rgba(148, 163, 184, 0.16);
+}
+.skeleton-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
   background: linear-gradient(
     90deg,
-    rgba(148, 163, 184, 0.14) 0%,
-    rgba(148, 163, 184, 0.28) 50%,
-    rgba(148, 163, 184, 0.14) 100%
+    transparent 0%,
+    rgba(255, 255, 255, 0.36) 50%,
+    transparent 100%
   );
-  background-size: 240% 100%;
+  transform: translate3d(-100%, 0, 0);
   animation: skeletonShimmerSweep 1.35s ease-in-out infinite;
+  pointer-events: none;
 }
 .dark .skeleton-shimmer {
+  background: rgba(148, 163, 184, 0.11);
+}
+.dark .skeleton-shimmer::after {
   background: linear-gradient(
     90deg,
-    rgba(148, 163, 184, 0.10) 0%,
-    rgba(148, 163, 184, 0.22) 50%,
-    rgba(148, 163, 184, 0.10) 100%
+    transparent 0%,
+    rgba(255, 255, 255, 0.14) 50%,
+    transparent 100%
   );
-  background-size: 240% 100%;
 }
 
 .pdf-viewer-overlay {
@@ -2677,18 +2685,25 @@
 /* ==================== LIVE QUOTA METER & SITE SETTINGS ANIMATIONS ==================== */
 @keyframes quotaLivePulse {
   0%, 100% {
-    transform: scale(1);
-    opacity: 1;
-    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55);
+    transform: scale(0.95);
+    opacity: 0.65;
   }
   50% {
-    transform: scale(1.18);
-    opacity: 0.88;
-    box-shadow: 0 0 0 5px rgba(16, 185, 129, 0);
+    transform: scale(1.85);
+    opacity: 0;
   }
 }
 
 .quota-live-dot {
+  position: relative;
+}
+.quota-live-dot::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  background: rgba(16, 185, 129, 0.52);
+  pointer-events: none;
   animation: quotaLivePulse 2.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
@@ -2863,7 +2878,9 @@
 
 @media (prefers-reduced-motion: reduce) {
   .skeleton-shimmer,
+  .skeleton-shimmer::after,
   .quota-live-dot,
+  .quota-live-dot::after,
   .quota-bar-fill::after,
   .quota-metric-row,
   .quota-bars-swap {

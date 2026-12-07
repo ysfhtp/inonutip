@@ -194,7 +194,13 @@ function shouldIgnoreNoise(text: string, url?: string): boolean {
   if (low.includes('websocket') && (low.includes('hmr') || low.includes('vite') || low.includes('ws://') || low.includes('wss://'))) {
     return true;
   }
-  if (low.includes('resizeobserver loop') || low.includes('upload_cancelled') || low.includes('aborterror: the user aborted')) {
+  if (
+    low.includes('resizeobserver loop') ||
+    low.includes('upload_cancelled') ||
+    low.includes('aborterror') ||
+    low.includes('the operation was aborted') ||
+    low.includes('signal is aborted without reason')
+  ) {
     return true;
   }
   return false;

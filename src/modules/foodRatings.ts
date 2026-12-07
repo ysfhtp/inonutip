@@ -286,7 +286,14 @@ export function initFoodRatings(): void {
   // React to food date/mode/menu availability changes smoothly
   const foodDateLabel = document.getElementById('foodDateBtnLabel');
   if (foodDateLabel) {
-    new MutationObserver(() => render()).observe(foodDateLabel, {
+    let foodObsRaf = 0;
+    new MutationObserver(() => {
+      if (foodObsRaf) return;
+      foodObsRaf = requestAnimationFrame(() => {
+        foodObsRaf = 0;
+        render();
+      });
+    }).observe(foodDateLabel, {
       childList: true,
       characterData: true,
       subtree: true,

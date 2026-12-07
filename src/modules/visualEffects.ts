@@ -707,18 +707,21 @@ export function registerScrollCards(root: ParentNode = document): void {
   );
 
   candidates.forEach((el) => {
+    const isPending = el.classList.contains('is-scroll-pending');
+    if (!isPending && el.dataset.fxScrollBound === '1') return;
     if (el.closest('section.hidden')) {
-      el.classList.remove('ios-scroll-card', 'is-scroll-pending', 'is-scroll-visible');
+      if (isPending || el.classList.contains('ios-scroll-card')) {
+        el.classList.remove('ios-scroll-card', 'is-scroll-pending', 'is-scroll-visible');
+      }
       return;
     }
     const rect = el.getBoundingClientRect();
-    if (el.classList.contains('is-scroll-pending')) {
+    if (isPending) {
       if (rect.height > 0 && rect.top <= vh + 40 && rect.bottom >= -40) {
         revealEl(el);
       }
       return;
     }
-    if (el.dataset.fxScrollBound === '1') return;
     el.dataset.fxScrollBound = '1';
     if (rect.top <= vh * 1.05 || rect.height === 0) return;
     el.classList.add('ios-scroll-card', 'is-scroll-pending');
@@ -731,21 +734,48 @@ function initScrollCardReveal(): void {
   const mainEl = document.getElementById('appMain');
   if (!mainEl) return;
 
-  let scheduled = false;
-  const scheduleScan = () => {
-    if (scheduled) return;
-    scheduled = true;
+  let fullScanScheduled = false;
+  const scheduleFullScan = () => {
+    if (fullScanScheduled) return;
+    fullScanScheduled = true;
     requestAnimationFrame(() => {
-      scheduled = false;
+      fullScanScheduled = false;
       registerScrollCards(mainEl);
     });
   };
 
-  const mo = new MutationObserver(scheduleScan);
+  let scrollScanScheduled = false;
+  const schedulePendingRevealOnScroll = () => {
+    if (scrollScanScheduled) return;
+    // Fast-path O(1) bailout when no offscreen cards are waiting to be revealed
+    const pending = mainEl.querySelectorAll<HTMLElement>('.is-scroll-pending');
+    if (pending.length === 0) return;
+    scrollScanScheduled = true;
+    requestAnimationFrame(() => {
+      scrollScanScheduled = false;
+      const vh = window.innerHeight || 800;
+      pending.forEach((el) => {
+        if (!el.isConnected || !el.classList.contains('is-scroll-pending')) return;
+        const rect = el.getBoundingClientRect();
+        if (rect.height > 0 && rect.top <= vh + 40 && rect.bottom >= -40) {
+          el.classList.remove('is-scroll-pending');
+          el.classList.add('is-scroll-visible');
+          cardRevealObserver?.unobserve(el);
+          window.setTimeout(() => {
+            if (!el.classList.contains('is-scroll-pending')) {
+              el.classList.remove('ios-scroll-card', 'is-scroll-visible');
+            }
+          }, 440);
+        }
+      });
+    });
+  };
+
+  const mo = new MutationObserver(scheduleFullScan);
   mo.observe(mainEl, { childList: true, subtree: true });
-  window.addEventListener('inonu-ui-sync', scheduleScan);
-  window.addEventListener('scroll', scheduleScan, { passive: true });
-  scheduleScan();
+  window.addEventListener('inonu-ui-sync', scheduleFullScan);
+  window.addEventListener('scroll', schedulePendingRevealOnScroll, { passive: true });
+  scheduleFullScan();
 }
 
 /* ==================== 6. 3D TILT / GYROSCOPE SPECULAR GLASS PARALLAX ==================== */
@@ -767,12 +797,15 @@ function initTiltSpecularParallax(): void {
 
   const applyTiltVars = () => {
     rafId = 0;
+    if (document.hidden) return;
+    const nodes = document.querySelectorAll<HTMLElement>(TARGET_SELECTOR);
+    if (nodes.length === 0) return;
+
     curAngle += (targetAngle - curAngle) * 0.14;
     curGx += (targetGx - curGx) * 0.14;
     curGy += (targetGy - curGy) * 0.14;
     curStrength += (targetStrength - curStrength) * 0.14;
 
-    const nodes = document.querySelectorAll<HTMLElement>(TARGET_SELECTOR);
     nodes.forEach((el) => {
       if (el.classList.contains('hidden')) return;
       el.style.setProperty('--tilt-angle', `${curAngle.toFixed(1)}deg`);

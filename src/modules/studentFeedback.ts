@@ -156,7 +156,7 @@ export function initStudentFeedback(): void {
               <label id="lblFbMessage" for="fbMessageInput" class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Mesajın</label>
               <span id="fbCharCounter" class="text-[10.5px] font-semibold text-slate-400 tabular-nums">0 / 600</span>
             </div>
-            <textarea id="fbMessageInput" rows="4" maxlength="600" placeholder="İstek, sorun veya önerini yaz..." class="w-full ios-pill-control sr-focus-input rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400"></textarea>
+            <textarea id="fbMessageInput" rows="4" maxlength="600" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="İstek, sorun veya önerini yaz..." class="w-full ios-pill-control sr-focus-input rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400"></textarea>
           </div>
 
           <button id="btnSubmitStudentFeedback" type="submit" class="ios-press fb-primary-btn vibrant-cta-btn w-full min-h-[44px] py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition">Anonim Gönder</button>

@@ -308,7 +308,14 @@ export function initCommitteeScores(): void {
   });
 
   // Watch #outKurulNotu live changes so "Save X to K1" button always shows live score
-  const obs = new MutationObserver(() => render());
+  let obsRaf = 0;
+  const obs = new MutationObserver(() => {
+    if (obsRaf) return;
+    obsRaf = requestAnimationFrame(() => {
+      obsRaf = 0;
+      render();
+    });
+  });
   obs.observe(outKurulEl, { childList: true, characterData: true, subtree: true });
 
   document.addEventListener('click', (e) => {

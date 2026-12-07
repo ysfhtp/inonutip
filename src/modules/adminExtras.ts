@@ -203,11 +203,11 @@ export function initAdminExtras(): void {
             <button type="button" data-poll-prog="en" class="px-3 py-1 rounded-full font-medium text-slate-600 dark:text-slate-300 transition-colors">EN</button>
           </div>
         </div>
-        <input id="adminPollQuestionInput" type="text" maxlength="200" placeholder="Anket sorusu (örn. Telafi dersi hangi gün olsun?)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-sm font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40" />
+        <input id="adminPollQuestionInput" type="text" maxlength="200" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="Anket sorusu (örn. Telafi dersi hangi gün olsun?)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-sm font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40" />
         <div id="adminPollOptionsWrap" class="space-y-2">
-          <input type="text" maxlength="80" data-poll-opt-inp placeholder="Seçenek 1" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40" />
-          <input type="text" maxlength="80" data-poll-opt-inp placeholder="Seçenek 2" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40" />
-          <input type="text" maxlength="80" data-poll-opt-inp placeholder="Seçenek 3 (opsiyonel)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40" />
+          <input type="text" maxlength="80" data-poll-opt-inp autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="Seçenek 1" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40" />
+          <input type="text" maxlength="80" data-poll-opt-inp autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="Seçenek 2" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40" />
+          <input type="text" maxlength="80" data-poll-opt-inp autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="Seçenek 3 (opsiyonel)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40" />
         </div>
         <div class="flex items-center justify-end">
           <button id="btnAdminPollAddOpt" type="button" class="ios-press min-h-[32px] px-3 py-1 rounded-full ios-pill-control text-[11px] font-semibold text-slate-600 dark:text-slate-300">+ Seçenek Ekle</button>
@@ -254,11 +254,11 @@ export function initAdminExtras(): void {
           </div>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          <input id="adminOvTimeInput" type="text" maxlength="32" placeholder="Yeni Saat (örn. 14.00-14.50)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40" />
-          <input id="adminOvLocationInput" type="text" maxlength="120" placeholder="Yeni Amfi / Yer (örn. Amfi 2)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40" />
+          <input id="adminOvTimeInput" type="text" maxlength="32" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="Yeni Saat (örn. 14.00-14.50)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40" />
+          <input id="adminOvLocationInput" type="text" maxlength="120" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="Yeni Amfi / Yer (örn. Amfi 2)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40" />
         </div>
-        <input id="adminOvInstructorInput" type="text" maxlength="140" placeholder="Yeni Öğretim Üyesi (opsiyonel)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40" />
-        <input id="adminOvNoteInput" type="text" maxlength="200" placeholder="Kısa not (örn. Derslik değişikliği)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40" />
+        <input id="adminOvInstructorInput" type="text" maxlength="140" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="Yeni Öğretim Üyesi (opsiyonel)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40" />
+        <input id="adminOvNoteInput" type="text" maxlength="200" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="Kısa not (örn. Derslik değişikliği)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40" />
         <button type="submit" class="ios-press w-full min-h-[42px] py-2.5 rounded-2xl bg-amber-600 hover:bg-amber-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition">Değişikliği Kaydet</button>
       </form>
       <div class="space-y-2.5">
@@ -289,14 +289,14 @@ export function initAdminExtras(): void {
               <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
             </button>
           </div>
-          <input id="adminExTimeInput" type="text" maxlength="32" placeholder="Saat (örn. 16.00-16.50)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40" />
+          <input id="adminExTimeInput" type="text" maxlength="32" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="Saat (örn. 16.00-16.50)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40" />
         </div>
-        <input id="adminExTitleInput" type="text" maxlength="160" placeholder="Ders Adı (örn. Anatomi Telafi Dersi)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-sm font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40" />
+        <input id="adminExTitleInput" type="text" maxlength="160" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="Ders Adı (örn. Anatomi Telafi Dersi)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-sm font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40" />
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          <input id="adminExLocationInput" type="text" maxlength="120" placeholder="Amfi / Derslik (örn. Amfi 1)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40" />
-          <input id="adminExInstructorInput" type="text" maxlength="140" placeholder="Öğretim Üyesi (opsiyonel)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40" />
+          <input id="adminExLocationInput" type="text" maxlength="120" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="Amfi / Derslik (örn. Amfi 1)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40" />
+          <input id="adminExInstructorInput" type="text" maxlength="140" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="Öğretim Üyesi (opsiyonel)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40" />
         </div>
-        <input id="adminExNoteInput" type="text" maxlength="200" placeholder="Açıklama / Not (opsiyonel)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40" />
+        <input id="adminExNoteInput" type="text" maxlength="200" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="Açıklama / Not (opsiyonel)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40" />
         <button type="submit" class="ios-press w-full min-h-[42px] py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition">Ek Dersi Kaydet</button>
       </form>
       <div class="space-y-2.5">
@@ -329,7 +329,7 @@ export function initAdminExtras(): void {
           <button type="button" data-banner-tone="warn" class="px-3 py-1.5 rounded-full font-medium text-slate-600 dark:text-slate-300 transition-colors">Uyarı</button>
           <button type="button" data-banner-tone="info" class="px-3 py-1.5 rounded-full font-medium text-slate-600 dark:text-slate-300 transition-colors">Bilgi</button>
         </div>
-        <textarea id="adminBannerTextInput" rows="3" maxlength="280" placeholder="Banner mesajı (örn. Bugün 13.30 sonrası dersler Amfi 2'ye alınmıştır!)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-rose-500/40"></textarea>
+        <textarea id="adminBannerTextInput" rows="3" maxlength="280" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="Banner mesajı (örn. Bugün 13.30 sonrası dersler Amfi 2'ye alınmıştır!)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-rose-500/40"></textarea>
         <button type="submit" class="ios-press w-full min-h-[42px] py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition">Bannerı Güncelle</button>
       </form>
     </div>
@@ -1105,7 +1105,7 @@ export function initAdminExtras(): void {
                 </div>
                 <p class="text-xs sm:text-[13px] font-medium text-slate-800 dark:text-slate-100 leading-relaxed whitespace-pre-wrap break-words">${escapeHtml(fb.message)}</p>
                 <div class="flex items-center gap-1.5">
-                  <input type="text" maxlength="240" data-fb-note-inp="${escapeHtml(fb.id)}" value="${escapeHtml(fb.adminNote || '')}" placeholder="Öğrenciye anonim geri dönüt / yanıt yaz..." class="flex-1 min-w-0 ios-pill-control rounded-xl px-2.5 py-1.5 text-[11.5px] text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none" />
+                  <input type="text" maxlength="240" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-fb-note-inp="${escapeHtml(fb.id)}" value="${escapeHtml(fb.adminNote || '')}" placeholder="Öğrenciye anonim geri dönüt / yanıt yaz..." class="flex-1 min-w-0 ios-pill-control rounded-xl px-2.5 py-1.5 text-[11.5px] text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none" />
                   <button type="button" data-fb-save-note="${escapeHtml(fb.id)}" class="ios-press px-3 py-1.5 rounded-xl vibrant-cta-btn text-[11px] font-bold shrink-0">Yanıt Gönder</button>
                 </div>
                 <div class="flex items-center justify-end gap-1.5 pt-0.5">

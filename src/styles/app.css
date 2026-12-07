@@ -666,7 +666,7 @@ html.dark[data-glass-density="frosted"] {
   transform: translate3d(0, 0, 0);
   -webkit-backface-visibility: hidden;
   backface-visibility: hidden;
-  will-change: transform, width;
+  will-change: transform;
 }
 .dark .ios-floating-dock {
   background: var(--glass-chrome-bg);
@@ -844,7 +844,6 @@ html.modal-open #appNav #dockContainer {
 }
 .nav-icon-wrap {
   transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
-  will-change: transform;
 }
 
 /* Micro-Kinetic SVG Morph Tab Icon Animations (Soft, fluid one-shot choreography) */
@@ -1992,7 +1991,7 @@ html.modal-open #appNav #dockContainer {
   box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
   pointer-events: none;
   z-index: 0;
-  will-change: transform, width;
+  will-change: transform;
   transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), width 0.28s cubic-bezier(0.22, 1, 0.36, 1), height 0.28s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease;
 }
 .dark .segmented-pill-indicator {
@@ -2407,7 +2406,6 @@ html.modal-open #appNav #dockContainer {
   justify-content: center;
   pointer-events: none;
   opacity: 0;
-  will-change: height, opacity;
 }
 .ptr-indicator.is-settling {
   transition: height 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
@@ -3750,13 +3748,13 @@ html.dark .instructor-inline-btn:focus-visible {
   62% { transform: scale(0.95); opacity: 0.7; }
 }
 
-/* Final Hours Urgent Countdown Pulse */
+/* Final Hours Urgent Countdown Pulse (GPU-composited opacity glow) */
 @keyframes examUrgentCardPulse {
   0%, 100% {
-    box-shadow: 0 0 0 1px rgba(225, 29, 72, 0.24), 0 8px 22px -10px rgba(225, 29, 72, 0.28);
+    opacity: 0.42;
   }
   50% {
-    box-shadow: 0 0 0 2px rgba(225, 29, 72, 0.48), 0 10px 28px -8px rgba(225, 29, 72, 0.44);
+    opacity: 0.95;
   }
 }
 @keyframes examUrgentDigitPulse {
@@ -3768,10 +3766,20 @@ html.dark .instructor-inline-btn:focus-visible {
   }
 }
 #examCountdownBanner.is-urgent-hours {
+  position: relative;
   border-color: rgba(244, 63, 94, 0.45) !important;
+  box-shadow: 0 0 0 1px rgba(225, 29, 72, 0.24), 0 8px 22px -10px rgba(225, 29, 72, 0.28);
+}
+#examCountdownBanner.is-urgent-hours::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: 0 0 0 2px rgba(225, 29, 72, 0.48), 0 10px 28px -8px rgba(225, 29, 72, 0.42);
   animation: examUrgentCardPulse 2.4s ease-in-out infinite;
 }
-#examCountdownBanner.is-critical-hours {
+#examCountdownBanner.is-critical-hours::after {
   animation-duration: 1.55s;
 }
 #examCountdownBanner.is-urgent-hours .exam-cd-box.is-urgent-digit {
@@ -4006,9 +4014,9 @@ html[data-card-density="compact"] .weekly-compact-slot {
   opacity: 0;
   pointer-events: none;
   transition: transform 0.45s cubic-bezier(0.175, 0.885, 0.32, 1.275), opacity 0.3s ease;
-  will-change: transform, opacity;
 }
 .ios-dynamic-island.is-active {
+  will-change: transform, opacity;
   transform: translate3d(-50%, 0, 0) scale(1);
   opacity: 1;
   pointer-events: auto;
@@ -4043,34 +4051,45 @@ html, body {
 
 /* ==================== LIVE LESSON INDICATOR DOT ==================== */
 .live-slot-dot {
+  position: relative;
   display: inline-block;
   width: 7.5px;
   height: 7.5px;
   border-radius: 9999px;
   background: #10b981;
-  box-shadow: 0 0 0 2.5px rgba(16, 185, 129, 0.22);
   vertical-align: middle;
   margin-left: 7px;
   transform: translateY(-1px);
+}
+.live-slot-dot::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: inherit;
+  background: rgba(16, 185, 129, 0.34);
+  pointer-events: none;
   animation: liveDotPulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }
 .dark .live-slot-dot {
   background: #34d399;
-  box-shadow: 0 0 0 2.5px rgba(52, 211, 153, 0.24);
+}
+.dark .live-slot-dot::after {
+  background: rgba(52, 211, 153, 0.34);
 }
 @keyframes liveDotPulse {
   0%, 100% {
-    opacity: 1;
-    box-shadow: 0 0 0 2.5px rgba(16, 185, 129, 0.24);
+    opacity: 0.72;
+    transform: scale(0.82);
   }
   50% {
-    opacity: 0.72;
-    box-shadow: 0 0 0 4.5px rgba(16, 185, 129, 0.08);
+    opacity: 0.16;
+    transform: scale(1.38);
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .live-slot-dot {
+  .live-slot-dot::after {
     animation: none;
+    opacity: 0.45;
   }
 }
 
