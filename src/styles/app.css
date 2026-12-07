@@ -96,9 +96,14 @@ html.modal-open #appNav {
 
 .ios-ambient-bg {
   position: fixed;
-  inset: 0;
+  top: -2px;
+  left: 0;
+  right: 0;
+  bottom: auto;
   width: 100%;
-  height: 100%;
+  height: calc(100vh + 120px);
+  height: calc(100lvh + 16px);
+  min-height: 100dvh;
   z-index: 0;
   pointer-events: none;
   overflow: hidden;
@@ -120,7 +125,7 @@ body[data-active-tab="food"] .ios-ambient-bg {
 
 /* İki odaklı ambiyans aydınlatması: Biri alttan, biri yukarılardan, derin ve çok yumuşak */
 .ios-ambient-aura {
-  position: fixed;
+  position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
