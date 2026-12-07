@@ -1260,13 +1260,13 @@ function initStudentSlotContextMenu(): {
     backdropAnim = backdropEl.animate(
       [{ opacity: 0 }, { opacity: 1 }],
       {
-        duration: 420,
-        easing: 'cubic-bezier(0.25, 0.88, 0.25, 1)',
+        duration: 300,
+        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
         fill: 'both',
       }
     );
 
-    const openScale = widthMode === 'food' ? 1.012 : 1.025;
+    const openScale = widthMode === 'food' ? 1.012 : 1.022;
     const toTransform = `translate3d(0, 0, 0) scale(${openScale.toFixed(4)}, ${openScale.toFixed(4)})`;
 
     if (measuredOrigin) {
@@ -1281,20 +1281,20 @@ function initStudentSlotContextMenu(): {
           { transform: toTransform, opacity: 1 },
         ],
         {
-          duration: widthMode === 'food' ? 460 : 500,
-          easing: widthMode === 'food' ? 'cubic-bezier(0.22, 1, 0.36, 1)' : 'cubic-bezier(0.25, 0.88, 0.25, 1)',
+          duration: widthMode === 'food' ? 350 : 370,
+          easing: widthMode === 'food' ? 'cubic-bezier(0.22, 1, 0.36, 1)' : 'cubic-bezier(0.22, 1.08, 0.36, 1)',
           fill: 'both',
         }
       );
     } else {
       peekAnim = peekCardEl.animate(
         [
-          { transform: 'translate3d(0, 14px, 0) scale(0.92, 0.92)', opacity: 0 },
+          { transform: 'translate3d(0, 12px, 0) scale(0.93, 0.93)', opacity: 0 },
           { transform: toTransform, opacity: 1 },
         ],
         {
-          duration: 480,
-          easing: 'cubic-bezier(0.25, 0.88, 0.25, 1)',
+          duration: 340,
+          easing: 'cubic-bezier(0.22, 1.08, 0.36, 1)',
           fill: 'both',
         }
       );
@@ -1303,13 +1303,13 @@ function initStudentSlotContextMenu(): {
     if (!datePillEl.classList.contains('hidden')) {
       datePillAnim = datePillEl.animate(
         [
-          { opacity: 0, transform: 'translate3d(0, 10px, 0) scale(0.92)' },
+          { opacity: 0, transform: 'translate3d(0, 8px, 0) scale(0.94)' },
           { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
         ],
         {
-          duration: 420,
-          delay: 80,
-          easing: 'cubic-bezier(0.25, 0.88, 0.25, 1)',
+          duration: 300,
+          delay: 40,
+          easing: 'cubic-bezier(0.22, 1.10, 0.36, 1)',
           fill: 'both',
         }
       );
@@ -1317,13 +1317,13 @@ function initStudentSlotContextMenu(): {
 
     menuAnim = menuEl.animate(
       [
-        { opacity: 0, transform: 'translate3d(0, -14px, 0) scale(0.90)' },
+        { opacity: 0, transform: 'translate3d(0, -10px, 0) scale(0.92)' },
         { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
       ],
       {
-        duration: 460,
-        delay: 70,
-        easing: 'cubic-bezier(0.25, 0.88, 0.25, 1)',
+        duration: 320,
+        delay: 35,
+        easing: 'cubic-bezier(0.22, 1.12, 0.36, 1)',
         fill: 'both',
       }
     );

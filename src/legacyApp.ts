@@ -774,7 +774,7 @@ export function initInonuApp() {
     html.classList.add('theme-transitioning');
     themeTransitionTimer = setTimeout(() => {
       html.classList.remove('theme-transitioning');
-    }, 480);
+    }, 340);
   }
 
   function applyTheme(animate = false) {
@@ -12426,6 +12426,14 @@ export function initInonuApp() {
         if (!navEl) return;
         navEl.classList.toggle('is-keyboard-open', keyboardOpen);
       };
+      let kbDockRaf = 0;
+      const scheduleKeyboardDockSync = () => {
+        if (kbDockRaf) return;
+        kbDockRaf = requestAnimationFrame(() => {
+          kbDockRaf = 0;
+          syncKeyboardDock();
+        });
+      };
       document.addEventListener('focusin', (e) => {
         syncKeyboardDock();
         const target = e.target as HTMLElement | null;
@@ -12435,15 +12443,15 @@ export function initInonuApp() {
             if (document.activeElement === target && typeof target.scrollIntoView === 'function') {
               target.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
             }
-          }, 260);
+          }, 220);
         }
       }, { passive: true });
-      document.addEventListener('focusout', () => setTimeout(syncKeyboardDock, 70), { passive: true });
-      window.addEventListener('resize', syncKeyboardDock, { passive: true });
-      window.addEventListener('orientationchange', () => setTimeout(syncKeyboardDock, 180), { passive: true });
+      document.addEventListener('focusout', () => setTimeout(syncKeyboardDock, 36), { passive: true });
+      window.addEventListener('resize', scheduleKeyboardDockSync, { passive: true });
+      window.addEventListener('orientationchange', () => setTimeout(syncKeyboardDock, 150), { passive: true });
       if (window.visualViewport) {
-        window.visualViewport.addEventListener('resize', syncKeyboardDock, { passive: true });
-        window.visualViewport.addEventListener('scroll', syncKeyboardDock, { passive: true });
+        window.visualViewport.addEventListener('resize', scheduleKeyboardDockSync, { passive: true });
+        window.visualViewport.addEventListener('scroll', scheduleKeyboardDockSync, { passive: true });
       }
       // iOS-style tap outside main inputs dismisses lingering focus & restores bottom dock
       document.addEventListener('pointerdown', (e) => {
@@ -15924,7 +15932,7 @@ export function initInonuApp() {
         updateTabIndicator(restoredTab, false);
       }
       if (initialScrollY > 0 && !isSiteLoginLocked()) {
-        window.scrollTo(0, initialScrollY);
+        window.scrollTo({ top: initialScrollY, behavior: 'auto' });
         updateHeaderScrollState();
       }
     });

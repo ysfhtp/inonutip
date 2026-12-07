@@ -562,6 +562,7 @@
   background: var(--glass-backdrop-bg);
   -webkit-backdrop-filter: var(--glass-backdrop-filter);
   backdrop-filter: var(--glass-backdrop-filter);
+  box-shadow: 0 120px 0 0 var(--glass-backdrop-bg);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.20s cubic-bezier(0.4, 0, 1, 1);
@@ -766,6 +767,7 @@
   background-color: var(--glass-backdrop-bg) !important;
   -webkit-backdrop-filter: var(--glass-backdrop-filter) !important;
   backdrop-filter: var(--glass-backdrop-filter) !important;
+  box-shadow: 0 120px 0 0 var(--glass-backdrop-bg);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.20s cubic-bezier(0.4, 0, 1, 1);
@@ -1333,6 +1335,7 @@
   background: var(--glass-backdrop-bg);
   -webkit-backdrop-filter: var(--glass-backdrop-filter);
   backdrop-filter: var(--glass-backdrop-filter);
+  box-shadow: 0 120px 0 0 var(--glass-backdrop-bg);
   opacity: 0;
   transition: opacity 0.20s cubic-bezier(0.4, 0, 1, 1);
 }

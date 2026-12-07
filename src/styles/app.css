@@ -49,8 +49,8 @@ html.site-locked-locked #appNav {
   max-width: 440px;
   bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
   transition:
-    opacity 0.24s cubic-bezier(0.32, 0.72, 0, 1),
-    transform 0.34s cubic-bezier(0.32, 0.72, 0, 1);
+    opacity 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.28s cubic-bezier(0.32, 0.72, 0, 1);
   transform: translate3d(0, 0, 0);
   -webkit-backface-visibility: hidden;
   backface-visibility: hidden;
@@ -63,7 +63,7 @@ html.site-locked-locked #appNav {
 #appNav.is-keyboard-open {
   opacity: 0 !important;
   pointer-events: none !important;
-  transform: translate3d(0, 28px, 0) scale(0.96) !important;
+  transform: translate3d(0, 26px, 0) scale(0.96) !important;
 }
 main {
   position: relative;
@@ -85,11 +85,11 @@ main > section,
   backface-visibility: hidden;
 }
 
-/* Keep bottom dock rock-solid (no dimming/jumping) when a modal/sheet is active */
-#appNav {
+/* Keep bottom dock rock-solid (no dimming/jumping) when a modal/sheet is active unless keyboard hides it */
+#appNav:not(.is-keyboard-open) {
   opacity: 1 !important;
 }
-html.modal-open #appNav {
+html.modal-open #appNav:not(.is-keyboard-open) {
   opacity: 1 !important;
   pointer-events: none;
 }
@@ -159,7 +159,7 @@ body[data-active-tab="food"] .ios-ambient-bg {
   height: 100%;
   max-width: none;
   border-radius: 0;
-  animation: iosAuraTopBloomA 2.8s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: iosAuraTopBloomA 0.78s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .ambient-bottom {
@@ -169,7 +169,7 @@ body[data-active-tab="food"] .ios-ambient-bg {
   height: 100%;
   max-width: none;
   border-radius: 0;
-  animation: iosAuraBottomBloomA 2.8s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: iosAuraBottomBloomA 0.78s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .ios-ambient-aura[data-bloom="b"] .ambient-top {
@@ -181,8 +181,8 @@ body[data-active-tab="food"] .ios-ambient-bg {
 
 @keyframes iosAuraTopBloomA {
   0% {
-    opacity: 0;
-    transform: translate3d(0, -32px, 0) scale(1.04);
+    opacity: 0.36;
+    transform: translate3d(0, -18px, 0) scale(1.025);
   }
   100% {
     opacity: 0.96;
@@ -191,8 +191,8 @@ body[data-active-tab="food"] .ios-ambient-bg {
 }
 @keyframes iosAuraTopBloomB {
   0% {
-    opacity: 0;
-    transform: translate3d(0, -32px, 0) scale(1.04);
+    opacity: 0.36;
+    transform: translate3d(0, -18px, 0) scale(1.025);
   }
   100% {
     opacity: 0.96;
@@ -202,8 +202,8 @@ body[data-active-tab="food"] .ios-ambient-bg {
 
 @keyframes iosAuraBottomBloomA {
   0% {
-    opacity: 0;
-    transform: translate3d(0, 32px, 0) scale(1.04);
+    opacity: 0.38;
+    transform: translate3d(0, 18px, 0) scale(1.025);
   }
   100% {
     opacity: 0.98;
@@ -212,8 +212,8 @@ body[data-active-tab="food"] .ios-ambient-bg {
 }
 @keyframes iosAuraBottomBloomB {
   0% {
-    opacity: 0;
-    transform: translate3d(0, 32px, 0) scale(1.04);
+    opacity: 0.38;
+    transform: translate3d(0, 18px, 0) scale(1.025);
   }
   100% {
     opacity: 0.98;
@@ -1513,10 +1513,17 @@ html.modal-open #appNav #dockContainer {
   background-color: var(--glass-backdrop-bg) !important;
   -webkit-backdrop-filter: var(--glass-backdrop-filter) !important;
   backdrop-filter: var(--glass-backdrop-filter) !important;
+  box-shadow: 0 120px 0 0 var(--glass-backdrop-bg);
 }
 .food-lightbox-overlay {
   position: fixed;
-  inset: 0;
+  top: -2px;
+  left: 0;
+  right: 0;
+  bottom: auto;
+  height: calc(100vh + 120px);
+  height: calc(100lvh + 24px);
+  min-height: 100dvh;
   z-index: 70;
   background: color-mix(in oklab, var(--palette-page-bg, #f4f7fd) 86%, transparent);
   -webkit-backdrop-filter: saturate(165%) blur(24px);
@@ -1540,8 +1547,10 @@ html.modal-open #appNav #dockContainer {
 .food-lightbox-shell {
   position: relative;
   width: 100%;
-  height: 100%;
+  height: 100vh;
   height: 100dvh;
+  max-height: 100dvh;
+  margin-top: 2px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -1758,18 +1767,39 @@ html.modal-open #appNav #dockContainer {
   animation: none !important;
   transition: none !important;
   will-change: transform;
+  contain: layout style;
   transform: translate3d(0, 0, 0);
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
 }
 .ios-sheet-card.is-sheet-snapping {
   animation: none !important;
   transition: none !important;
   will-change: transform;
+  contain: layout style;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
 }
 .ios-sheet-card.is-sheet-dismissing {
   animation: none !important;
   transition: none !important;
   will-change: transform;
+  contain: layout style;
   pointer-events: none;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+.ios-sheet-card.is-sheet-dragging .ios-pill-control,
+.ios-sheet-card.is-sheet-dragging .ios-glass,
+.ios-sheet-card.is-sheet-dragging .admin-glass-section,
+.ios-sheet-card.is-sheet-snapping .ios-pill-control,
+.ios-sheet-card.is-sheet-snapping .ios-glass,
+.ios-sheet-card.is-sheet-snapping .admin-glass-section,
+.ios-sheet-card.is-sheet-dismissing .ios-pill-control,
+.ios-sheet-card.is-sheet-dismissing .ios-glass,
+.ios-sheet-card.is-sheet-dismissing .admin-glass-section {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
 }
 #lessonPdfsModalList {
   max-height: 55vh;
@@ -1964,6 +1994,8 @@ html.modal-open #appNav #dockContainer {
 .theme-transitioning .ios-glass-bar::before,
 .theme-transitioning .ios-floating-dock,
 .theme-transitioning .ios-pill-control,
+.theme-transitioning .admin-glass-section,
+.theme-transitioning .ios-safe-modal > .ios-glass,
 .theme-transitioning .ios-ambient-bg,
 .theme-transitioning .ambient-top,
 .theme-transitioning .ambient-bottom,
@@ -1976,12 +2008,20 @@ html.modal-open #appNav #dockContainer {
 .theme-transitioning span,
 .theme-transitioning button,
 .theme-transitioning a {
-  transition: background-color 0.24s ease, border-color 0.24s ease, color 0.2s ease !important;
+  transition:
+    background-color 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    color 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.28s cubic-bezier(0.22, 1, 0.36, 1) !important;
 }
 .theme-transitioning .segmented-pill-indicator,
 .theme-transitioning #tabIndicatorPill,
 .theme-transitioning #adminTabIndicator {
-  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), width 0.26s cubic-bezier(0.22, 1, 0.36, 1), height 0.26s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.24s ease !important;
+  transition:
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.28s cubic-bezier(0.22, 1, 0.36, 1) !important;
 }
 
 .segmented-pill-bar {
@@ -2630,6 +2670,7 @@ html.dark .instructor-inline-btn:focus-visible {
   background-image: radial-gradient(circle at 50% 35%, rgba(255, 255, 255, 0.08) 0%, rgba(15, 23, 42, 0.14) 100%);
   -webkit-backdrop-filter: saturate(155%) blur(18px);
   backdrop-filter: saturate(155%) blur(18px);
+  box-shadow: 0 120px 0 0 var(--glass-backdrop-bg);
   user-select: none;
   -webkit-user-select: none;
 }
@@ -2638,10 +2679,10 @@ html.dark .instructor-inline-btn:focus-visible {
   background-image: radial-gradient(circle at 50% 32%, color-mix(in oklab, var(--palette-accent, #60a5fa) 10%, transparent) 0%, rgba(0, 0, 0, 0.34) 100%);
 }
 .wa-ctx-overlay.is-entering {
-  animation: waBackdropIn 0.26s var(--ios-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) both;
+  animation: waBackdropIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .wa-ctx-overlay.is-leaving {
-  animation: waBackdropOut 0.19s ease-in forwards;
+  animation: waBackdropOut 0.18s ease-in forwards;
 }
 .wa-ctx-preview {
   transform-origin: center center;
@@ -2652,10 +2693,10 @@ html.dark .instructor-inline-btn:focus-visible {
   box-shadow: var(--glass-sheet-shadow);
 }
 .wa-ctx-overlay.is-entering .wa-ctx-preview {
-  animation: waPreviewPopIn 0.30s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)) both;
+  animation: waPreviewPopIn 0.28s cubic-bezier(0.22, 1.14, 0.36, 1) both;
 }
 .wa-ctx-overlay.is-leaving .wa-ctx-preview {
-  animation: waPreviewPopOut 0.18s cubic-bezier(0.4, 0, 1, 1) forwards;
+  animation: waPreviewPopOut 0.17s cubic-bezier(0.4, 0, 1, 1) forwards;
 }
 .wa-ctx-menu {
   transform-origin: top left;
@@ -2666,10 +2707,10 @@ html.dark .instructor-inline-btn:focus-visible {
   box-shadow: var(--glass-sheet-shadow);
 }
 .wa-ctx-overlay.is-entering .wa-ctx-menu {
-  animation: waMenuPopIn 0.30s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)) 0.02s both;
+  animation: waMenuPopIn 0.28s cubic-bezier(0.22, 1.14, 0.36, 1) 0.02s both;
 }
 .wa-ctx-overlay.is-leaving .wa-ctx-menu {
-  animation: waMenuPopOut 0.18s cubic-bezier(0.4, 0, 1, 1) forwards;
+  animation: waMenuPopOut 0.17s cubic-bezier(0.4, 0, 1, 1) forwards;
 }
 .wa-ctx-row {
   position: relative;
@@ -2743,7 +2784,13 @@ html.dark .instructor-inline-btn:focus-visible {
 }
 .ios-ctx-backdrop {
   position: fixed;
-  inset: 0;
+  top: -2px;
+  left: 0;
+  right: 0;
+  bottom: auto;
+  height: calc(100vh + 120px);
+  height: calc(100lvh + 24px);
+  min-height: 100dvh;
   z-index: 0;
   background: var(--glass-backdrop-bg);
   background-image: radial-gradient(circle at 50% 35%, rgba(255, 255, 255, 0.08) 0%, rgba(15, 23, 42, 0.22) 100%);
@@ -2898,6 +2945,7 @@ html.dark .instructor-inline-btn:focus-visible {
   align-self: flex-start;
   border-radius: 22px;
   overflow: hidden;
+  contain: layout style;
   transform-origin: 24px top;
   will-change: transform, opacity;
   background: var(--glass-sheet-bg);
@@ -3010,8 +3058,8 @@ html.dark .instructor-inline-btn:focus-visible {
   cursor: pointer;
 }
 .ios-ctx-overlay.is-open .ios-ctx-menu .ios-ctx-row {
-  animation: iosCtxRowIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
-  animation-delay: calc(85ms + var(--ctx-row-idx, 0) * 26ms);
+  animation: iosCtxRowIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(45ms + var(--ctx-row-idx, 0) * 18ms);
 }
 .ios-ctx-row.ios-ctx-row-cancel {
   padding-top: 12px;
