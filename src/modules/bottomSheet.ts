@@ -7,7 +7,7 @@ export function openAdminHubFromSwipe(): void {
   const now = Date.now();
   if (now - lastOpenedAtMs < 400) return;
   const bridge = getBridge();
-  if (!bridge || bridge.isSiteLocked() || !bridge.isAdmin()) return;
+  if (!bridge || bridge.isSiteLocked() || !(bridge.isAdmin() || bridge.isProgramAdmin?.())) return;
   const modal = document.getElementById('adminModal');
   if (modal && !modal.classList.contains('hidden')) return;
   lastOpenedAtMs = now;
@@ -19,7 +19,7 @@ export function initBottomSheet(): void {
   if (initialized) return;
   initialized = true;
 
-  // Swipe UP on bottom nav (#appNav) is ONLY active for Admin and directly opens Admin Settings (hub) with zero extra shortcuts.
+  // Swipe UP on bottom nav (#appNav) is active for Super Admin & TR/EN Program Admins and directly opens Admin Settings (hub).
   const navEl = document.getElementById('appNav');
   if (!navEl) return;
 
@@ -45,7 +45,7 @@ export function initBottomSheet(): void {
       // Dock container handles its own pointer capture + upward swipe directly
       if ((e.target as HTMLElement | null)?.closest('#dockContainer')) return;
       const bridge = getBridge();
-      if (!bridge?.isAdmin() || bridge.isSiteLocked()) return;
+      if (!(bridge?.isAdmin() || bridge?.isProgramAdmin?.()) || bridge?.isSiteLocked()) return;
       activePointerId = e.pointerId;
       sy = e.clientY;
       sx = e.clientX;

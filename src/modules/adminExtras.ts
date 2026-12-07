@@ -1293,7 +1293,9 @@ export function initAdminExtras(): void {
   });
 
   // ==================== RENDER ALL ADMIN LISTS + HUB COUNTS ====================
-  const renderAdminLists = () => {
+  const renderAdminLists = (force = false) => {
+    const modalEl = document.getElementById('adminModal');
+    if (!force && (!modalEl || modalEl.classList.contains('hidden'))) return;
     const snap = getLiveStore();
 
     // Hub counts
@@ -1616,29 +1618,35 @@ export function initAdminExtras(): void {
     };
 
     const lockedProg = getBridge()?.getProgramAdminLockedProg?.() || '';
-    if (activeTab === 'extras-overrides') {
+    if (activeTab === 'hub') {
+      renderAdminLists(true);
+    } else if (activeTab === 'extras-overrides') {
       if (lockedProg) ovProgDraft = lockedProg;
       populateOvSlots();
       setSegActive('adminOvProgSeg', 'data-ov-prog', ovProgDraft);
       applyLockedProgToSeg('adminOvProgSeg', 'data-ov-prog', lockedProg);
+      renderAdminLists(true);
     } else if (activeTab === 'extras-extra-lessons') {
       if (lockedProg) exProgDraft = lockedProg;
       syncExDateDefault();
       setSegActive('adminExProgSeg', 'data-ex-prog', exProgDraft);
       applyLockedProgToSeg('adminExProgSeg', 'data-ex-prog', lockedProg);
+      renderAdminLists(true);
     } else if (activeTab === 'extras-banner') {
       syncBannerFormFromStore();
+      renderAdminLists(true);
     } else if (activeTab === 'extras-polls') {
       if (lockedProg) pollProgDraft = lockedProg;
       setSegActive('adminPollProgSeg', 'data-poll-prog', pollProgDraft);
       applyLockedProgToSeg('adminPollProgSeg', 'data-poll-prog', lockedProg);
+      renderAdminLists(true);
     } else if (activeTab === 'site-settings') {
       maintDraftDirty = false;
       syncMaintenanceFormFromStore(true);
-      renderAdminLists();
+      renderAdminLists(true);
     } else if (activeTab === 'extras-feedback') {
       setSegActive('adminFbFilterSeg', 'data-fb-filter', fbFilterDraft);
-      renderAdminLists();
+      renderAdminLists(true);
     }
   };
 
@@ -1687,5 +1695,5 @@ export function initAdminExtras(): void {
     openOverrideForSlot,
   };
 
-  subscribeLiveStore(renderAdminLists);
+  subscribeLiveStore(() => renderAdminLists(false));
 }

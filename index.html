@@ -1115,10 +1115,11 @@
             <div id="adminAnnTargetCollapse" class="admin-collapse-panel is-collapsed" aria-hidden="true">
               <div class="admin-collapse-inner">
                 <div class="pt-2.5 border-t border-slate-200/60 dark:border-slate-800/80 space-y-3">
-                  <!-- Target Scope Switcher: Group / Program vs Single Student -->
-                  <div class="flex items-center gap-1.5">
-                    <button type="button" data-ann-target-scope="group" class="group-chip group-chip-active min-h-[34px] px-3 text-xs flex-1">Grup / Program</button>
-                    <button type="button" data-ann-target-scope="student" class="group-chip min-h-[34px] px-3 text-xs flex-1">Tek Öğrenci Seç</button>
+                  <!-- Target Scope Switcher: Group / Program vs Single Student (Animated Segmented Pill) -->
+                  <div id="adminAnnTargetScopeBar" class="segmented-pill-bar ios-pill-control p-1 rounded-2xl grid grid-cols-2 gap-1 items-center text-xs" role="tablist" aria-label="Duyuru Hedef Tipi">
+                    <div id="adminAnnTargetScopeIndicator" class="segmented-pill-indicator !rounded-xl"></div>
+                    <button type="button" data-ann-target-scope="group" class="py-2 px-3 rounded-xl font-semibold text-slate-900 dark:text-white transition-colors">Grup / Program</button>
+                    <button type="button" data-ann-target-scope="student" class="py-2 px-3 rounded-xl font-medium text-slate-600 dark:text-slate-300 transition-colors">Tek Öğrenci Seç</button>
                   </div>
 
                   <!-- Group / Program / MBU / LAB Box -->

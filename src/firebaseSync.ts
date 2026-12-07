@@ -323,6 +323,7 @@ export async function cfStoreRequest<T = Record<string, unknown>>(
 
 let cachedSnapshot: CloudStoreSnapshot | null = null;
 let lastSnapshotFetchAt = 0;
+let lastLocalMutationAt = 0;
 let inFlightSnapshotReq: Promise<CloudStoreSnapshot | null> | null = null;
 let pollTimerId: number | null = null;
 let windowHooksBound = false;
@@ -410,6 +411,9 @@ export function mutateCachedCloudSnapshot(
         serverTimeMs: Date.now(),
       };
   updater(base);
+  const mutatedAt = Date.now();
+  lastLocalMutationAt = mutatedAt;
+  lastSnapshotFetchAt = mutatedAt;
   emitSnapshot(base);
 }
 
@@ -418,12 +422,13 @@ export async function fetchCloudSnapshot(force = false): Promise<CloudStoreSnaps
     return cachedSnapshot;
   }
   const now = Date.now();
-  if (!force && cachedSnapshot && now - lastSnapshotFetchAt < SNAPSHOT_MIN_REFRESH_GAP_MS) {
+  if (!force && cachedSnapshot && (now - lastSnapshotFetchAt < SNAPSHOT_MIN_REFRESH_GAP_MS || now - lastLocalMutationAt < 8_000)) {
     return cachedSnapshot;
   }
   if (inFlightSnapshotReq) {
     return inFlightSnapshotReq;
   }
+  const reqStartedAt = Date.now();
   inFlightSnapshotReq = (async () => {
     try {
       const res = await cfStoreRequest<{
@@ -433,6 +438,10 @@ export async function fetchCloudSnapshot(force = false): Promise<CloudStoreSnaps
         serverTimeMs?: number;
       }>('snapshot', { method: 'GET' });
       if (!res.ok || !res.data) {
+        return cachedSnapshot;
+      }
+      // If a local admin write occurred while this GET was in flight, never overwrite with the stale response
+      if (lastLocalMutationAt > reqStartedAt && cachedSnapshot) {
         return cachedSnapshot;
       }
       lastSnapshotFetchAt = Date.now();
@@ -482,6 +491,7 @@ function ensureSnapshotPolling(): void {
       if (snapshotListeners.size === 0) return;
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      if (Date.now() - lastLocalMutationAt < 7_000) return;
       void fetchCloudSnapshot(true);
     }, SNAPSHOT_POLL_MS);
   }

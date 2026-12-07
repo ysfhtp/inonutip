@@ -2223,13 +2223,35 @@ html.modal-open #appNav #dockContainer {
   }
 }
 .admin-pane-enter {
-  animation: adminPaneIn 0.30s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)) both;
+  animation: adminPaneIn 0.26s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)) both;
 }
 .admin-pane-enter-right {
-  animation: adminPaneEnterRight 0.30s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)) both;
+  animation: adminPaneEnterRight 0.26s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)) both;
 }
 .admin-pane-enter-left {
-  animation: adminPaneEnterLeft 0.30s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)) both;
+  animation: adminPaneEnterLeft 0.26s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)) both;
+}
+@keyframes adminSubpanelIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+.admin-subpanel-enter {
+  animation: adminSubpanelIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+/* Perf: Avoid stacked nested backdrop-filters & layout thrash inside scrolling admin modal */
+#adminModalCard .ios-pill-control,
+#adminModalCard .admin-glass-section {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+#adminModalScrollBody {
+  contain: layout style;
 }
 
 /* Directional Day/List Slide Animations (Cancellations & Filters) */

@@ -360,14 +360,27 @@ export function initInonuApp() {
     return `${cleanD}_${Number(slotNo) || 1}`;
   }
 
-  function getSlotMaterials(slot) {
+  function getSlotMaterials(slot, explicitProg = '') {
     if (!slot || typeof lessonMaterialsMap === 'undefined' || !lessonMaterialsMap) return [];
     const k1 = `${slot.date}_${slot.slotNo}`;
     const k2 = normLessonMatKey(slot.date, slot.slotNo);
-    const arr = lessonMaterialsMap[k1] || (k2 ? lessonMaterialsMap[k2] : null);
-    if (!Array.isArray(arr) || arr.length === 0) return [];
-    const valid = arr.filter((m) => m && (m.pdfData || m.pdfUrl || Number(m.chunkCount) > 0 || m.sourceType === 'chunks' || m.id));
-    return valid;
+    const listA = Array.isArray(lessonMaterialsMap[k1]) ? lessonMaterialsMap[k1] : [];
+    const listB = k2 && k2 !== k1 && Array.isArray(lessonMaterialsMap[k2]) ? lessonMaterialsMap[k2] : [];
+    const arr = listA.length > 0 && listB.length > 0 ? [...listA, ...listB] : (listA.length > 0 ? listA : listB);
+    if (arr.length === 0) return [];
+    const activeProg = explicitProg === 'en' || explicitProg === 'tr'
+      ? explicitProg
+      : (state.lang === 'en' ? 'en' : 'tr');
+    const seen = new Set();
+    return arr.filter((m) => {
+      if (!m || !(m.pdfData || m.pdfUrl || Number(m.chunkCount) > 0 || m.sourceType === 'chunks' || m.id)) return false;
+      const mProg = m.targetProg === 'en' ? 'en' : 'tr';
+      if (mProg !== activeProg) return false;
+      const dedupeKey = String(m.id || `${m.date}_${m.slotNo}_${m.title || ''}_${m.pdfUrl || ''}`);
+      if (seen.has(dedupeKey)) return false;
+      seen.add(dedupeKey);
+      return true;
+    });
   }
 
   function slotHasSharedMaterials(slot) {
@@ -1774,7 +1787,8 @@ export function initInonuApp() {
       const dx = Math.abs(e.clientX - startX);
       const dy = Math.abs(e.clientY - startY);
       const upwardDy = startY - e.clientY;
-      const isAdminNow = Boolean(getActiveAuthSession()?.isAdmin) && !isSiteLoginLocked();
+      const activeSes = getActiveAuthSession();
+      const isAdminNow = Boolean(activeSes?.isAdmin || activeSes?.isProgramAdmin) && !isSiteLoginLocked();
 
       // Admin-only upward swipe gesture: lift dock smoothly & prevent tab pill switching
       if (isAdminNow && !isAdminVerticalSwipe && upwardDy > 12 && upwardDy > dx * 1.15) {
@@ -1857,8 +1871,9 @@ export function initInonuApp() {
 
       const upwardDy = startY - e.clientY;
       const horizontalDx = Math.abs(e.clientX - startX);
+      const endSes = getActiveAuthSession();
       const isAdminUpwardSwipe =
-        Boolean(getActiveAuthSession()?.isAdmin) &&
+        Boolean(endSes?.isAdmin || endSes?.isProgramAdmin) &&
         !isSiteLoginLocked() &&
         upwardDy > 34 &&
         upwardDy > horizontalDx * 1.15;
@@ -7102,10 +7117,12 @@ export function initInonuApp() {
       saveStore('lessonMaterialsFullCache', safeList);
     } catch {}
     window.dispatchEvent(new Event('inonu-materials-updated'));
+    lastDailyRenderSig = '';
+    lastWeeklyRenderSig = '';
     runWithStaggerSuppressed(() => {
-      renderDailyView();
-      renderWeeklyView();
-      if (state.activeTab === 'search') renderSearchView();
+      if (state.activeTab === 'daily') renderDailyView();
+      else if (state.activeTab === 'weekly') renderWeeklyView();
+      else if (state.activeTab === 'search') renderSearchView();
     });
   }
 
@@ -7134,9 +7151,9 @@ export function initInonuApp() {
     if (lessonMaterialsInitialFetchDone && !force) {
       (window as any).__INONU_MATERIALS_LOADING__ = false;
       runWithStaggerSuppressed(() => {
-        renderDailyView();
-        renderWeeklyView();
-        if (state.activeTab === 'search') renderSearchView();
+        if (state.activeTab === 'daily') renderDailyView();
+        else if (state.activeTab === 'weekly') renderWeeklyView();
+        else if (state.activeTab === 'search') renderSearchView();
       });
       return;
     }
@@ -7312,10 +7329,20 @@ export function initInonuApp() {
       api.setAdminWriteSecret(adminSecret);
     }
 
+    const liveExtras = (window as any).__INONU_LIVE_EXTRAS__;
     const progRole = !isAdmin
-      ? ((window as any).__INONU_LIVE_EXTRAS__?.getProgramAdminRoleForHash?.(saved.hash) || null)
+      ? (liveExtras?.getProgramAdminRoleForHash?.(saved.hash) || null)
       : null;
-    const isProgramAdmin = Boolean(!isAdmin && progRole && progRole.isProgramAdmin);
+    const expectedPaSig = progRole?.isProgramAdmin
+      ? String(liveExtras?.getProgramAdminPasswordSigForHash?.(saved.hash) || '')
+      : '';
+    const paVerified = Boolean(
+      saved.programAdminVerified === true &&
+      expectedPaSig &&
+      typeof saved.programAdminPwdSig === 'string' &&
+      saved.programAdminPwdSig === expectedPaSig
+    );
+    const isProgramAdmin = Boolean(!isAdmin && progRole && progRole.isProgramAdmin && paVerified);
     const programAdminProgs = isProgramAdmin && Array.isArray(progRole?.progs) ? progRole.progs : [];
     const programAdminLockedProg = isProgramAdmin ? (progRole?.lockedProg || '') : '';
     const programAdminPermissions = isProgramAdmin && progRole?.permissions ? progRole.permissions : undefined;
@@ -7440,7 +7467,9 @@ export function initInonuApp() {
       if (welcomeGroupEl) {
         welcomeGroupEl.textContent = session.isAdmin
           ? `${loc.authWelcomeGroupBadge(session.group)} • ${loc.authAdminPwdBadge}`
-          : loc.authWelcomeGroupBadge(session.group);
+          : session.isProgramAdmin
+            ? `${loc.authWelcomeGroupBadge(session.group)} • Admin`
+            : loc.authWelcomeGroupBadge(session.group);
       }
       welcomeBarEl.classList.remove('hidden');
     }
@@ -7471,6 +7500,8 @@ export function initInonuApp() {
 
   let authLoginStep = 'id';
   let authPendingAdminId = '';
+  let authPendingRole = 'admin';
+  let authPendingProgs: string[] = [];
   let siteRequireStudentLogin = loadStore('siteRequireLoginCache', false) === true;
   let siteAccessUpdatedAtMs = Number(loadStore('siteAccessUpdatedAtMs', 0)) || 0;
   let siteAccessSettingsUnsub = null;
@@ -7514,6 +7545,7 @@ export function initInonuApp() {
 
   function syncAuthStepUI() {
     const loc = I18N[state.lang];
+    const isEn = state.lang === 'en';
     const idWrap = document.getElementById('authStudentIdWrap');
     const pwdWrap = document.getElementById('authAdminPasswordWrap');
     const idInp = document.getElementById('authStudentIdInput') as HTMLInputElement | null;
@@ -7523,17 +7555,38 @@ export function initInonuApp() {
     const submitEl = document.getElementById('btnAuthSubmit');
     const backBtnEl = document.getElementById('btnAuthBackToId');
     const chipEl = document.getElementById('authStep2IdChip');
+    const badgeEl = document.getElementById('authAdminPwdBadge');
+    const pwdLblEl = document.getElementById('authAdminPwdLabel');
     const isPwdStep = authLoginStep === 'password';
+    const isProgramAdminStep = isPwdStep && authPendingRole === 'program-admin';
     const isLockedGate = isSiteLoginLocked();
 
     if (idWrap) idWrap.classList.toggle('hidden', isPwdStep);
     if (pwdWrap) pwdWrap.classList.toggle('hidden', !isPwdStep);
     if (idInp) idInp.disabled = isPwdStep;
-    if (userInp) userInp.disabled = !isPwdStep;
+    if (userInp) {
+      userInp.disabled = !isPwdStep;
+      userInp.value = isProgramAdminStep ? 'inonu-tip-program-admin' : 'inonu-tip-admin';
+    }
     if (pwdInp) pwdInp.disabled = !isPwdStep;
+    if (badgeEl) {
+      if (isProgramAdminStep) {
+        const tag = authPendingProgs.length > 0 ? `${authPendingProgs.map((p) => p.toUpperCase()).join('/')} Admin` : 'Admin';
+        badgeEl.textContent = tag;
+      } else {
+        badgeEl.textContent = loc.authAdminPwdBadge;
+      }
+    }
+    if (pwdLblEl) {
+      pwdLblEl.textContent = isProgramAdminStep
+        ? (isEn ? 'Admin Password' : 'Admin Şifresi')
+        : loc.authAdminPwdLabel;
+    }
     if (subtitleEl) {
       subtitleEl.textContent = isPwdStep
-        ? loc.authAdminStepSubtitle
+        ? (isProgramAdminStep
+            ? (isEn ? 'Enter the program admin password to continue.' : 'Admin yetkisiyle giriş yapmak için şifreni gir.')
+            : loc.authAdminStepSubtitle)
         : (isLockedGate ? loc.authLockedSubtitle : loc.authSubtitle);
     }
     if (submitEl) submitEl.textContent = isPwdStep ? loc.authAdminVerifyBtn : loc.authSubmitBtn;
@@ -7543,7 +7596,7 @@ export function initInonuApp() {
     }
   }
 
-  function setAuthLoginStep(step, cleanedId = '') {
+  function setAuthLoginStep(step, cleanedId = '', role = 'admin', progs: string[] = []) {
     const nextStep = step === 'password' ? 'password' : 'id';
     const idWrap = document.getElementById('authStudentIdWrap');
     const pwdWrap = document.getElementById('authAdminPasswordWrap');
@@ -7552,6 +7605,8 @@ export function initInonuApp() {
 
     authLoginStep = nextStep;
     authPendingAdminId = nextStep === 'password' ? String(cleanedId || '') : '';
+    authPendingRole = nextStep === 'password' ? (role === 'program-admin' ? 'program-admin' : 'admin') : 'admin';
+    authPendingProgs = nextStep === 'password' && Array.isArray(progs) ? progs : [];
     syncAuthStepUI();
 
     if (nextStep === 'password') {
@@ -9261,6 +9316,8 @@ export function initInonuApp() {
     }
     if (adminState.annTargetOpen) {
       requestAnimationFrame(() => {
+        const isStuScope = adminState.annTargetScope === 'student';
+        syncAdminSegmentedControl('adminAnnTargetScopeBar', 'adminAnnTargetScopeIndicator', 'data-ann-target-scope', isStuScope ? 'student' : 'group', false, '!rounded-xl');
         syncAdminSegmentedControl('adminAnnTargetProgChips', 'adminAnnTargetProgIndicator', 'data-ann-target-prog', adminState.annTargetProg || '', false);
       });
     }
@@ -10539,13 +10596,34 @@ export function initInonuApp() {
     syncAdminSegmentedControl('adminAnnToneChips', 'adminAnnToneIndicator', 'data-ann-tone', adminState.annTone || 'info', animateSeg);
 
     const isStudentScope = adminState.annTargetScope === 'student';
-    document.querySelectorAll('[data-ann-target-scope]').forEach((b) => {
-      b.classList.toggle('group-chip-active', (b.getAttribute('data-ann-target-scope') || 'group') === (isStudentScope ? 'student' : 'group'));
-    });
+    syncAdminSegmentedControl(
+      'adminAnnTargetScopeBar',
+      'adminAnnTargetScopeIndicator',
+      'data-ann-target-scope',
+      isStudentScope ? 'student' : 'group',
+      animateSeg,
+      '!rounded-xl'
+    );
     const grpBox = document.getElementById('adminAnnGroupScopeBox');
     const stuBox = document.getElementById('adminAnnStudentScopeBox');
-    if (grpBox) grpBox.classList.toggle('hidden', isStudentScope);
-    if (stuBox) stuBox.classList.toggle('hidden', !isStudentScope);
+    const wasGrpHidden = grpBox ? grpBox.classList.contains('hidden') : false;
+    const wasStuHidden = stuBox ? stuBox.classList.contains('hidden') : true;
+    if (grpBox) {
+      grpBox.classList.toggle('hidden', isStudentScope);
+      if (!isStudentScope && wasGrpHidden && animateSeg) {
+        grpBox.classList.remove('admin-subpanel-enter');
+        void grpBox.offsetWidth;
+        grpBox.classList.add('admin-subpanel-enter');
+      }
+    }
+    if (stuBox) {
+      stuBox.classList.toggle('hidden', !isStudentScope);
+      if (isStudentScope && wasStuHidden && animateSeg) {
+        stuBox.classList.remove('admin-subpanel-enter');
+        void stuBox.offsetWidth;
+        stuBox.classList.add('admin-subpanel-enter');
+      }
+    }
 
     document.querySelectorAll('[data-ann-target-group]').forEach((b) => {
       const grp = b.getAttribute('data-ann-target-group') || '';
@@ -10556,6 +10634,11 @@ export function initInonuApp() {
       b.classList.toggle('group-chip-active', lab === (adminState.annTargetLab || ''));
     });
     syncAdminSegmentedControl('adminAnnTargetProgChips', 'adminAnnTargetProgIndicator', 'data-ann-target-prog', adminState.annTargetProg || '', animateSeg);
+    if (!isStudentScope && wasGrpHidden) {
+      requestAnimationFrame(() => {
+        syncAdminSegmentedControl('adminAnnTargetProgChips', 'adminAnnTargetProgIndicator', 'data-ann-target-prog', adminState.annTargetProg || '', false);
+      });
+    }
     if (isStudentScope) {
       renderAdminAnnStudentResults();
     }
@@ -10690,9 +10773,16 @@ export function initInonuApp() {
         const secret = ensureAdminSecretReady();
         if (!api || !secret) return;
         try {
-          await api.saveAnnouncement({ ...ann, active: !ann.active }, secret === 'active' ? undefined : secret);
-          await refreshAdminCloudData('announcements');
-          await refreshDailyAnnouncements(true);
+          const updatedAnn = await api.saveAnnouncement({ ...ann, active: !ann.active }, secret === 'active' ? undefined : secret);
+          if (updatedAnn && updatedAnn.id) {
+            const idx = (adminState.announcements || []).findIndex((a) => a.id === updatedAnn.id);
+            if (idx >= 0) adminState.announcements[idx] = updatedAnn;
+            const nowMs = Date.now();
+            activeAnnouncementsList = (adminState.announcements || []).filter((a) => a && a.active && (!a.expiresAtMs || a.expiresAtMs > nowMs));
+            renderAdminAnnouncementsList(false);
+            runWithStaggerSuppressed(() => renderDailyAnnouncements());
+            syncAdminHubSummary();
+          }
           showToast(loc.adminAnnSavedToast);
           void queueAutoPushDataJsonToGitHub(false);
         } catch (err) {
@@ -10760,14 +10850,13 @@ export function initInonuApp() {
           activeAnnouncementsList = (activeAnnouncementsList || []).filter((a) => a.id !== ann.id);
           renderAdminAnnouncementsList(false);
           runWithStaggerSuppressed(() => renderDailyAnnouncements());
+          syncAdminHubSummary();
           pushAdminHistory({
             label: state.lang === 'en' ? 'Announcement deleted' : 'Duyuru silindi',
             sub: ann.title,
             undoType: 'ann_delete',
             undoData: { ...ann }
           });
-          await refreshAdminCloudData('announcements');
-          await refreshDailyAnnouncements(true);
           showToast(loc.adminAnnDeletedToast);
           void queueAutoPushDataJsonToGitHub(false);
         } catch (err) {
@@ -12012,12 +12101,11 @@ export function initInonuApp() {
           adminState.materials = prevMats.filter((m) => m.id !== mat.id);
           applyLoadedLessonMaterialsList(adminState.materials);
           renderAdminMaterialsList(false);
+          syncAdminHubSummary();
         }, 200);
         showToast('Ders PDF\'i silindi');
         try {
           await api.deleteLessonMaterial(mat.id, secret === 'active' ? undefined : secret, mat.pdfUrl || '');
-          void refreshAdminCloudData('materials');
-          void refreshLessonMaterials(true);
         } catch (err) {
           adminState.materials = prevMats;
           applyLoadedLessonMaterialsList(prevMats);
@@ -12035,7 +12123,7 @@ export function initInonuApp() {
     const api = window.__INONU_AUTH__;
     const session = getActiveAuthSession();
     const icon = document.getElementById('iconAdminRefresh');
-    if (!api || !session || !session.isAdmin) {
+    if (!api || !session || (!session.isAdmin && !session.isProgramAdmin)) {
       if (scope === 'all' || scope === 'announcements') renderAdminAnnouncementsList();
       if (scope === 'all' || scope === 'materials') renderAdminMaterialsList();
       if (scope === 'all' || scope === 'cancellations') {
@@ -12045,7 +12133,7 @@ export function initInonuApp() {
       if (scope === 'all' || scope === 'students') renderAdminStudentsList();
       return;
     }
-    if (session.adminSecret && typeof api.setAdminWriteSecret === 'function') {
+    if (session.isAdmin && session.adminSecret && typeof api.setAdminWriteSecret === 'function') {
       api.setAdminWriteSecret(session.adminSecret);
     }
     if (options && options.markAllDirty) {
@@ -12057,8 +12145,8 @@ export function initInonuApp() {
     const wantAnn = scope === 'all' || scope === 'announcements';
     const wantMat = scope === 'all' || scope === 'materials';
     const wantCan = scope === 'all' || scope === 'cancellations';
-    const wantStu = scope === 'all' || scope === 'students';
-    const wantAccess = scope === 'all' || scope === 'students' || (options && options.includeAccess);
+    const wantStu = (scope === 'all' || scope === 'students') && session.isAdmin;
+    const wantAccess = session.isAdmin && (scope === 'all' || scope === 'students' || (options && options.includeAccess));
 
     if (icon) icon.classList.add('animate-spin-ios');
     try {
@@ -12593,11 +12681,24 @@ export function initInonuApp() {
         const isAdminAttempt = typeof api.isAdminStudentId === 'function'
           ? api.isAdminStudentId(cleaned)
           : cleaned === '01260102038';
+        const candHash = !isAdminAttempt && typeof api.hashStudentId === 'function'
+          ? api.hashStudentId(cleaned)
+          : '';
+        const liveExtras = (window as any).__INONU_LIVE_EXTRAS__;
+        const progAdminRole = (!isAdminAttempt && candHash)
+          ? (liveExtras?.getProgramAdminRoleForHash?.(candHash) || null)
+          : null;
+        const isProgramAdminAttempt = Boolean(progAdminRole && progAdminRole.isProgramAdmin);
 
-        // Step 1 -> Step 2 transition for admin ID (password requested only after submitting ID)
-        if (isAdminAttempt && authLoginStep === 'id') {
+        // Step 1 -> Step 2 transition for Super Admin or TR/EN Program Admin ID
+        if ((isAdminAttempt || isProgramAdminAttempt) && authLoginStep === 'id') {
           clearAuthError();
-          setAuthLoginStep('password', cleaned);
+          setAuthLoginStep(
+            'password',
+            cleaned,
+            isAdminAttempt ? 'admin' : 'program-admin',
+            isProgramAdminAttempt ? (progAdminRole?.progs || []) : []
+          );
           return;
         }
 
@@ -12606,6 +12707,8 @@ export function initInonuApp() {
 
         let verifiedAdminSecret = '';
         let verifiedAdminPwdVal = '';
+        let verifiedProgramAdmin = false;
+        let verifiedProgramAdminPwdSig = '';
         try {
           if (isAdminAttempt) {
             const pwdVal = authPwdInputEl ? authPwdInputEl.value : '';
@@ -12638,6 +12741,41 @@ export function initInonuApp() {
               }
               return;
             }
+          } else if (isProgramAdminAttempt) {
+            const pwdVal = authPwdInputEl ? authPwdInputEl.value : '';
+            if (!pwdVal) {
+              showAuthError(state.lang === 'en' ? 'Please enter your admin password.' : 'Lütfen admin şifresini girin.');
+              if (authPwdInputEl) authPwdInputEl.focus();
+              return;
+            }
+            const paRes = typeof liveExtras?.verifyProgramAdminPassword === 'function'
+              ? await liveExtras.verifyProgramAdminPassword(candHash, pwdVal)
+              : { ok: false, noPasswordSet: true, pwdSig: '' };
+            if (paRes?.noPasswordSet) {
+              showAuthError(
+                state.lang === 'en'
+                  ? 'No admin password has been set for this program yet. Ask the manager to set one.'
+                  : 'Bu program için henüz admin şifresi tanımlanmamış. Yönetici ayarlarından şifre belirlenmelidir.'
+              );
+              return;
+            }
+            if (!paRes?.ok) {
+              authFailedCount += 1;
+              if (authFailedCount >= 5) {
+                authLockedUntil = Date.now() + 15000;
+                authFailedCount = 0;
+                showAuthError(loc.authErrRateLimited(15));
+              } else {
+                showAuthError(state.lang === 'en' ? 'Incorrect admin password.' : 'Admin şifresi hatalı.');
+              }
+              if (authPwdInputEl) {
+                authPwdInputEl.value = '';
+                authPwdInputEl.focus();
+              }
+              return;
+            }
+            verifiedProgramAdmin = true;
+            verifiedProgramAdminPwdSig = String(paRes.pwdSig || '');
           }
 
           let match = null;
@@ -12735,6 +12873,8 @@ export function initInonuApp() {
             source: match.source === 'custom' ? 'custom' : 'allowlist',
             isAdmin: Boolean(isAdminAttempt || match.isAdmin),
             adminSecret: (isAdminAttempt && verifiedAdminSecret) ? verifiedAdminSecret : '',
+            programAdminVerified: verifiedProgramAdmin,
+            programAdminPwdSig: verifiedProgramAdminPwdSig,
             at: Date.now()
           });
           if (isAdminAttempt && verifiedAdminPwdVal) {
@@ -14246,6 +14386,9 @@ export function initInonuApp() {
             } else {
               adminState.announcements.unshift(savedAnn);
             }
+            if (adminState.annListFilter && savedAnn.targetProg && adminState.annListFilter !== savedAnn.targetProg) {
+              adminState.annListFilter = savedAnn.targetProg;
+            }
             if (wasNew) {
               pushAdminHistory({
                 label: state.lang === 'en' ? 'Announcement published' : 'Duyuru yayınlandı',
@@ -14254,9 +14397,11 @@ export function initInonuApp() {
                 undoData: { id: savedAnn.id }
               });
             }
-            activeAnnouncementsList = adminState.announcements.filter((a) => a && a.active);
-            renderAdminAnnouncementsList();
+            const nowMs = Date.now();
+            activeAnnouncementsList = adminState.announcements.filter((a) => a && a.active && (!a.expiresAtMs || a.expiresAtMs > nowMs));
+            renderAdminAnnouncementsList(false);
             renderDailyAnnouncements();
+            syncAdminHubSummary();
           }
           adminState.editingAnnId = '';
           adminState.annTone = 'info';
@@ -14278,8 +14423,6 @@ export function initInonuApp() {
           syncAdminAnnPublishAtDisplay();
           syncAdminAnnFormUI();
           showToast(loc.adminAnnSavedToast);
-          void refreshAdminCloudData('announcements');
-          void refreshDailyAnnouncements(true);
           void queueAutoPushDataJsonToGitHub(false);
         } catch (err) {
           console.warn('Announcement save error:', err);
@@ -14782,8 +14925,13 @@ export function initInonuApp() {
                 if (savedMat && savedMat.id) {
                   const existingIdx = adminState.materials.findIndex((m) => m.id === savedMat.id);
                   if (existingIdx >= 0) adminState.materials[existingIdx] = savedMat;
-                  else adminState.materials.push(savedMat);
+                  else adminState.materials.unshift(savedMat);
+                  if (adminState.matListFilterProg && savedMat.targetProg && adminState.matListFilterProg !== savedMat.targetProg) {
+                    adminState.matListFilterProg = savedMat.targetProg;
+                  }
                   applyLoadedLessonMaterialsList(adminState.materials);
+                  renderAdminMaterialsList(false);
+                  syncAdminHubSummary();
                 }
                 qItem.status = 'done';
                 qItem.pct = 100;
@@ -14832,8 +14980,7 @@ export function initInonuApp() {
             }
             if (uploadedCount > 0) {
               renderAdminMaterialsList(false);
-              void refreshAdminCloudData('materials');
-              void refreshLessonMaterials(true);
+              syncAdminHubSummary();
             }
             syncAdminMaterialModeUI(false);
             triggerHaptic('light');
@@ -14844,8 +14991,7 @@ export function initInonuApp() {
           if (uploadedCount > 0) {
             recentSavedPdfSlotKey = `${dateVal}|${slotVal}`;
             renderAdminMaterialsList(false);
-            void refreshAdminCloudData('materials');
-            void refreshLessonMaterials(true);
+            syncAdminHubSummary();
           }
 
           if (failedCount === 0) {
@@ -14961,10 +15107,14 @@ export function initInonuApp() {
             if (existingIdx >= 0) {
               adminState.materials[existingIdx] = savedMat;
             } else {
-              adminState.materials.push(savedMat);
+              adminState.materials.unshift(savedMat);
+            }
+            if (adminState.matListFilterProg && savedMat.targetProg && adminState.matListFilterProg !== savedMat.targetProg) {
+              adminState.matListFilterProg = savedMat.targetProg;
             }
             applyLoadedLessonMaterialsList(adminState.materials);
-            renderAdminMaterialsList();
+            renderAdminMaterialsList(false);
+            syncAdminHubSummary();
           }
           adminState.editingMatId = '';
           adminState.matSlotLocked = false;
@@ -14988,8 +15138,6 @@ export function initInonuApp() {
             syncAdminMaterialModeUI(false);
           });
           showToast(`Ders PDF'i (${targetProg.toUpperCase()}) kaydedildi`);
-          void refreshAdminCloudData('materials');
-          void refreshLessonMaterials(true);
         } catch (err) {
           setAdminMatUploadProgress(false);
           const rawErr = err instanceof Error ? err.message : String(err || '');
@@ -15739,12 +15887,14 @@ export function initInonuApp() {
           runWithStaggerSuppressed(() => renderDailyAnnouncements());
           const adminModalEl = document.getElementById('adminModal');
           if (adminModalEl && !adminModalEl.classList.contains('hidden')) {
-            void api.listAllAnnouncements().then((allAnns) => {
-              if (Array.isArray(allAnns)) {
-                adminState.announcements = allAnns;
-                renderAdminAnnouncementsList();
+            if (typeof api.listCachedAnnouncements === 'function') {
+              const cachedAll = api.listCachedAnnouncements();
+              if (Array.isArray(cachedAll)) {
+                adminState.announcements = cachedAll;
+                renderAdminAnnouncementsList(false);
+                syncAdminHubSummary();
               }
-            }).catch(() => {});
+            }
           }
         });
       }
@@ -15760,7 +15910,14 @@ export function initInonuApp() {
       }
       if (typeof api.subscribeLessonMaterials === 'function' && !lessonMaterialsUnsub) {
         lessonMaterialsUnsub = api.subscribeLessonMaterials((list) => {
-          applyLoadedLessonMaterialsList(list);
+          const safeList = Array.isArray(list) ? list : [];
+          applyLoadedLessonMaterialsList(safeList);
+          const adminModalEl = document.getElementById('adminModal');
+          if (adminModalEl && !adminModalEl.classList.contains('hidden')) {
+            adminState.materials = safeList;
+            renderAdminMaterialsList(false);
+            syncAdminHubSummary();
+          }
         });
       }
       if (typeof api.loadSiteAccessSettings === 'function') {
@@ -15999,7 +16156,15 @@ export function initInonuApp() {
         const cleaned = api.normalizeStudentId(studentId || '');
         if (!cleaned) return { ok: false, error: 'Geçerli bir öğrenci numarası girin.' };
         const isAdminAttempt = typeof api.isAdminStudentId === 'function' && api.isAdminStudentId(cleaned);
+        const candHash = !isAdminAttempt && typeof api.hashStudentId === 'function' ? api.hashStudentId(cleaned) : '';
+        const liveExtras = (window as any).__INONU_LIVE_EXTRAS__;
+        const progAdminRole = (!isAdminAttempt && candHash)
+          ? (liveExtras?.getProgramAdminRoleForHash?.(candHash) || null)
+          : null;
+        const isProgramAdminAttempt = Boolean(progAdminRole && progAdminRole.isProgramAdmin);
         let verifiedAdminSecret = '';
+        let verifiedProgramAdmin = false;
+        let verifiedProgramAdminPwdSig = '';
         if (isAdminAttempt) {
           if (!adminPassword) {
             return { ok: false, needAdminPassword: true };
@@ -16012,6 +16177,21 @@ export function initInonuApp() {
             const ok = await api.verifyAdminPassword(adminPassword);
             if (!ok) return { ok: false, error: 'Yönetici şifresi hatalı.' };
           }
+        } else if (isProgramAdminAttempt) {
+          if (!adminPassword) {
+            return { ok: false, needAdminPassword: true };
+          }
+          const paRes = typeof liveExtras?.verifyProgramAdminPassword === 'function'
+            ? await liveExtras.verifyProgramAdminPassword(candHash, adminPassword)
+            : { ok: false, noPasswordSet: true, pwdSig: '' };
+          if (paRes?.noPasswordSet) {
+            return { ok: false, error: 'Bu program için henüz admin şifresi tanımlanmamış.' };
+          }
+          if (!paRes?.ok) {
+            return { ok: false, error: 'Admin şifresi hatalı.' };
+          }
+          verifiedProgramAdmin = true;
+          verifiedProgramAdminPwdSig = String(paRes.pwdSig || '');
         }
         let match: any = null;
         if (typeof api.checkStudentLoginStatus === 'function') {
@@ -16042,6 +16222,8 @@ export function initInonuApp() {
           source: match.source === 'custom' ? 'custom' : 'allowlist',
           isAdmin: Boolean(isAdminAttempt || match.isAdmin),
           adminSecret: (isAdminAttempt && verifiedAdminSecret) ? verifiedAdminSecret : '',
+          programAdminVerified: verifiedProgramAdmin,
+          programAdminPwdSig: verifiedProgramAdminPwdSig,
           at: Date.now()
         });
         if (isAdminAttempt && adminPassword) {
@@ -16245,7 +16427,7 @@ export function initInonuApp() {
         const session = getActiveAuthSession();
         const api = window.__INONU_AUTH__;
         const secret = ensureAdminSecretReady();
-        if (!session || !session.isAdmin || !api || !secret || !matId) return false;
+        if (!session || (!session.isAdmin && !canAccessAdminTab('materials')) || !api || !secret || !matId) return false;
         const isEn = state.lang === 'en';
         const flatExisting: any[] =
           Array.isArray(adminState.materials) && adminState.materials.length > 0
@@ -16265,11 +16447,10 @@ export function initInonuApp() {
         adminState.materials = nextMats;
         applyLoadedLessonMaterialsList(nextMats);
         renderAdminMaterialsList(false);
+        syncAdminHubSummary();
         showToast(isEn ? 'Lesson PDF deleted' : "Ders PDF'i silindi");
         try {
           await api.deleteLessonMaterial(matId, secret === 'active' ? undefined : secret, resolvedUrl);
-          void refreshAdminCloudData('materials');
-          void refreshLessonMaterials(true);
           return true;
         } catch (err) {
           adminState.materials = prevMats;

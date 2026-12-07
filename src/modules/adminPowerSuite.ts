@@ -9,6 +9,7 @@ import {
   isStudentCurrentlyRestricted,
   recordAuditEntry,
   removeProgramAdmin,
+  saveProgramAdminPassword,
   saveProgramAdminPermissions,
   saveStudentAdminMeta,
   subscribeLiveStore,
@@ -303,41 +304,57 @@ export function initAdminPowerSuiteUI(): void {
         <div class="flex items-start justify-between gap-2 flex-wrap">
           <div>
             <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">TR &amp; EN Admin Ayarları</h4>
-            <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Türkçe ve İngilizce programları için ayrı adminler atayın ve kısıtlı yetkilerini ayrı ayrı belirleyin.</p>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Türkçe ve İngilizce programları için ayrı adminler, ayrı giriş şifreleri ve kısıtlı yetkiler belirleyin.</p>
           </div>
         </div>
 
-        <div class="flex items-center gap-1.5">
-          <button type="button" data-pa-prog-tab="tr" class="group-chip group-chip-active min-h-[36px] px-3 text-xs flex-1 font-bold">Türkçe (TR) Adminler</button>
-          <button type="button" data-pa-prog-tab="en" class="group-chip min-h-[36px] px-3 text-xs flex-1 font-bold">İngilizce (EN) Adminler</button>
+        <div id="adminPaProgBar" class="segmented-pill-bar ios-pill-control p-1 rounded-2xl grid grid-cols-2 gap-1 items-center text-xs" role="tablist" aria-label="Program Admin Seçimi">
+          <div id="adminPaProgIndicator" class="segmented-pill-indicator !rounded-xl"></div>
+          <button type="button" data-pa-prog-tab="tr" class="py-2 px-3 rounded-xl font-semibold text-slate-900 dark:text-white transition-colors">Türkçe (TR) Adminler</button>
+          <button type="button" data-pa-prog-tab="en" class="py-2 px-3 rounded-xl font-medium text-slate-600 dark:text-slate-300 transition-colors">İngilizce (EN) Adminler</button>
         </div>
 
-        <div class="rounded-2xl bg-indigo-500/10 border border-indigo-500/20 px-3 py-2 text-[11px] text-indigo-700 dark:text-indigo-300 leading-relaxed">
-          Program adminleri yalnızca kendi programındaki izin verilen işlemleri yapabilir. Site ayarları, öğrenci yönetimi, hata kayıtları, işlem geçmişi ve admin atamaları sadece <strong>Yönetici Ayarları</strong> bölümünde kalır.
-        </div>
-
-        <!-- Add Admin by Student Number or Roster Search -->
-        <div class="space-y-2 ios-pill-control rounded-2xl p-3">
-          <span id="lblPaAddHeading" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Öğrenci Numarasından TR Admin Seç</span>
-          <div class="flex items-center gap-1.5">
-            <input id="adminPaSearchInput" type="search" autocomplete="off" placeholder="Öğrenci numarası (01...) veya ad soyad yaz..." class="flex-1 min-w-0 ios-pill-control rounded-xl px-3 py-2 text-xs font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40" />
-            <button id="btnAdminPaAddById" type="button" class="ios-press vibrant-cta-btn min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-bold shrink-0">Ekle</button>
+        <div id="adminPaBodyWrap" class="space-y-3">
+          <div class="rounded-2xl bg-indigo-500/10 border border-indigo-500/20 px-3 py-2 text-[11px] text-indigo-700 dark:text-indigo-300 leading-relaxed">
+            Program adminleri kendi numaraları ve aşağıda belirlenen <strong>Admin Şifresi</strong> ile giriş yapar. Site ayarları, öğrenci yönetimi, hata kayıtları, işlem geçmişi ve admin atamaları sadece <strong>Yönetici Ayarları</strong> bölümünde kalır.
           </div>
-          <div id="adminPaStudentPickerResults" class="max-h-44 overflow-y-auto space-y-1"></div>
-        </div>
 
-        <!-- Assigned Admins List -->
-        <div class="space-y-2">
-          <div class="flex items-center justify-between gap-2 px-0.5">
-            <span id="lblPaAssignedHeading" class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Atanmış TR Adminler</span>
-            <span id="lblPaAssignedCount" class="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 tabular-nums">0</span>
+          <!-- Program Admin Login Password -->
+          <div class="space-y-2 ios-pill-control rounded-2xl p-3">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <span id="lblPaPwdHeading" class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">TR Admin Giriş Şifresi</span>
+              <span id="badgePaPwdStatus" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300">Şifre Belirlenmedi</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <input id="adminPaPwdInput" type="password" autocomplete="new-password" minlength="4" maxlength="64" placeholder="En az 4 karakterlik admin şifresi..." class="flex-1 min-w-0 ios-pill-control rounded-xl px-3 py-2 text-xs font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40" />
+              <button id="btnAdminPaSavePwd" type="button" class="ios-press vibrant-cta-btn min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-bold shrink-0">Kaydet</button>
+            </div>
+            <p id="lblPaPwdHint" class="text-[10.5px] text-slate-500 dark:text-slate-400 leading-snug">TR adminleri giriş yaparken öğrenci numaralarının ardından bu şifreyi girer.</p>
           </div>
-          <div id="adminPaAssignedList" class="space-y-1.5"></div>
+
+          <!-- Add Admin by Student Number or Roster Search -->
+          <div class="space-y-2 ios-pill-control rounded-2xl p-3">
+            <span id="lblPaAddHeading" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Öğrenci Numarasından TR Admin Seç</span>
+            <div class="flex items-center gap-1.5">
+              <input id="adminPaSearchInput" type="search" autocomplete="off" placeholder="Öğrenci numarası (01...) veya ad soyad yaz..." class="flex-1 min-w-0 ios-pill-control rounded-xl px-3 py-2 text-xs font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40" />
+              <button id="btnAdminPaAddById" type="button" class="ios-press vibrant-cta-btn min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-bold shrink-0">Ekle</button>
+            </div>
+            <div id="adminPaStudentPickerResults" class="max-h-44 overflow-y-auto space-y-1"></div>
+          </div>
+
+          <!-- Assigned Admins List -->
+          <div class="space-y-2">
+            <div class="flex items-center justify-between gap-2 px-0.5">
+              <span id="lblPaAssignedHeading" class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Atanmış TR Adminler</span>
+              <span id="lblPaAssignedCount" class="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 tabular-nums">0</span>
+            </div>
+            <div id="adminPaAssignedList" class="space-y-1.5"></div>
+          </div>
         </div>
       </div>
 
       <!-- Independent Restricted Permissions for Active Program (TR or EN) -->
-      <div class="admin-glass-section p-3.5 sm:p-4 space-y-3">
+      <div id="adminPaPermsCard" class="admin-glass-section p-3.5 sm:p-4 space-y-3">
         <div>
           <h4 id="lblPaPermsHeading" class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">TR Admin Kısıtlı Yetkileri</h4>
           <p id="lblPaPermsSub" class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">TR adminlerinin görebileceği ve düzenleyebileceği özellikleri seçin.</p>
@@ -540,18 +557,70 @@ export function initAdminPowerSuiteUI(): void {
   // ==================== TR & EN PROGRAM ADMINS LOGIC ====================
   let activePaProg: 'tr' | 'en' = 'tr';
   const paSearchInp = document.getElementById('adminPaSearchInput') as HTMLInputElement;
+  const paPwdInp = document.getElementById('adminPaPwdInput') as HTMLInputElement;
   const paPickerResults = document.getElementById('adminPaStudentPickerResults') as HTMLDivElement;
   const paAssignedList = document.getElementById('adminPaAssignedList') as HTMLDivElement;
   const paPermsList = document.getElementById('adminPaPermsList') as HTMLDivElement;
 
-  const renderProgramAdminsPane = () => {
+  const syncPaProgIndicator = (animate = true) => {
+    const bar = document.getElementById('adminPaProgBar');
+    const ind = document.getElementById('adminPaProgIndicator') as HTMLElement | null;
+    if (!bar || !ind) return;
+    let activeBtn: HTMLElement | null = null;
+    bar.querySelectorAll<HTMLButtonElement>('[data-pa-prog-tab]').forEach((b) => {
+      const isAct = b.dataset.paProgTab === activePaProg;
+      if (isAct) activeBtn = b;
+      b.classList.toggle('font-semibold', isAct);
+      b.classList.toggle('font-medium', !isAct);
+      b.classList.toggle('text-slate-900', isAct);
+      b.classList.toggle('dark:text-white', isAct);
+      b.classList.toggle('text-slate-600', !isAct);
+      b.classList.toggle('dark:text-slate-300', !isAct);
+    });
+    if (!activeBtn) return;
+    const btnEl = activeBtn as HTMLElement;
+    const w = btnEl.offsetWidth;
+    if (w <= 0) return;
+    if (!animate) {
+      ind.style.transition = 'none';
+      ind.style.width = `${w}px`;
+      ind.style.transform = `translate3d(${btnEl.offsetLeft}px, 0, 0)`;
+      ind.style.opacity = '1';
+      void ind.offsetWidth;
+      ind.style.transition = '';
+    } else {
+      ind.style.width = `${w}px`;
+      ind.style.transform = `translate3d(${btnEl.offsetLeft}px, 0, 0)`;
+      ind.style.opacity = '1';
+    }
+  };
+
+  const renderProgramAdminsPane = (animateSwitchDir: '' | 'left' | 'right' = '') => {
     const cfg = getProgramAdminsConfig();
     const progUpper = activePaProg.toUpperCase();
     const progLabel = activePaProg === 'en' ? 'İngilizce (EN)' : 'Türkçe (TR)';
 
-    document.querySelectorAll<HTMLButtonElement>('[data-pa-prog-tab]').forEach((b) => {
-      b.classList.toggle('group-chip-active', b.dataset.paProgTab === activePaProg);
-    });
+    syncPaProgIndicator(Boolean(animateSwitchDir));
+
+    if (animateSwitchDir) {
+      const bodyWrap = document.getElementById('adminPaBodyWrap');
+      const permsCard = document.getElementById('adminPaPermsCard');
+      if (bodyWrap) replayPaneEnter(bodyWrap, animateSwitchDir);
+      if (permsCard) replayPaneEnter(permsCard, animateSwitchDir);
+    }
+
+    const pwdHeading = document.getElementById('lblPaPwdHeading');
+    if (pwdHeading) pwdHeading.textContent = `${progUpper} Admin Giriş Şifresi`;
+    const pwdHint = document.getElementById('lblPaPwdHint');
+    if (pwdHint) pwdHint.textContent = `${progLabel} adminleri giriş yaparken öğrenci numaralarının ardından bu şifreyi girer.`;
+    const hasPwd = Boolean(activePaProg === 'en' ? cfg.enPasswordHash : cfg.trPasswordHash);
+    const pwdBadge = document.getElementById('badgePaPwdStatus');
+    if (pwdBadge) {
+      pwdBadge.textContent = hasPwd ? 'Şifre Tanımlı' : 'Şifre Belirlenmedi';
+      pwdBadge.className = hasPwd
+        ? 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+        : 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300';
+    }
 
     const addHeading = document.getElementById('lblPaAddHeading');
     if (addHeading) addHeading.textContent = `Öğrenci Numarasından ${progUpper} Admin Seç`;
@@ -572,8 +641,8 @@ export function initAdminPowerSuiteUI(): void {
       } else {
         paAssignedList.innerHTML = assigned
           .map(
-            (a) => `
-            <div class="ios-pill-control rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2">
+            (a, idx) => `
+            <div class="ios-pill-control rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 admin-stagger-item" style="--admin-delay:${Math.min(idx, 8) * 24}ms">
               <div class="min-w-0">
                 <p class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">${escapeHtml(toUpperTr(a.name))}</p>
                 <p class="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">${escapeHtml(a.maskedId)} · ${escapeHtml(progUpper)} ADMİN</p>
@@ -656,10 +725,36 @@ export function initAdminPowerSuiteUI(): void {
 
   document.querySelectorAll<HTMLButtonElement>('[data-pa-prog-tab]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      activePaProg = btn.dataset.paProgTab === 'en' ? 'en' : 'tr';
-      renderProgramAdminsPane();
+      const nextProg = btn.dataset.paProgTab === 'en' ? 'en' : 'tr';
+      if (nextProg === activePaProg) return;
+      const dir = nextProg === 'en' ? 'right' : 'left';
+      activePaProg = nextProg;
+      if (paPwdInp) paPwdInp.value = '';
+      renderProgramAdminsPane(dir);
       getBridge()?.triggerHaptic('selection');
     });
+  });
+
+  document.getElementById('btnAdminPaSavePwd')?.addEventListener('click', async () => {
+    const val = (paPwdInp?.value || '').trim();
+    if (val.length < 4) {
+      getBridge()?.showToast('Admin şifresi en az 4 karakter olmalıdır.');
+      paPwdInp?.focus();
+      return;
+    }
+    const saveBtn = document.getElementById('btnAdminPaSavePwd') as HTMLButtonElement | null;
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+      await saveProgramAdminPassword(activePaProg, val);
+      if (paPwdInp) paPwdInp.value = '';
+      getBridge()?.triggerHaptic('success');
+      getBridge()?.showToast(`${activePaProg.toUpperCase()} Admin giriş şifresi kaydedildi.`);
+      renderProgramAdminsPane();
+    } catch (err) {
+      getBridge()?.showToast(err instanceof Error ? err.message : 'Şifre kaydedilemedi.');
+    } finally {
+      if (saveBtn) saveBtn.disabled = false;
+    }
   });
 
   paSearchInp?.addEventListener('input', () => renderProgramAdminsPane());
@@ -740,11 +835,13 @@ export function initAdminPowerSuiteUI(): void {
     const cfg = getProgramAdminsConfig();
     const curPerms = activePaProg === 'en' ? cfg.enPermissions : cfg.trPermissions;
     const nextVal = !curPerms[key];
+    // Animate switch toggle in-place smoothly without rebuilding the entire list
+    btn.classList.toggle('is-on', nextVal);
+    btn.setAttribute('aria-checked', nextVal ? 'true' : 'false');
     btn.disabled = true;
     try {
       await saveProgramAdminPermissions(activePaProg, { [key]: nextVal });
       getBridge()?.triggerHaptic('selection');
-      renderProgramAdminsPane();
     } finally {
       btn.disabled = false;
     }
@@ -771,7 +868,10 @@ export function initAdminPowerSuiteUI(): void {
   });
 
   // ==================== LIST RENDERERS ====================
-  const renderPowerLists = () => {
+  const renderPowerLists = (force = false) => {
+    const modalEl = document.getElementById('adminModal');
+    if (!force && (!modalEl || modalEl.classList.contains('hidden'))) return;
+    const activeTab = getBridge()?.getAdminActiveTab?.() || 'hub';
     const store = getLiveStore();
     const cfg = getProgramAdminsConfig();
 
@@ -781,7 +881,11 @@ export function initAdminPowerSuiteUI(): void {
     const cAud = document.getElementById('countHubAudit');
     if (cAud) cAud.textContent = String(store.auditLog.length);
 
-    renderProgramAdminsPane();
+    if (force || activeTab === 'extras-program-admins') {
+      renderProgramAdminsPane();
+    }
+
+    if (!force && activeTab !== 'extras-audit') return;
 
     // Audit Log list
     document.querySelectorAll<HTMLButtonElement>('[data-audit-cat]').forEach((b) => {
@@ -885,11 +989,12 @@ export function initAdminPowerSuiteUI(): void {
     });
     if (activeTab === 'hub') {
       filterHubByPermissions();
-      renderPowerLists();
+      renderPowerLists(true);
     } else if (activeTab === 'extras-program-admins') {
       renderProgramAdminsPane();
+      requestAnimationFrame(() => syncPaProgIndicator(false));
     } else if (activeTab === 'extras-audit') {
-      renderPowerLists();
+      renderPowerLists(true);
     }
   };
 
@@ -899,11 +1004,10 @@ export function initAdminPowerSuiteUI(): void {
   });
   window.addEventListener('inonu-program-admins-changed', () => {
     filterHubByPermissions();
-    renderPowerLists();
+    renderPowerLists(false);
   });
 
-  renderPowerLists();
   filterHubByPermissions();
   syncPowerPaneVisibility(getBridge()?.getAdminActiveTab() || 'hub', 'up');
-  subscribeLiveStore(renderPowerLists);
+  subscribeLiveStore(() => renderPowerLists(false));
 }

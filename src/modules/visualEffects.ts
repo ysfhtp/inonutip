@@ -735,13 +735,21 @@ function initScrollCardReveal(): void {
   if (!mainEl) return;
 
   let fullScanScheduled = false;
+  let fullScanTimer = 0;
   const scheduleFullScan = () => {
+    if (document.documentElement.classList.contains('modal-open')) return;
     if (fullScanScheduled) return;
     fullScanScheduled = true;
-    requestAnimationFrame(() => {
-      fullScanScheduled = false;
-      registerScrollCards(mainEl);
-    });
+    if (fullScanTimer) window.clearTimeout(fullScanTimer);
+    fullScanTimer = window.setTimeout(() => {
+      fullScanTimer = 0;
+      requestAnimationFrame(() => {
+        fullScanScheduled = false;
+        if (!document.documentElement.classList.contains('modal-open')) {
+          registerScrollCards(mainEl);
+        }
+      });
+    }, 60);
   };
 
   let scrollScanScheduled = false;
@@ -797,7 +805,7 @@ function initTiltSpecularParallax(): void {
 
   const applyTiltVars = () => {
     rafId = 0;
-    if (document.hidden) return;
+    if (document.hidden || document.documentElement.classList.contains('modal-open')) return;
     const nodes = document.querySelectorAll<HTMLElement>(TARGET_SELECTOR);
     if (nodes.length === 0) return;
 

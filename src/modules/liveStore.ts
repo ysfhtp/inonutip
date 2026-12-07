@@ -367,6 +367,8 @@ export interface ProgramAdminsConfig {
   enAdmins: ProgramAdminEntry[];
   trPermissions: ProgramAdminPermissions;
   enPermissions: ProgramAdminPermissions;
+  trPasswordHash: string;
+  enPasswordHash: string;
   updatedAtMs: number;
 }
 
@@ -375,6 +377,8 @@ export const DEFAULT_PROGRAM_ADMINS_CONFIG: ProgramAdminsConfig = {
   enAdmins: [],
   trPermissions: { ...DEFAULT_PROGRAM_ADMIN_PERMISSIONS },
   enPermissions: { ...DEFAULT_PROGRAM_ADMIN_PERMISSIONS },
+  trPasswordHash: '',
+  enPasswordHash: '',
   updatedAtMs: 0,
 };
 
@@ -489,6 +493,8 @@ function createEmptyState(): LiveStoreSnapshot {
       enAdmins: [],
       trPermissions: { ...DEFAULT_PROGRAM_ADMIN_PERMISSIONS },
       enPermissions: { ...DEFAULT_PROGRAM_ADMIN_PERMISSIONS },
+      trPasswordHash: '',
+      enPasswordHash: '',
       updatedAtMs: 0,
     },
     auditLog: [],
@@ -533,11 +539,17 @@ function normalizeProgramAdminEntries(raw: unknown): ProgramAdminEntry[] {
 
 function normalizeProgramAdminsConfig(raw: unknown): ProgramAdminsConfig {
   const o = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const cleanSha = (v: unknown) => {
+    const s = String(v || '').trim().toLowerCase();
+    return /^[a-f0-9]{64}$/.test(s) ? s : '';
+  };
   return {
     trAdmins: normalizeProgramAdminEntries(o.trAdmins),
     enAdmins: normalizeProgramAdminEntries(o.enAdmins),
     trPermissions: normalizeProgramAdminPermissions(o.trPermissions),
     enPermissions: normalizeProgramAdminPermissions(o.enPermissions),
+    trPasswordHash: cleanSha(o.trPasswordHash),
+    enPasswordHash: cleanSha(o.enPasswordHash),
     updatedAtMs: Math.max(0, Math.floor(Number(o.updatedAtMs) || 0)),
   };
 }
@@ -1221,6 +1233,9 @@ export function initLiveStore(): void {
       getInstructorOverride,
       getProgramAdminsConfig,
       getProgramAdminRoleForHash,
+      getProgramAdminPasswordSigForHash,
+      verifyProgramAdminPassword,
+      hasProgramAdminPassword,
       isBannerCurrentlyActive,
       isLessonOverrideCurrentlyActive,
       recordAuditEntry,
@@ -2409,5 +2424,76 @@ export async function saveProgramAdminPermissions(
     },
   );
 }
+
+export async function hashProgramAdminPassword(prog: 'tr' | 'en', plainPassword: string): Promise<string> {
+  const clean = String(plainPassword || '').trim();
+  if (!clean) return '';
+  const data = new TextEncoder().encode(`inonu-tip-pa-pwd-v1|${prog}|${clean}`);
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+export async function saveProgramAdminPassword(
+  prog: 'tr' | 'en',
+  plainPassword: string,
+): Promise<ProgramAdminsConfig> {
+  const clean = String(plainPassword || '').trim();
+  if (clean.length < 4) {
+    throw new Error('Admin şifresi en az 4 karakter olmalıdır.');
+  }
+  const hashed = await hashProgramAdminPassword(prog, clean);
+  const key = prog === 'en' ? 'enPasswordHash' : 'trPasswordHash';
+  return saveProgramAdminsConfig(
+    { [key]: hashed },
+    {
+      auditLabel: `${prog.toUpperCase()} Admin Giriş Şifresi Güncellendi`,
+      auditDetail: `${prog.toUpperCase()} programı için admin giriş şifresi güncellendi`,
+    },
+  );
+}
+
+export function getProgramAdminPasswordSigForHash(authHash: string): string {
+  const role = getProgramAdminRoleForHash(authHash);
+  if (!role.isProgramAdmin) return '';
+  const cfg = state.programAdmins;
+  const parts: string[] = [];
+  if (role.progs.includes('tr') && cfg.trPasswordHash) parts.push(`tr:${cfg.trPasswordHash.slice(0, 12)}`);
+  if (role.progs.includes('en') && cfg.enPasswordHash) parts.push(`en:${cfg.enPasswordHash.slice(0, 12)}`);
+  return parts.join('|');
+}
+
+export function hasProgramAdminPassword(authHash: string): boolean {
+  const role = getProgramAdminRoleForHash(authHash);
+  if (!role.isProgramAdmin) return false;
+  const cfg = state.programAdmins;
+  if (role.progs.includes('tr') && cfg.trPasswordHash) return true;
+  if (role.progs.includes('en') && cfg.enPasswordHash) return true;
+  return false;
+}
+
+export async function verifyProgramAdminPassword(
+  authHash: string,
+  plainPassword: string,
+): Promise<{ ok: boolean; pwdSig: string; noPasswordSet?: boolean }> {
+  const role = getProgramAdminRoleForHash(authHash);
+  if (!role.isProgramAdmin) return { ok: false, pwdSig: '' };
+  const cfg = state.programAdmins;
+  const checks: Array<{ prog: 'tr' | 'en'; expected: string }> = [];
+  if (role.progs.includes('tr') && cfg.trPasswordHash) checks.push({ prog: 'tr', expected: cfg.trPasswordHash });
+  if (role.progs.includes('en') && cfg.enPasswordHash) checks.push({ prog: 'en', expected: cfg.enPasswordHash });
+  if (checks.length === 0) {
+    return { ok: false, pwdSig: '', noPasswordSet: true };
+  }
+  for (const item of checks) {
+    const hashed = await hashProgramAdminPassword(item.prog, plainPassword);
+    if (hashed && hashed === item.expected) {
+      return { ok: true, pwdSig: getProgramAdminPasswordSigForHash(authHash) };
+    }
+  }
+  return { ok: false, pwdSig: '' };
+}
+
 
 

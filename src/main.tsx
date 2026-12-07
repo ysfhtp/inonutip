@@ -31,6 +31,7 @@ import {
   isStaticDeployment,
   isStudentAlreadyRegistered,
   listAllAnnouncements,
+  listCachedAnnouncements,
   loadActiveAnnouncements,
   loadAllAdminStudents,
   loadAllLessonMaterials,
@@ -77,6 +78,7 @@ import { loadSchedulesDataset } from './data/schedules.ts';
 import {
   deriveAdminWriteSecret,
   deriveCloudDocId,
+  hashStudentId,
   isAdminStudentHash,
   isAdminStudentId,
   isValidAuthHash,
@@ -97,6 +99,7 @@ declare global {
       verifyStudentHash: typeof verifyStudentHash;
       deriveCloudDocId: typeof deriveCloudDocId;
       deriveAdminWriteSecret: typeof deriveAdminWriteSecret;
+      hashStudentId: typeof hashStudentId;
       isValidCloudDocId: typeof isValidCloudDocId;
       isValidAuthHash: typeof isValidAuthHash;
       isAdminStudentId: typeof isAdminStudentId;
@@ -124,6 +127,7 @@ declare global {
       loadActiveAnnouncements: typeof loadActiveAnnouncements;
       subscribeAnnouncements: typeof subscribeAnnouncements;
       listAllAnnouncements: typeof listAllAnnouncements;
+      listCachedAnnouncements: typeof listCachedAnnouncements;
       saveAnnouncement: typeof saveAnnouncement;
       deleteAnnouncement: typeof deleteAnnouncement;
       buildCancelledLessonId: typeof buildCancelledLessonId;
@@ -176,6 +180,7 @@ window.__INONU_AUTH__ = {
   verifyStudentHash,
   deriveCloudDocId,
   deriveAdminWriteSecret,
+  hashStudentId,
   isValidCloudDocId,
   isValidAuthHash,
   isAdminStudentId,
@@ -203,6 +208,7 @@ window.__INONU_AUTH__ = {
   loadActiveAnnouncements,
   subscribeAnnouncements,
   listAllAnnouncements,
+  listCachedAnnouncements,
   saveAnnouncement,
   deleteAnnouncement,
   buildCancelledLessonId,

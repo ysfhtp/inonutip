@@ -60,6 +60,8 @@ import {
   setFirebaseQuotaExceeded,
   onFirebaseQuotaChange,
   setCloudWriteSecret,
+  getCachedCloudSnapshot,
+  mutateCachedCloudSnapshot,
 } from './firebaseSync.ts';
 
 export {
@@ -2731,6 +2733,25 @@ export async function listAllAnnouncements(): Promise<CloudAnnouncement[]> {
     .sort((a, b) => (b.updatedAtMs || b.createdAtMs) - (a.updatedAtMs || a.createdAtMs));
 }
 
+export function listCachedAnnouncements(): CloudAnnouncement[] {
+  const snap = getCachedCloudSnapshot();
+  if (snap && snap.bundle && snap.bundle.announcements) {
+    const rawList = Object.entries(snap.bundle.announcements)
+      .filter(([, item]) => item && typeof item === 'object' && !item.deleted && item.deleted !== 1)
+      .map(([id, item]) => ({ ...item, id }));
+    const mergedMap = buildAuthoritativeAnnouncementsMap(rawList);
+    return Object.values(mergedMap)
+      .filter((r) => r && r.deleted !== true && r.deleted !== 1)
+      .map(mapServerAnnouncement)
+      .sort((a, b) => (b.updatedAtMs || b.createdAtMs) - (a.updatedAtMs || a.createdAtMs));
+  }
+  const localMap = readStaticJson<Record<string, Record<string, unknown>>>('announcements', {});
+  return Object.values(localMap)
+    .filter((r) => r && r.deleted !== true && r.deleted !== 1)
+    .map(mapServerAnnouncement)
+    .sort((a, b) => (b.updatedAtMs || b.createdAtMs) - (a.updatedAtMs || a.createdAtMs));
+}
+
 // ==================== CANCELLED LESSONS ====================
 export interface CancelledLesson {
   id: string;
@@ -3789,6 +3810,20 @@ async function saveCloudflareMaterialRecord(
         items: json.items.map(mapServerMaterial).filter((m) => Boolean(m.id)),
         deletedIds: new Set(Array.isArray(json.deletedIds) ? json.deletedIds : []),
       };
+      mutateCachedCloudSnapshot((draft) => {
+        draft.materials.items = json.items as Record<string, unknown>[];
+        draft.materials.deletedIds = Array.isArray(json.deletedIds) ? json.deletedIds : [];
+        draft.materials.updatedAtMs = Date.now();
+      });
+    } else {
+      mutateCachedCloudSnapshot((draft) => {
+        draft.materials.items = [
+          ...draft.materials.items.filter((m) => String(m?.id || '') !== material.id),
+          material as unknown as Record<string, unknown>,
+        ];
+        draft.materials.deletedIds = draft.materials.deletedIds.filter((d) => d !== material.id);
+        draft.materials.updatedAtMs = Date.now();
+      });
     }
     return true;
   } catch {
@@ -3820,6 +3855,17 @@ async function deleteCloudflareMaterialRecord(
         items: json.items.map(mapServerMaterial).filter((m) => Boolean(m.id)),
         deletedIds: new Set(Array.isArray(json.deletedIds) ? json.deletedIds : [id]),
       };
+      mutateCachedCloudSnapshot((draft) => {
+        draft.materials.items = json.items as Record<string, unknown>[];
+        draft.materials.deletedIds = Array.isArray(json.deletedIds) ? json.deletedIds : [id];
+        draft.materials.updatedAtMs = Date.now();
+      });
+    } else {
+      mutateCachedCloudSnapshot((draft) => {
+        draft.materials.items = draft.materials.items.filter((m) => String(m?.id || '') !== id);
+        if (!draft.materials.deletedIds.includes(id)) draft.materials.deletedIds.push(id);
+        draft.materials.updatedAtMs = Date.now();
+      });
     }
     return true;
   } catch {
