@@ -431,7 +431,6 @@ function initUniversalIosSheets(): void {
     { modalId: 'studentFeedbackModal', cardId: 'studentFeedbackCard', close: () => window.__INONU_FEEDBACK__?.close() },
     { modalId: 'pdfArchiveModal', cardId: 'pdfArchiveCard', close: () => window.__INONU_PDF_ARCHIVE__?.close() },
     { modalId: 'studyRoomsModal', cardId: 'studyRoomsCard', close: () => window.__INONU_STUDY_ROOMS__?.close() },
-    { modalId: 'authGate', cardId: 'authGateCard', close: () => bridge.closeModalById('authGate') },
     { modalId: 'adminModal', cardId: 'adminModalCard', close: () => bridge.closeModalById('adminModal') },
     { modalId: 'adminDateTimeModal', cardId: 'adminDateTimeCard', close: () => bridge.closeModalById('adminDateTimeModal') },
   ];
