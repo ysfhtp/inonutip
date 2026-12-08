@@ -434,25 +434,6 @@
         "updatedAtMs": { "type": "number" }
       },
       "required": ["index", "data", "updatedAtMs"]
-    },
-    "AppVisitor": {
-      "title": "AppVisitor",
-      "description": "Privacy-safe device presence and unique visitor analytics record",
-      "type": "object",
-      "properties": {
-        "id": { "type": "string", "pattern": "^[a-f0-9]{32}$", "maxLength": 32 },
-        "personKey": { "type": "string", "pattern": "^[sd]_[a-f0-9]{16,32}$", "maxLength": 36 },
-        "prog": { "type": "string", "enum": ["", "tr", "en"], "maxLength": 2 },
-        "role": { "type": "string", "enum": ["guest", "student", "admin"], "maxLength": 10 },
-        "platform": { "type": "string", "enum": ["ios", "android", "desktop"], "maxLength": 12 },
-        "pwa": { "type": "boolean" },
-        "lang": { "type": "string", "enum": ["tr", "en"], "maxLength": 2 },
-        "tab": { "type": "string", "enum": ["daily", "weekly", "food", "info", "other"], "maxLength": 12 },
-        "firstSeenAtMs": { "type": "number" },
-        "lastSeenAtMs": { "type": "number" },
-        "visitCount": { "type": "number" }
-      },
-      "required": ["id", "personKey", "prog", "role", "platform", "pwa", "lang", "tab", "firstSeenAtMs", "lastSeenAtMs", "visitCount"]
     }
   },
   "firestore": {
@@ -581,12 +562,6 @@
         "$ref": "#/entities/LessonMaterialChunk"
       },
       "description": "Chunked binary slices for PDF files uploaded directly from static hosts such as GitHub Pages"
-    },
-    "/appVisitors/{visitorId}": {
-      "schema": {
-        "$ref": "#/entities/AppVisitor"
-      },
-      "description": "Anonymous device/visitor presence heartbeat and unique visitor count records"
     }
   }
 }

@@ -8955,11 +8955,16 @@ export function initInonuApp() {
     renderAdminRecentActivity();
     const uType = String(entry.undoType || '');
     const cat =
-      uType.includes('slot') || uType.includes('day')
+      entry.category ||
+      (uType.includes('slot') || uType.includes('day')
         ? 'schedule'
         : uType.includes('ann') || uType.includes('exam')
           ? 'notice'
-          : 'settings';
+          : uType.includes('mat') || uType.includes('pdf')
+            ? 'material'
+            : uType.includes('student')
+              ? 'student'
+              : 'settings');
     window.dispatchEvent(
       new CustomEvent('inonu-record-audit', {
         detail: {
@@ -8968,6 +8973,20 @@ export function initInonuApp() {
           detail: item.sub,
           undoType: uType ? `legacy_${uType}` : '',
           undoData: item.undoData,
+        },
+      }),
+    );
+  }
+  function recordAdminCloudAudit(category, actionLabel, detail = '') {
+    if (!actionLabel) return;
+    window.dispatchEvent(
+      new CustomEvent('inonu-record-audit', {
+        detail: {
+          category: category || 'settings',
+          actionLabel: String(actionLabel),
+          detail: String(detail || ''),
+          undoType: '',
+          undoData: null,
         },
       }),
     );
@@ -10827,6 +10846,11 @@ export function initInonuApp() {
             renderAdminAnnouncementsList(false);
             runWithStaggerSuppressed(() => renderDailyAnnouncements());
             syncAdminHubSummary();
+            recordAdminCloudAudit(
+              'notice',
+              updatedAnn.active ? 'Duyuru aktifleştirildi' : 'Duyuru gizlendi',
+              `${updatedAnn.targetProg ? `${updatedAnn.targetProg.toUpperCase()} · ` : ''}${updatedAnn.title}`
+            );
           }
           showToast(loc.adminAnnSavedToast);
           void queueAutoPushDataJsonToGitHub(false);
@@ -11550,6 +11574,17 @@ export function initInonuApp() {
           ]);
           const nextList = cancelledLessonsList.filter((x) => x.id !== item.id);
           applyLoadedCancelledLessonsList(nextList);
+          pushAdminHistory({
+            label: isEn ? 'Cancellation removed' : 'Ders iptali kaldırıldı',
+            sub: `${item.date} · ${item.slotNo}. Ders (${item.targetProg.toUpperCase()})`,
+            undoType: 'restore_slot',
+            undoData: {
+              date: item.date,
+              slotNo: item.slotNo,
+              targetProg: item.targetProg,
+              reason: item.reason || ''
+            }
+          });
           showToast(isEn ? 'Lesson restored.' : 'Ders iptali kaldırıldı.');
           setTimeout(() => {
             if (adminState.lastCancelAnimKey === itemKey) {
@@ -12151,6 +12186,11 @@ export function initInonuApp() {
         showToast('Ders PDF\'i silindi');
         try {
           await api.deleteLessonMaterial(mat.id, secret === 'active' ? undefined : secret, mat.pdfUrl || '');
+          recordAdminCloudAudit(
+            'material',
+            "Ders PDF'i silindi",
+            `${mat.date || ''} · ${mat.slotNo}. Ders (${(mat.targetProg || 'tr').toUpperCase()}) — ${mat.title || mat.id}`
+          );
         } catch (err) {
           adminState.materials = prevMats;
           applyLoadedLessonMaterialsList(prevMats);
@@ -14087,6 +14127,8 @@ export function initInonuApp() {
               undoType: 'exam_create',
               undoData: { id: saved.id }
             });
+          } else {
+            recordAdminCloudAudit('notice', isEn ? 'Exam updated' : 'Sınav güncellendi', `${saved.title} (${saved.date})`);
           }
           adminState.editingExamId = '';
           adminState.examProg = lockedProg || '';
@@ -14290,6 +14332,7 @@ export function initInonuApp() {
           activeAnnouncementsList = (activeAnnouncementsList || []).filter((a) => a.id !== ann.id);
           renderDailyAnnouncements();
           closeAdminSlotQuickModal();
+          recordAdminCloudAudit('notice', state.lang === 'en' ? 'Announcement hidden' : 'Duyuru gizlendi', ann.title);
           showToast(state.lang === 'en' ? 'Announcement moved to draft.' : 'Duyuru gizlendi (taslağa alındı).');
           void refreshAdminCloudData('announcements');
           void refreshDailyAnnouncements(true);
@@ -14317,6 +14360,12 @@ export function initInonuApp() {
           runWithStaggerSuppressed(() => renderDailyAnnouncements());
           renderAdminAnnouncementsList(false);
           closeAdminSlotQuickModal();
+          pushAdminHistory({
+            label: state.lang === 'en' ? 'Announcement deleted' : 'Duyuru silindi',
+            sub: ann.title,
+            undoType: 'ann_delete',
+            undoData: { ...ann }
+          });
           showToast(state.lang === 'en' ? 'Announcement deleted.' : 'Duyuru silindi.');
           void refreshAdminCloudData('announcements');
           void refreshDailyAnnouncements(true);
@@ -14399,6 +14448,7 @@ export function initInonuApp() {
           await api.deleteExamCountdown(exam.examId, secret === 'active' ? undefined : secret);
           applyLoadedExamCountdownsList(managedExamsList.filter((x) => x.id !== exam.examId));
           closeAdminSlotQuickModal();
+          recordAdminCloudAudit('notice', state.lang === 'en' ? 'Exam deleted' : 'Sınav silindi', `${exam.title} (${exam.date})`);
           showToast(state.lang === 'en' ? 'Exam deleted.' : 'Sınav silindi.');
         } catch (err) {
           console.warn('Quick delete exam error:', err);
@@ -14471,6 +14521,8 @@ export function initInonuApp() {
                 undoType: 'ann_create',
                 undoData: { id: savedAnn.id }
               });
+            } else {
+              recordAdminCloudAudit('notice', state.lang === 'en' ? 'Announcement updated' : 'Duyuru güncellendi', savedAnn.title);
             }
             const nowMs = Date.now();
             activeAnnouncementsList = adminState.announcements.filter((a) => a && a.active && (!a.expiresAtMs || a.expiresAtMs > nowMs));
@@ -15068,6 +15120,11 @@ export function initInonuApp() {
             recentSavedPdfSlotKey = `${dateVal}|${slotVal}`;
             renderAdminMaterialsList(false);
             syncAdminHubSummary();
+            recordAdminCloudAudit(
+              'material',
+              `${uploadedCount} Ders PDF'i yüklendi`,
+              `${dateVal} · ${slotVal}. Ders (${targetProg.toUpperCase()})`
+            );
           }
 
           if (failedCount === 0) {
@@ -15176,6 +15233,7 @@ export function initInonuApp() {
             throw new Error('UPLOAD_CANCELLED');
           }
 
+          const wasEditingMat = Boolean(adminState.editingMatId);
           const savedMat = await api.saveLessonMaterial(savePayload, explicitSecret);
           uploadedUrlToCleanupIfAborted = '';
           if (savedMat && savedMat.id) {
@@ -15191,6 +15249,11 @@ export function initInonuApp() {
             applyLoadedLessonMaterialsList(adminState.materials);
             renderAdminMaterialsList(false);
             syncAdminHubSummary();
+            recordAdminCloudAudit(
+              'material',
+              wasEditingMat ? "Ders PDF'i güncellendi" : "Ders PDF'i eklendi",
+              `${dateVal} · ${slotVal}. Ders (${targetProg.toUpperCase()}) — ${titleVal}`
+            );
           }
           adminState.editingMatId = '';
           adminState.matSlotLocked = false;
@@ -15332,6 +15395,11 @@ export function initInonuApp() {
           document.getElementById('adminAddName').value = '';
           adminCloudDirty.students = true;
           await refreshAdminCloudData('students');
+          recordAdminCloudAudit(
+            'student',
+            'Öğrenci eklendi',
+            `${fullName.toLocaleUpperCase('tr-TR')} (•••${sid.slice(-4)} · ${adminState.addLang.toUpperCase()} · MBU ${adminState.addGroup})`
+          );
           showToast(loc.adminStudentSavedToast);
           void queueAutoPushDataJsonToGitHub(false);
         } catch (err) {
@@ -15453,6 +15521,11 @@ export function initInonuApp() {
             source: target.source,
             active: target.active
           }, secret === 'active' ? undefined : secret);
+          recordAdminCloudAudit(
+            'student',
+            'Öğrenci bilgileri güncellendi',
+            `${finalName} (${effLang.toUpperCase()}${target.myMbuGroup ? ` · MBU ${target.myMbuGroup}` : ''}${target.active === false ? ' · Pasif' : ''})`
+          );
           void queueAutoPushDataJsonToGitHub(false);
         } catch (err) {
           // Revert optimistic state on unexpected failure
@@ -15505,6 +15578,11 @@ export function initInonuApp() {
             target.cloudKey,
             secret === 'active' ? undefined : secret,
             target
+          );
+          recordAdminCloudAudit(
+            'student',
+            'Öğrenci silindi',
+            `${String(target.fullName || '').toLocaleUpperCase('tr-TR')} (${target.maskedId || `•••${target.last4 || ''}`})`
           );
           void queueAutoPushDataJsonToGitHub(false);
         } catch (err) {
@@ -16544,6 +16622,11 @@ export function initInonuApp() {
         showToast(isEn ? 'Lesson PDF deleted' : "Ders PDF'i silindi");
         try {
           await api.deleteLessonMaterial(matId, secret === 'active' ? undefined : secret, resolvedUrl);
+          recordAdminCloudAudit(
+            'material',
+            "Ders PDF'i silindi",
+            `${targetMat?.date || ''} · ${targetMat?.title || matId}`.trim()
+          );
           return true;
         } catch (err) {
           adminState.materials = prevMats;

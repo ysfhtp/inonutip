@@ -13,6 +13,7 @@ const DB_BUNDLE_KEY = '_db/bundle.json';
 const DB_DIRECTORY_KEY = '_db/directory_students.json';
 const DB_STUDY_ROOMS_INDEX_KEY = '_db/study_rooms_index.json';
 const DB_QUOTA_TELEMETRY_KEY = '_db/quota_telemetry.json';
+const DB_VISITORS_KEY = '_db/visitors.json';
 
 const CLOUDFLARE_FREE_LIMITS = {
   dailyWorkerRequests: 100_000,
@@ -464,6 +465,188 @@ async function writeStudyRoomsIndex(bucket, rooms) {
   const payload = { rooms: pruned, updatedAtMs: Date.now() };
   await writeJsonKey(bucket, DB_STUDY_ROOMS_INDEX_KEY, payload);
   return payload;
+}
+
+const VALID_VISITOR_ID_RE = /^[a-f0-9]{32}$/;
+const VALID_PERSON_KEY_RE = /^[sd]_[a-f0-9]{16,32}$/;
+
+function normalizeVisitorRecord(id, raw) {
+  const cleanId = String(id || '').trim().toLowerCase();
+  if (!VALID_VISITOR_ID_RE.test(cleanId) || !raw || typeof raw !== 'object') return null;
+  const personKey = String(raw.personKey || '').trim().toLowerCase();
+  if (!VALID_PERSON_KEY_RE.test(personKey)) return null;
+  const prog = raw.prog === 'en' ? 'en' : raw.prog === 'tr' ? 'tr' : '';
+  const role = raw.role === 'admin' ? 'admin' : raw.role === 'student' ? 'student' : 'guest';
+  const platform = raw.platform === 'ios' ? 'ios' : raw.platform === 'android' ? 'android' : 'desktop';
+  const lang = raw.lang === 'en' ? 'en' : 'tr';
+  const rawTab = String(raw.tab || '');
+  const tab =
+    rawTab === 'daily' || rawTab === 'weekly' || rawTab === 'food' || rawTab === 'info' ? rawTab : 'other';
+  const now = Date.now();
+  const firstSeenAtMs = Math.max(0, Math.floor(Number(raw.firstSeenAtMs) || now));
+  const lastSeenAtMs = Math.max(0, Math.floor(Number(raw.lastSeenAtMs) || now));
+  const visitCount = Math.max(1, Math.min(1_000_000, Math.floor(Number(raw.visitCount) || 1)));
+  return {
+    id: cleanId,
+    personKey,
+    prog,
+    role,
+    platform,
+    pwa: Boolean(raw.pwa),
+    lang,
+    tab,
+    firstSeenAtMs,
+    lastSeenAtMs,
+    visitCount,
+  };
+}
+
+async function readVisitorsDb(bucket) {
+  const raw = await readJsonKey(bucket, DB_VISITORS_KEY, null);
+  const visitors = raw && typeof raw.visitors === 'object' && raw.visitors ? { ...raw.visitors } : {};
+  return {
+    visitors,
+    totalArchivedDevices: Math.max(0, Math.floor(Number(raw?.totalArchivedDevices) || 0)),
+    updatedAtMs: Number(raw?.updatedAtMs) || 0,
+  };
+}
+
+async function writeVisitorsDb(bucket, db) {
+  const now = Date.now();
+  const entries = Object.entries(db.visitors || {});
+  let archived = Math.max(0, Math.floor(Number(db.totalArchivedDevices) || 0));
+  let visitorsMap = db.visitors || {};
+  if (entries.length > 3000) {
+    const staleCutoff = now - 120 * 24 * 60 * 60 * 1000;
+    const kept = {};
+    entries.sort((a, b) => (Number(b[1]?.lastSeenAtMs) || 0) - (Number(a[1]?.lastSeenAtMs) || 0));
+    for (let i = 0; i < entries.length; i += 1) {
+      const [id, rec] = entries[i];
+      if (!rec) continue;
+      if (i < 2500 || (Number(rec.lastSeenAtMs) || 0) >= staleCutoff) {
+        kept[id] = rec;
+      } else {
+        archived += 1;
+      }
+    }
+    visitorsMap = kept;
+  }
+  const payload = { visitors: visitorsMap, totalArchivedDevices: archived, updatedAtMs: now };
+  await writeJsonKey(bucket, DB_VISITORS_KEY, payload);
+  return payload;
+}
+
+function buildVisitorStatsSummary(db, nowMs = Date.now()) {
+  const activeWindowMs = 180_000;
+  const activeCutoff = nowMs - activeWindowMs;
+  // Turkey time (UTC+3) start of day for accurate local midnight boundary
+  const trOffsetMs = 3 * 60 * 60 * 1000;
+  const trNow = new Date(nowMs + trOffsetMs);
+  const todayStartMs =
+    Date.UTC(trNow.getUTCFullYear(), trNow.getUTCMonth(), trNow.getUTCDate(), 0, 0, 0, 0) - trOffsetMs;
+  const last24hCutoff = nowMs - 24 * 60 * 60 * 1000;
+  const last7dCutoff = nowMs - 7 * 24 * 60 * 60 * 1000;
+  const last30dCutoff = nowMs - 30 * 24 * 60 * 60 * 1000;
+
+  const allDocs = [];
+  for (const [id, raw] of Object.entries(db.visitors || {})) {
+    const rec = normalizeVisitorRecord(id, raw);
+    if (rec) allDocs.push(rec);
+  }
+  allDocs.sort((a, b) => b.lastSeenAtMs - a.lastSeenAtMs);
+
+  const activeDevices = [];
+  const activePeopleMap = new Map();
+  const todayPeople = new Set();
+  let todayDevices = 0;
+  const last24hPeople = new Set();
+  const last7dPeople = new Set();
+  const last30dPeopleMap = new Map();
+  const activeByTab = { daily: 0, weekly: 0, food: 0, info: 0, other: 0 };
+
+  for (const item of allDocs) {
+    if (item.lastSeenAtMs >= last30dCutoff && !last30dPeopleMap.has(item.personKey)) {
+      last30dPeopleMap.set(item.personKey, item);
+    }
+    if (item.lastSeenAtMs >= last7dCutoff) last7dPeople.add(item.personKey);
+    if (item.lastSeenAtMs >= last24hCutoff) last24hPeople.add(item.personKey);
+    if (item.lastSeenAtMs >= todayStartMs) {
+      todayDevices += 1;
+      todayPeople.add(item.personKey);
+    }
+    if (item.lastSeenAtMs >= activeCutoff) {
+      activeDevices.push(item);
+      activeByTab[item.tab] = (activeByTab[item.tab] || 0) + 1;
+      if (!activePeopleMap.has(item.personKey)) {
+        activePeopleMap.set(item.personKey, item);
+      }
+    }
+  }
+
+  const activeByProg = { tr: 0, en: 0, unknown: 0 };
+  const activeByPlatform = { ios: 0, android: 0, desktop: 0, pwa: 0 };
+  let activeStudentsNow = 0;
+  let activeGuestsNow = 0;
+  let activeAdminsNow = 0;
+
+  for (const person of activePeopleMap.values()) {
+    if (person.prog === 'tr') activeByProg.tr += 1;
+    else if (person.prog === 'en') activeByProg.en += 1;
+    else activeByProg.unknown += 1;
+
+    if (person.role === 'student') activeStudentsNow += 1;
+    else if (person.role === 'admin') activeAdminsNow += 1;
+    else activeGuestsNow += 1;
+  }
+
+  for (const dev of activeDevices) {
+    activeByPlatform[dev.platform] = (activeByPlatform[dev.platform] || 0) + 1;
+    if (dev.pwa) activeByPlatform.pwa += 1;
+  }
+
+  const total30dByProg = { tr: 0, en: 0, unknown: 0 };
+  const total30dByPlatform = { ios: 0, android: 0, desktop: 0, pwa: 0 };
+  let total30dStudents = 0;
+  let total30dGuests = 0;
+
+  for (const person of last30dPeopleMap.values()) {
+    if (person.prog === 'tr') total30dByProg.tr += 1;
+    else if (person.prog === 'en') total30dByProg.en += 1;
+    else total30dByProg.unknown += 1;
+
+    if (person.role === 'guest') total30dGuests += 1;
+    else total30dStudents += 1;
+  }
+
+  for (const dev of allDocs) {
+    if (dev.lastSeenAtMs < last30dCutoff) continue;
+    total30dByPlatform[dev.platform] = (total30dByPlatform[dev.platform] || 0) + 1;
+    if (dev.pwa) total30dByPlatform.pwa += 1;
+  }
+
+  return {
+    fetchedAtMs: nowMs,
+    activeWindowMs,
+    activePeopleNow: activePeopleMap.size,
+    activeDevicesNow: activeDevices.length,
+    activeStudentsNow,
+    activeGuestsNow,
+    activeAdminsNow,
+    activeByProg,
+    activeByPlatform,
+    activeByTab,
+    todayUniquePeople: todayPeople.size,
+    todayUniqueDevices: todayDevices,
+    last24hUniquePeople: last24hPeople.size,
+    last7dUniquePeople: last7dPeople.size,
+    last30dUniquePeople: last30dPeopleMap.size,
+    totalRegisteredDevices: allDocs.length + (Number(db.totalArchivedDevices) || 0),
+    total30dByProg,
+    total30dByPlatform,
+    total30dStudents,
+    total30dGuests,
+    recentActiveVisitors: activeDevices.slice(0, 24),
+  };
 }
 
 async function parseJsonBody(request) {
@@ -1039,6 +1222,54 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
     return jsonResponse({ ok: true, reactions: sorted });
   }
 
+  // ==================== VISITOR PRESENCE & ANALYTICS ====================
+  // POST /api/store/visitors/beat (Public anonymous device heartbeat)
+  if (method === 'POST' && parts.length === 2 && parts[0] === 'visitors' && parts[1] === 'beat') {
+    const body = await parseJsonBody(request);
+    if (!body) return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
+    const rec = normalizeVisitorRecord(body.id, body);
+    if (!rec) return jsonResponse({ ok: false, error: 'INVALID_VISITOR' }, 400);
+    const now = Date.now();
+    const db = await readVisitorsDb(bucket);
+    const prev = db.visitors[rec.id];
+    const prevFirstSeen = Number(prev?.firstSeenAtMs) || 0;
+    const prevVisits = Number(prev?.visitCount) || 0;
+    db.visitors[rec.id] = {
+      ...rec,
+      firstSeenAtMs: prevFirstSeen > 0 ? Math.min(prevFirstSeen, rec.firstSeenAtMs || now) : rec.firstSeenAtMs || now,
+      lastSeenAtMs: now,
+      visitCount: Math.max(prevVisits, rec.visitCount),
+    };
+    await writeVisitorsDb(bucket, db);
+    return jsonResponse({ ok: true, serverTimeMs: now });
+  }
+
+  // GET /api/store/visitors/stats (Admin-only live usage & unique visitor summary)
+  if ((method === 'GET' || method === 'HEAD') && parts.length === 2 && parts[0] === 'visitors' && parts[1] === 'stats') {
+    if (!(await verifySecret(request, env))) {
+      return jsonResponse({ ok: false, error: 'UNAUTHORIZED' }, 401);
+    }
+    if (method === 'HEAD') {
+      return new Response(null, { status: 200, headers: { 'Cache-Control': 'no-store', ...corsHeaders() } });
+    }
+    const db = await readVisitorsDb(bucket);
+    const now = Date.now();
+    const summary = buildVisitorStatsSummary(db, now);
+    if (reqUrl.searchParams.get('mode') === 'badge') {
+      return jsonResponse({
+        ok: true,
+        activePeopleNow: summary.activePeopleNow,
+        todayUniquePeople: summary.todayUniquePeople,
+        serverTimeMs: now,
+      });
+    }
+    return jsonResponse({
+      ok: true,
+      summary,
+      serverTimeMs: now,
+    });
+  }
+
   return jsonResponse({ ok: false, error: 'NOT_FOUND' }, 404);
 }
 
@@ -1056,6 +1287,7 @@ export default {
     const cleanPath = reqUrl.pathname.replace(/^\/+|\/+$/g, '');
     const isWriteMethod = request.method === 'PUT' || request.method === 'POST' || request.method === 'PATCH' || request.method === 'DELETE';
     const isQuotaPoll = cleanPath === 'api/store/quota';
+    const isVisitorBeat = cleanPath === 'api/store/visitors/beat';
 
     if (!isQuotaPoll) {
       const isPdfUpload = request.method === 'POST' && !cleanPath;
@@ -1069,7 +1301,7 @@ export default {
         bytesIn: Number(request.headers.get('content-length') || 0) || 0,
       });
       if (ctx && typeof ctx.waitUntil === 'function') {
-        ctx.waitUntil(flushQuotaTelemetry(env.MY_BUCKET, isWriteMethod));
+        ctx.waitUntil(flushQuotaTelemetry(env.MY_BUCKET, isWriteMethod && !isVisitorBeat));
       }
     }
 

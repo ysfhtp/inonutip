@@ -394,6 +394,7 @@ export interface AuditLogEntry {
   ts: number;
   actorName: string;
   actorRole: 'admin' | 'assistant';
+  actorProg?: '' | 'tr' | 'en' | 'tr_en';
   category: 'schedule' | 'notice' | 'student' | 'settings' | 'material';
   actionLabel: string;
   detail: string;
@@ -738,11 +739,15 @@ function normalizeAuditLog(raw: unknown): AuditLogEntry[] {
     const actionLabel = String(d.actionLabel || '').trim().slice(0, 120);
     if (!id || !actionLabel) continue;
     const cat = String(d.category || 'settings');
+    const rawActorProg = String(d.actorProg || '').trim();
+    const actorProg: AuditLogEntry['actorProg'] =
+      rawActorProg === 'tr' || rawActorProg === 'en' || rawActorProg === 'tr_en' ? rawActorProg : '';
     out.push({
       id,
       ts: Math.max(0, Math.floor(Number(d.ts) || 0)),
       actorName: String(d.actorName || 'Yönetici').trim().slice(0, 80),
       actorRole: d.actorRole === 'assistant' ? 'assistant' : 'admin',
+      actorProg,
       category: validCat.has(cat) ? (cat as AuditLogEntry['category']) : 'settings',
       actionLabel,
       detail: String(d.detail || '').trim().slice(0, 220),
@@ -750,7 +755,7 @@ function normalizeAuditLog(raw: unknown): AuditLogEntry[] {
       undoData: d.undoData && typeof d.undoData === 'object' ? (d.undoData as Record<string, unknown>) : null,
       undone: Boolean(d.undone),
     });
-    if (out.length >= 60) break;
+    if (out.length >= 100) break;
   }
   out.sort((a, b) => b.ts - a.ts);
   return out;
@@ -1360,6 +1365,11 @@ export async function saveMaintenanceConfig(input: {
     });
     throwCloudWriteFailure(res.status);
   }
+  void recordAuditEntry({
+    category: 'settings',
+    actionLabel: payload.active ? 'Bakım Modu Açıldı / Güncellendi' : 'Bakım Modu Kapatıldı',
+    detail: `${payload.title}${payload.allowedHashes.length ? ` · ${payload.allowedHashes.length} izinli öğrenci` : ''}`,
+  });
   return payload;
 }
 
@@ -1415,6 +1425,15 @@ export async function saveLivePoll(input: {
     });
     throwCloudWriteFailure(res.status);
   }
+  void recordAuditEntry({
+    category: 'notice',
+    actionLabel: prevPoll
+      ? payload.active
+        ? 'Canlı Anket Açıldı / Güncellendi'
+        : 'Canlı Anket Kapatıldı'
+      : 'Canlı Anket Oluşturuldu',
+    detail: `${payload.targetProg ? payload.targetProg.toUpperCase() : 'TR+EN'} · ${payload.question}`,
+  });
   return payload;
 }
 
@@ -1439,6 +1458,13 @@ export async function deleteLivePoll(id: string): Promise<void> {
       });
     }
     throwCloudWriteFailure(res.status);
+  }
+  if (prevPoll) {
+    void recordAuditEntry({
+      category: 'notice',
+      actionLabel: 'Canlı Anket Silindi',
+      detail: `${prevPoll.targetProg ? prevPoll.targetProg.toUpperCase() : 'TR+EN'} · ${prevPoll.question}`,
+    });
   }
 }
 
@@ -1583,16 +1609,19 @@ export async function deleteLessonOverride(id: string, opts?: { skipAudit?: bool
   }
 }
 
-export async function saveExtraLesson(input: {
-  id?: string;
-  date: string;
-  targetProg: 'tr' | 'en';
-  title: string;
-  time: string;
-  location: string;
-  instructor: string;
-  note: string;
-}): Promise<ExtraLesson> {
+export async function saveExtraLesson(
+  input: {
+    id?: string;
+    date: string;
+    targetProg: 'tr' | 'en';
+    title: string;
+    time: string;
+    location: string;
+    instructor: string;
+    note: string;
+  },
+  opts?: { skipAudit?: boolean },
+): Promise<ExtraLesson> {
   const id = input.id && /^[a-zA-Z0-9_-]{1,128}$/.test(input.id) ? input.id : makeSafeId('extra');
   const prevExtras = state.extraLessons;
   const prevEx = prevExtras.find((e) => e.id === id) || null;
@@ -1628,10 +1657,19 @@ export async function saveExtraLesson(input: {
     });
     throwCloudWriteFailure(res.status);
   }
+  if (!opts?.skipAudit) {
+    void recordAuditEntry({
+      category: 'schedule',
+      actionLabel: prevEx ? 'Ek Ders Güncellendi' : 'Ek / Telafi Ders Eklendi',
+      detail: `${payload.date} · ${payload.time} (${payload.targetProg.toUpperCase()}) — ${payload.title}`,
+      undoType: prevEx ? 'restore_extra_lesson' : 'delete_extra_lesson',
+      undoData: prevEx ? (prevEx as unknown as Record<string, unknown>) : { id },
+    });
+  }
   return payload;
 }
 
-export async function deleteExtraLesson(id: string): Promise<void> {
+export async function deleteExtraLesson(id: string, opts?: { skipAudit?: boolean }): Promise<void> {
   const prevExtras = state.extraLessons;
   const prevEx = prevExtras.find((e) => e.id === id) || null;
   state = { ...state, extraLessons: state.extraLessons.filter((e) => e.id !== id) };
@@ -1652,6 +1690,15 @@ export async function deleteExtraLesson(id: string): Promise<void> {
       });
     }
     throwCloudWriteFailure(res.status);
+  }
+  if (!opts?.skipAudit && prevEx) {
+    void recordAuditEntry({
+      category: 'schedule',
+      actionLabel: 'Ek / Telafi Ders Silindi',
+      detail: `${prevEx.date} · ${prevEx.time} (${prevEx.targetProg.toUpperCase()}) — ${prevEx.title}`,
+      undoType: 'restore_extra_lesson',
+      undoData: prevEx as unknown as Record<string, unknown>,
+    });
   }
 }
 
@@ -1701,6 +1748,11 @@ export async function saveQuickLink(input: {
     });
     throwCloudWriteFailure(res.status);
   }
+  void recordAuditEntry({
+    category: 'settings',
+    actionLabel: prevLink ? 'Hızlı Bağlantı Güncellendi' : 'Hızlı Bağlantı Eklendi',
+    detail: `${payload.targetProg ? payload.targetProg.toUpperCase() : 'TR+EN'} · ${payload.title}`,
+  });
   return payload;
 }
 
@@ -1725,6 +1777,13 @@ export async function deleteQuickLink(id: string): Promise<void> {
       });
     }
     throwCloudWriteFailure(res.status);
+  }
+  if (prevLink) {
+    void recordAuditEntry({
+      category: 'settings',
+      actionLabel: 'Hızlı Bağlantı Silindi',
+      detail: `${prevLink.targetProg ? prevLink.targetProg.toUpperCase() : 'TR+EN'} · ${prevLink.title}`,
+    });
   }
 }
 
@@ -1795,6 +1854,17 @@ export async function updateStudentFeedback(
     });
     throwCloudWriteFailure(res.status);
   }
+  const actionLabel =
+    patch.status && patch.status !== existing.status
+      ? updated.status === 'resolved'
+        ? 'Öğrenci Talebi Çözüldü İşaretlendi'
+        : 'Öğrenci Talebi Beklemeye Alındı'
+      : 'Öğrenci Talebine Not Kaydedildi';
+  void recordAuditEntry({
+    category: 'notice',
+    actionLabel,
+    detail: `[${existing.category}] ${existing.message.slice(0, 90)}${updated.adminNote ? ` · Yanıt: ${updated.adminNote.slice(0, 75)}` : ''}`,
+  });
 }
 
 export async function deleteStudentFeedback(id: string): Promise<void> {
@@ -1818,6 +1888,13 @@ export async function deleteStudentFeedback(id: string): Promise<void> {
       });
     }
     throwCloudWriteFailure(res.status);
+  }
+  if (existing) {
+    void recordAuditEntry({
+      category: 'notice',
+      actionLabel: 'Öğrenci Talebi Silindi',
+      detail: `[${existing.category}] ${existing.message.slice(0, 110)}`,
+    });
   }
 }
 
@@ -2063,16 +2140,31 @@ export async function deleteAnnouncementReadStat(annId: string): Promise<void> {
 
 // ==================== ADMIN POWER SUITE MUTATIONS ====================
 
-function getCurrentActor(): { actorName: string; actorRole: 'admin' | 'assistant' } {
+function getCurrentActor(): {
+  actorName: string;
+  actorRole: 'admin' | 'assistant';
+  actorProg: '' | 'tr' | 'en' | 'tr_en';
+} {
   const session = typeof window !== 'undefined' ? window.__INONU_BRIDGE__?.getSession?.() : null;
   if (session?.isAdmin) {
-    return { actorName: session.name || 'Yönetici', actorRole: 'admin' };
+    return { actorName: session.name || 'Yönetici', actorRole: 'admin', actorProg: '' };
   }
   if (session?.isProgramAdmin || session?.isAssistant) {
-    return { actorName: session.name || 'Admin', actorRole: 'assistant' };
+    const roleFallback = session.hash ? getProgramAdminRoleForHash(session.hash).progs : [];
+    const progs =
+      Array.isArray(session.programAdminProgs) && session.programAdminProgs.length > 0
+        ? session.programAdminProgs
+        : roleFallback;
+    const hasTr = progs.includes('tr') || session.programAdminLockedProg === 'tr';
+    const hasEn = progs.includes('en') || session.programAdminLockedProg === 'en';
+    const actorProg: '' | 'tr' | 'en' | 'tr_en' =
+      hasTr && hasEn ? 'tr_en' : hasTr ? 'tr' : hasEn ? 'en' : '';
+    return { actorName: session.name || 'Admin', actorRole: 'assistant', actorProg };
   }
-  return { actorName: 'Yönetici', actorRole: 'admin' };
+  return { actorName: 'Yönetici', actorRole: 'admin', actorProg: '' };
 }
+
+let auditWriteChain: Promise<void> = Promise.resolve();
 
 export async function recordAuditEntry(input: {
   category: AuditLogEntry['category'];
@@ -2087,6 +2179,7 @@ export async function recordAuditEntry(input: {
     ts: Date.now(),
     actorName: actor.actorName.slice(0, 80),
     actorRole: actor.actorRole,
+    actorProg: actor.actorProg,
     category: input.category,
     actionLabel: String(input.actionLabel || '').trim().slice(0, 120),
     detail: String(input.detail || '').trim().slice(0, 220),
@@ -2094,10 +2187,14 @@ export async function recordAuditEntry(input: {
     undoData: input.undoData || null,
     undone: false,
   };
-  const nextLog = [entry, ...state.auditLog].slice(0, 60);
-  state = { ...state, auditLog: nextLog };
-  notify(false);
-  await saveCloudAccessConfigPatch({ auditLog: nextLog });
+  const task = auditWriteChain.then(async () => {
+    const nextLog = [entry, ...state.auditLog].slice(0, 100);
+    state = { ...state, auditLog: nextLog };
+    notify(false);
+    await saveCloudAccessConfigPatch({ auditLog: nextLog });
+  });
+  auditWriteChain = task.catch(() => {});
+  await task;
   return entry;
 }
 
@@ -2407,6 +2504,24 @@ export async function undoAuditEntry(entryId: string): Promise<{ ok: boolean; me
         break;
       case 'delete_override':
         await deleteLessonOverride(String(data.id || ''), { skipAudit: true });
+        break;
+      case 'restore_extra_lesson':
+        await saveExtraLesson(
+          {
+            id: String(data.id || ''),
+            date: String(data.date || ''),
+            targetProg: normalizeStrictProg(data.targetProg),
+            title: String(data.title || ''),
+            time: String(data.time || ''),
+            location: String(data.location || ''),
+            instructor: String(data.instructor || ''),
+            note: String(data.note || ''),
+          },
+          { skipAudit: true },
+        );
+        break;
+      case 'delete_extra_lesson':
+        await deleteExtraLesson(String(data.id || ''), { skipAudit: true });
         break;
       case 'restore_targeted_alert':
         await saveTargetedAlert(

@@ -79,6 +79,14 @@ function downloadCsvFile(filename: string, headers: string[], rows: Array<Array<
   window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
+function formatActorRoleLabel(e: AuditLogEntry): string {
+  if (e.actorRole !== 'assistant') return 'Yönetici';
+  if (e.actorProg === 'tr_en') return 'TR & EN Admin';
+  if (e.actorProg === 'tr') return 'TR Admin';
+  if (e.actorProg === 'en') return 'EN Admin';
+  return 'Admin';
+}
+
 export function exportCsvByKind(kind: 'students' | 'polls' | 'audit'): void {
   const bridge = getBridge();
   const store = getLiveStore();
@@ -169,7 +177,7 @@ export function exportCsvByKind(kind: 'students' | 'polls' | 'audit'): void {
     const rows = store.auditLog.map((e) => [
       formatDtShort(e.ts),
       toUpperTr(e.actorName),
-      e.actorRole === 'assistant' ? 'Program Admini' : 'Yönetici',
+      formatActorRoleLabel(e),
       e.category,
       e.actionLabel,
       e.detail,
@@ -426,7 +434,10 @@ export function initAdminPowerSuiteUI(): void {
       <div class="space-y-2.5">
         <div class="flex items-center justify-between gap-2 px-1 flex-wrap">
           <h4 class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">İşlem Geçmişi (Kim Ne Değiştirdi?)</h4>
-          <button id="btnAdminAuditClear" type="button" class="ios-press text-[11px] font-semibold text-rose-600 dark:text-rose-400">Geçmişi Temizle</button>
+          <div class="flex items-center gap-2.5">
+            <button id="btnAdminAuditOnlyAdmins" type="button" class="ios-press px-2.5 py-1 rounded-full ios-pill-control text-[10.5px] font-bold text-indigo-600 dark:text-indigo-400 transition">Sadece Adminler</button>
+            <button id="btnAdminAuditClear" type="button" class="ios-press text-[11px] font-semibold text-rose-600 dark:text-rose-400">Geçmişi Temizle</button>
+          </div>
         </div>
         <div id="adminAuditFilterChips" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
           <button type="button" data-audit-cat="" class="group-chip min-h-[32px] px-3 shrink-0 text-xs">Tümü</button>
@@ -982,9 +993,16 @@ export function initAdminPowerSuiteUI(): void {
 
   // ==================== AUDIT LOG & CSV LOGIC ====================
   let auditCatFilter = '';
+  let auditOnlyAdmins = false;
   document.getElementById('btnAuditCsvStudents')?.addEventListener('click', () => exportCsvByKind('students'));
   document.getElementById('btnAuditCsvPolls')?.addEventListener('click', () => exportCsvByKind('polls'));
   document.getElementById('btnAuditCsvLog')?.addEventListener('click', () => exportCsvByKind('audit'));
+
+  document.getElementById('btnAdminAuditOnlyAdmins')?.addEventListener('click', () => {
+    auditOnlyAdmins = !auditOnlyAdmins;
+    renderPowerLists(true);
+    getBridge()?.triggerHaptic('selection');
+  });
 
   document.getElementById('btnAdminAuditClear')?.addEventListener('click', async () => {
     await clearAuditLog();
@@ -1020,21 +1038,35 @@ export function initAdminPowerSuiteUI(): void {
 
     if (!force && activeTab !== 'extras-audit') return;
 
-    // Audit Log list
+    // Audit Log filters & list
+    const onlyAdminsBtn = document.getElementById('btnAdminAuditOnlyAdmins');
+    if (onlyAdminsBtn) {
+      onlyAdminsBtn.classList.toggle('bg-indigo-600', auditOnlyAdmins);
+      onlyAdminsBtn.classList.toggle('text-white', auditOnlyAdmins);
+      onlyAdminsBtn.classList.toggle('dark:text-white', auditOnlyAdmins);
+      onlyAdminsBtn.classList.toggle('text-indigo-600', !auditOnlyAdmins);
+      onlyAdminsBtn.classList.toggle('dark:text-indigo-400', !auditOnlyAdmins);
+      onlyAdminsBtn.textContent = auditOnlyAdmins ? 'Sadece Adminler ✓' : 'Sadece Adminler';
+    }
     document.querySelectorAll<HTMLButtonElement>('[data-audit-cat]').forEach((b) => {
       b.classList.toggle('group-chip-active', (b.dataset.auditCat || '') === auditCatFilter);
     });
     const auditList = document.getElementById('adminAuditLogList');
     if (auditList) {
-      const filtered = store.auditLog.filter((e) => !auditCatFilter || e.category === auditCatFilter);
+      const filtered = store.auditLog.filter((e) => {
+        if (auditOnlyAdmins && e.actorRole !== 'assistant') return false;
+        if (auditCatFilter && e.category !== auditCatFilter) return false;
+        return true;
+      });
       if (filtered.length === 0) {
-        auditList.innerHTML = `<div class="ios-pill-control rounded-2xl p-5 text-center text-xs text-slate-500 dark:text-slate-400">Bu filtrede işlem kaydı bulunmuyor.</div>`;
+        auditList.innerHTML = `<div class="ios-pill-control rounded-2xl p-5 text-center text-xs text-slate-500 dark:text-slate-400">${auditOnlyAdmins ? 'Adminlere ait bu filtrede işlem kaydı bulunmuyor.' : 'Bu filtrede işlem kaydı bulunmuyor.'}</div>`;
       } else {
         auditList.innerHTML = filtered
           .map((entry) => {
+            const roleText = formatActorRoleLabel(entry);
             const roleBadge =
               entry.actorRole === 'assistant'
-                ? `<span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-indigo-500/15 text-indigo-600 dark:text-indigo-400">Admin</span>`
+                ? `<span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-indigo-500/15 text-indigo-600 dark:text-indigo-400">${escapeHtml(roleText)}</span>`
                 : `<span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-blue-500/15 text-blue-600 dark:text-blue-400">Yönetici</span>`;
             const canUndo = Boolean(entry.undoType && !entry.undone);
             return `
