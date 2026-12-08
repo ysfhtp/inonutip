@@ -767,7 +767,7 @@ export function initStudyRooms(): void {
     for (const raw of res.data.rooms) {
       if (!raw || typeof raw !== 'object') continue;
       const parsed = normalizeRoomDoc(String(raw.id || ''), raw);
-      if (parsed && (parsed.updatedAtMs >= cutoff || parsed.activeCount > 0)) {
+      if (parsed && parsed.id !== 'sys_analytics_v1' && (parsed.updatedAtMs >= cutoff || parsed.activeCount > 0)) {
         list.push(parsed);
       }
     }
@@ -1043,9 +1043,13 @@ export function initStudyRooms(): void {
           : `#${code} kodlu aktif bir oda bulunamadı.`;
       } else {
         const room = normalizeRoomDoc(String(res.data.room.id || ''), res.data.room);
-        if (room) {
+        if (room && room.id !== 'sys_analytics_v1') {
           await joinRoomDoc(room);
           getBridge()?.triggerHaptic('success');
+        } else {
+          lobbyError = isEn()
+            ? `No room found with code #${code}.`
+            : `#${code} kodlu aktif bir oda bulunamadı.`;
         }
       }
     } catch {

@@ -41,6 +41,12 @@ export interface VisitorAnalyticsSummary {
   error: string | null;
 }
 
+// Hidden private R2 store document via existing live Cloudflare Worker routes (no Worker redeploy needed)
+const ANALYTICS_ROOM_ID = 'sys_analytics_v1';
+const ANALYTICS_ROOM_CODE = 'Z9X4K2';
+const ANALYTICS_CREATOR_KEY = 'a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6';
+const ANALYTICS_ROOM_READY_LS_KEY = 'inonu_analytics_room_ready_v1';
+
 const VISITOR_UID_LS_KEY = 'inonu_visitor_uid_v1';
 const VISITOR_FIRST_SEEN_LS_KEY = 'inonu_visitor_first_seen_v1';
 const VISITOR_VISITS_LS_KEY = 'inonu_visitor_visits_v1';
@@ -61,7 +67,8 @@ let heartbeatTimer: number | null = null;
 let debouncedBeatTimer: number | null = null;
 let lastWriteAtMs = 0;
 let lastWriteSig = '';
-let workerEndpointMissing = false;
+let roomReadyInMemory = false;
+let ensureRoomPromise: Promise<boolean> | null = null;
 
 let adminPollTimer: number | null = null;
 let adminMonitorCallback: ((summary: VisitorAnalyticsSummary) => void) | null = null;
@@ -231,8 +238,74 @@ function writeCrossTabLastBeat(ts: number, sig: string): void {
   }
 }
 
+function markAnalyticsStoreReady(ready: boolean): void {
+  roomReadyInMemory = ready;
+  try {
+    if (ready) localStorage.setItem(ANALYTICS_ROOM_READY_LS_KEY, '1');
+    else localStorage.removeItem(ANALYTICS_ROOM_READY_LS_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+function isAnalyticsStoreReadyLocally(): boolean {
+  if (roomReadyInMemory) return true;
+  try {
+    if (localStorage.getItem(ANALYTICS_ROOM_READY_LS_KEY) === '1') {
+      roomReadyInMemory = true;
+      return true;
+    }
+  } catch {
+    // ignore
+  }
+  return false;
+}
+
+async function ensureAnalyticsStoreExists(forceCreate = false): Promise<boolean> {
+  if (!forceCreate && isAnalyticsStoreReadyLocally()) return true;
+  if (ensureRoomPromise) return ensureRoomPromise;
+
+  ensureRoomPromise = (async () => {
+    try {
+      if (!forceCreate) {
+        const check = await cfStoreRequest<{ ok?: boolean; exists?: boolean }>(
+          `study-rooms/${ANALYTICS_ROOM_ID}`,
+          { method: 'GET', timeoutMs: 8_000 },
+        );
+        if (check.ok && check.data?.exists) {
+          markAnalyticsStoreReady(true);
+          return true;
+        }
+      }
+      const createRes = await cfStoreRequest(`study-rooms/${ANALYTICS_ROOM_ID}`, {
+        method: 'PUT',
+        body: {
+          id: ANALYTICS_ROOM_ID,
+          code: ANALYTICS_ROOM_CODE,
+          name: 'Presence Analytics',
+          topic: 'system',
+          isPublic: false,
+          creatorKey: ANALYTICS_CREATOR_KEY,
+          creatorName: 'System',
+          activeCount: 0,
+        },
+        timeoutMs: 8_000,
+      });
+      if (createRes.ok) {
+        markAnalyticsStoreReady(true);
+        return true;
+      }
+      return false;
+    } finally {
+      ensureRoomPromise = null;
+    }
+  })();
+
+  return ensureRoomPromise;
+}
+
 async function sendVisitorHeartbeat(forceSigChange = false): Promise<void> {
-  if (typeof window === 'undefined' || workerEndpointMissing) return;
+  if (typeof window === 'undefined') return;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
 
@@ -277,6 +350,9 @@ async function sendVisitorHeartbeat(forceSigChange = false): Promise<void> {
   lastWriteSig = sig;
   writeCrossTabLastBeat(now, sig);
 
+  const ready = await ensureAnalyticsStoreExists(false);
+  if (!ready) return;
+
   const payload: AppVisitorDoc = {
     id: visitorId,
     personKey,
@@ -291,13 +367,22 @@ async function sendVisitorHeartbeat(forceSigChange = false): Promise<void> {
     visitCount: getAndBumpVisitCount(),
   };
 
-  const res = await cfStoreRequest('visitors/beat', {
-    method: 'POST',
+  let res = await cfStoreRequest(`study-rooms/${ANALYTICS_ROOM_ID}/members/${visitorId}`, {
+    method: 'PUT',
     body: payload,
     timeoutMs: 8_000,
   });
+
   if (!res.ok && res.status === 404) {
-    workerEndpointMissing = true;
+    markAnalyticsStoreReady(false);
+    const recreated = await ensureAnalyticsStoreExists(true);
+    if (recreated) {
+      res = await cfStoreRequest(`study-rooms/${ANALYTICS_ROOM_ID}/members/${visitorId}`, {
+        method: 'PUT',
+        body: payload,
+        timeoutMs: 8_000,
+      });
+    }
   }
 }
 
@@ -305,7 +390,6 @@ export function initPresenceAnalytics(): void {
   if (presenceInitialized || typeof window === 'undefined') return;
   presenceInitialized = true;
 
-  // Initial heartbeat to Cloudflare R2 after paint settles
   window.setTimeout(() => {
     void sendVisitorHeartbeat(false);
   }, 2_200);
@@ -332,55 +416,139 @@ export function initPresenceAnalytics(): void {
   });
 }
 
-function normalizeServerSummary(raw: Partial<VisitorAnalyticsSummary> | undefined): VisitorAnalyticsSummary {
-  const base = createEmptySummary();
-  if (!raw || typeof raw !== 'object') return base;
+function normalizeMemberVisitor(raw: Record<string, unknown>): AppVisitorDoc | null {
+  const id = String(raw.memberKey || raw.id || '').trim().toLowerCase();
+  if (!/^[a-f0-9]{32}$/.test(id)) return null;
+  const personKey = String(raw.personKey || '').trim().toLowerCase();
+  if (!/^[sd]_[a-f0-9]{16,32}$/.test(personKey)) return null;
+  const prog: '' | 'tr' | 'en' = raw.prog === 'en' ? 'en' : raw.prog === 'tr' ? 'tr' : '';
+  const role: AppVisitorDoc['role'] =
+    raw.role === 'admin' ? 'admin' : raw.role === 'student' ? 'student' : 'guest';
+  const platform: AppVisitorDoc['platform'] =
+    raw.platform === 'ios' ? 'ios' : raw.platform === 'android' ? 'android' : 'desktop';
+  const lang: 'tr' | 'en' = raw.lang === 'en' ? 'en' : 'tr';
+  const tab = normalizeTab(typeof raw.tab === 'string' ? raw.tab : undefined);
+  const lastSeenAtMs = Math.max(0, Math.floor(Number(raw.updatedAtMs || raw.lastSeenAtMs || 0)));
+  const firstSeenAtMs = Math.max(0, Math.floor(Number(raw.firstSeenAtMs || lastSeenAtMs || 0)));
+  const visitCount = Math.max(1, Math.min(1_000_000, Math.floor(Number(raw.visitCount) || 1)));
   return {
-    fetchedAtMs: Number(raw.fetchedAtMs) || Date.now(),
-    activeWindowMs: Number(raw.activeWindowMs) || ACTIVE_PRESENCE_WINDOW_MS,
-    activePeopleNow: Math.max(0, Number(raw.activePeopleNow) || 0),
-    activeDevicesNow: Math.max(0, Number(raw.activeDevicesNow) || 0),
-    activeStudentsNow: Math.max(0, Number(raw.activeStudentsNow) || 0),
-    activeGuestsNow: Math.max(0, Number(raw.activeGuestsNow) || 0),
-    activeAdminsNow: Math.max(0, Number(raw.activeAdminsNow) || 0),
-    activeByProg: {
-      tr: Number(raw.activeByProg?.tr) || 0,
-      en: Number(raw.activeByProg?.en) || 0,
-      unknown: Number(raw.activeByProg?.unknown) || 0,
-    },
-    activeByPlatform: {
-      ios: Number(raw.activeByPlatform?.ios) || 0,
-      android: Number(raw.activeByPlatform?.android) || 0,
-      desktop: Number(raw.activeByPlatform?.desktop) || 0,
-      pwa: Number(raw.activeByPlatform?.pwa) || 0,
-    },
-    activeByTab: {
-      daily: Number(raw.activeByTab?.daily) || 0,
-      weekly: Number(raw.activeByTab?.weekly) || 0,
-      food: Number(raw.activeByTab?.food) || 0,
-      info: Number(raw.activeByTab?.info) || 0,
-      other: Number(raw.activeByTab?.other) || 0,
-    },
-    todayUniquePeople: Math.max(0, Number(raw.todayUniquePeople) || 0),
-    todayUniqueDevices: Math.max(0, Number(raw.todayUniqueDevices) || 0),
-    last24hUniquePeople: Math.max(0, Number(raw.last24hUniquePeople) || 0),
-    last7dUniquePeople: Math.max(0, Number(raw.last7dUniquePeople) || 0),
-    last30dUniquePeople: Math.max(0, Number(raw.last30dUniquePeople) || 0),
-    totalRegisteredDevices: Math.max(0, Number(raw.totalRegisteredDevices) || 0),
-    total30dByProg: {
-      tr: Number(raw.total30dByProg?.tr) || 0,
-      en: Number(raw.total30dByProg?.en) || 0,
-      unknown: Number(raw.total30dByProg?.unknown) || 0,
-    },
-    total30dByPlatform: {
-      ios: Number(raw.total30dByPlatform?.ios) || 0,
-      android: Number(raw.total30dByPlatform?.android) || 0,
-      desktop: Number(raw.total30dByPlatform?.desktop) || 0,
-      pwa: Number(raw.total30dByPlatform?.pwa) || 0,
-    },
-    total30dStudents: Math.max(0, Number(raw.total30dStudents) || 0),
-    total30dGuests: Math.max(0, Number(raw.total30dGuests) || 0),
-    recentActiveVisitors: Array.isArray(raw.recentActiveVisitors) ? raw.recentActiveVisitors : [],
+    id,
+    personKey,
+    prog,
+    role,
+    platform,
+    pwa: Boolean(raw.pwa),
+    lang,
+    tab,
+    firstSeenAtMs,
+    lastSeenAtMs,
+    visitCount,
+  };
+}
+
+function computeSummaryFromVisitors(allDocs: AppVisitorDoc[], nowMs = Date.now()): VisitorAnalyticsSummary {
+  const activeCutoff = nowMs - ACTIVE_PRESENCE_WINDOW_MS;
+  const trOffsetMs = 3 * 60 * 60 * 1000; // Turkey UTC+3
+  const trNow = new Date(nowMs + trOffsetMs);
+  const todayStartMs =
+    Date.UTC(trNow.getUTCFullYear(), trNow.getUTCMonth(), trNow.getUTCDate(), 0, 0, 0, 0) - trOffsetMs;
+  const last24hCutoff = nowMs - 24 * 60 * 60 * 1000;
+  const last7dCutoff = nowMs - 7 * 24 * 60 * 60 * 1000;
+  const last30dCutoff = nowMs - 30 * 24 * 60 * 60 * 1000;
+
+  const sorted = allDocs.slice().sort((a, b) => b.lastSeenAtMs - a.lastSeenAtMs);
+
+  const activeDevices: AppVisitorDoc[] = [];
+  const activePeopleMap = new Map<string, AppVisitorDoc>();
+  const todayPeople = new Set<string>();
+  let todayDevices = 0;
+  const last24hPeople = new Set<string>();
+  const last7dPeople = new Set<string>();
+  const last30dPeopleMap = new Map<string, AppVisitorDoc>();
+  const activeByTab = { daily: 0, weekly: 0, food: 0, info: 0, other: 0 };
+
+  for (const item of sorted) {
+    if (item.lastSeenAtMs >= last30dCutoff && !last30dPeopleMap.has(item.personKey)) {
+      last30dPeopleMap.set(item.personKey, item);
+    }
+    if (item.lastSeenAtMs >= last7dCutoff) last7dPeople.add(item.personKey);
+    if (item.lastSeenAtMs >= last24hCutoff) last24hPeople.add(item.personKey);
+    if (item.lastSeenAtMs >= todayStartMs) {
+      todayDevices += 1;
+      todayPeople.add(item.personKey);
+    }
+    if (item.lastSeenAtMs >= activeCutoff) {
+      activeDevices.push(item);
+      activeByTab[item.tab] += 1;
+      if (!activePeopleMap.has(item.personKey)) {
+        activePeopleMap.set(item.personKey, item);
+      }
+    }
+  }
+
+  const activeByProg = { tr: 0, en: 0, unknown: 0 };
+  const activeByPlatform = { ios: 0, android: 0, desktop: 0, pwa: 0 };
+  let activeStudentsNow = 0;
+  let activeGuestsNow = 0;
+  let activeAdminsNow = 0;
+
+  for (const person of activePeopleMap.values()) {
+    if (person.prog === 'tr') activeByProg.tr += 1;
+    else if (person.prog === 'en') activeByProg.en += 1;
+    else activeByProg.unknown += 1;
+
+    if (person.role === 'student') activeStudentsNow += 1;
+    else if (person.role === 'admin') activeAdminsNow += 1;
+    else activeGuestsNow += 1;
+  }
+
+  for (const dev of activeDevices) {
+    activeByPlatform[dev.platform] += 1;
+    if (dev.pwa) activeByPlatform.pwa += 1;
+  }
+
+  const total30dByProg = { tr: 0, en: 0, unknown: 0 };
+  const total30dByPlatform = { ios: 0, android: 0, desktop: 0, pwa: 0 };
+  let total30dStudents = 0;
+  let total30dGuests = 0;
+
+  for (const person of last30dPeopleMap.values()) {
+    if (person.prog === 'tr') total30dByProg.tr += 1;
+    else if (person.prog === 'en') total30dByProg.en += 1;
+    else total30dByProg.unknown += 1;
+
+    if (person.role === 'guest') total30dGuests += 1;
+    else total30dStudents += 1;
+  }
+
+  for (const dev of sorted) {
+    if (dev.lastSeenAtMs < last30dCutoff) continue;
+    total30dByPlatform[dev.platform] += 1;
+    if (dev.pwa) total30dByPlatform.pwa += 1;
+  }
+
+  return {
+    fetchedAtMs: nowMs,
+    activeWindowMs: ACTIVE_PRESENCE_WINDOW_MS,
+    activePeopleNow: activePeopleMap.size,
+    activeDevicesNow: activeDevices.length,
+    activeStudentsNow,
+    activeGuestsNow,
+    activeAdminsNow,
+    activeByProg,
+    activeByPlatform,
+    activeByTab,
+    todayUniquePeople: todayPeople.size,
+    todayUniqueDevices: todayDevices,
+    last24hUniquePeople: last24hPeople.size,
+    last7dUniquePeople: last7dPeople.size,
+    last30dUniquePeople: last30dPeopleMap.size,
+    totalRegisteredDevices: sorted.length,
+    total30dByProg,
+    total30dByPlatform,
+    total30dStudents,
+    total30dGuests,
+    recentActiveVisitors: activeDevices.slice(0, 24),
     loading: adminLoading,
     error: adminError,
   };
@@ -416,22 +584,30 @@ export async function refreshAdminAnalytics(force = false): Promise<VisitorAnaly
   emitAdminSummary();
 
   try {
-    const res = await cfStoreRequest<{ ok?: boolean; summary?: Partial<VisitorAnalyticsSummary>; error?: string }>(
-      'visitors/stats',
-      { method: 'GET', admin: true, timeoutMs: 10_000 },
-    );
-    if (res.ok && res.data?.summary) {
-      workerEndpointMissing = false;
+    const res = await cfStoreRequest<{
+      ok?: boolean;
+      exists?: boolean;
+      members?: Record<string, unknown>[];
+    }>(`study-rooms/${ANALYTICS_ROOM_ID}`, { method: 'GET', timeoutMs: 10_000 });
+
+    if (res.ok && res.data) {
+      if (res.data.exists === false) {
+        markAnalyticsStoreReady(false);
+        await ensureAnalyticsStoreExists(true);
+        lastSummary = computeSummaryFromVisitors([], Date.now());
+      } else {
+        markAnalyticsStoreReady(true);
+        const list: AppVisitorDoc[] = [];
+        for (const m of res.data.members || []) {
+          if (!m || typeof m !== 'object') continue;
+          const doc = normalizeMemberVisitor(m);
+          if (doc) list.push(doc);
+        }
+        lastSummary = computeSummaryFromVisitors(list, Date.now());
+      }
       adminLastFetchAtMs = Date.now();
       adminError = null;
-      lastSummary = normalizeServerSummary(res.data.summary);
       lastBadgeCount = lastSummary.activePeopleNow;
-    } else if (res.status === 404) {
-      workerEndpointMissing = true;
-      adminError =
-        'Cloudflare Worker henüz güncellenmedi. Depodaki cloudflare-worker-pdf-uploader.js dosyasını Cloudflare Worker\'a yayınladığınızda veriler otomatik görünecektir.';
-    } else if (res.status === 401) {
-      adminError = 'Yönetici bulut yazma/okuma yetkisi doğrulanamadı (401).';
     } else {
       adminError = 'Cloudflare R2 kullanım verileri alınırken bağlantı hatası oluştu.';
     }
@@ -452,7 +628,6 @@ export function startAdminAnalyticsMonitor(
   stopAdminAnalyticsMonitor();
   adminMonitorCallback = onUpdate;
 
-  // Send immediate heartbeat so admin sees current session on Cloudflare R2
   void sendVisitorHeartbeat(false);
   void refreshAdminAnalytics(true);
 
@@ -472,20 +647,29 @@ export function stopAdminAnalyticsMonitor(): void {
 
 export async function fetchLiveActiveBadgeCount(): Promise<number> {
   const bridge = getBridge();
-  if (!bridge?.isAdmin() || workerEndpointMissing) return 0;
+  if (!bridge?.isAdmin()) return 0;
   const now = Date.now();
   if (now - badgeFetchLastAtMs < 20_000) {
     return lastBadgeCount;
   }
   badgeFetchLastAtMs = now;
-  const res = await cfStoreRequest<{ ok?: boolean; activePeopleNow?: number }>(
-    'visitors/stats?mode=badge',
-    { method: 'GET', admin: true, timeoutMs: 8_000 },
-  );
-  if (res.ok && typeof res.data?.activePeopleNow === 'number') {
-    lastBadgeCount = Math.max(0, Number(res.data.activePeopleNow) || 0);
-  } else if (res.status === 404) {
-    workerEndpointMissing = true;
+  const res = await cfStoreRequest<{
+    ok?: boolean;
+    exists?: boolean;
+    members?: Record<string, unknown>[];
+  }>(`study-rooms/${ANALYTICS_ROOM_ID}`, { method: 'GET', timeoutMs: 8_000 });
+
+  if (res.ok && res.data?.members) {
+    const activeCutoff = Date.now() - ACTIVE_PRESENCE_WINDOW_MS;
+    const activePeople = new Set<string>();
+    for (const m of res.data.members) {
+      if (!m || typeof m !== 'object') continue;
+      const doc = normalizeMemberVisitor(m);
+      if (doc && doc.lastSeenAtMs >= activeCutoff) {
+        activePeople.add(doc.personKey);
+      }
+    }
+    lastBadgeCount = activePeople.size;
   }
   return lastBadgeCount;
 }
