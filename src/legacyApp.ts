@@ -9680,6 +9680,7 @@ export function initInonuApp() {
         'extras-extra-lessons': isEn ? 'Extra Lessons' : 'Ek / Telafi Ders',
         'extras-banner': isEn ? 'Emergency Banner' : 'Acil / Bakım Bannerı',
         'extras-program-admins': isEn ? 'TR & EN Admin Settings' : 'Admin Ayarları (TR & EN)',
+        'extras-analytics': isEn ? 'Live Usage & Visitors' : 'Anlık Kullanım & Ziyaretçi',
         'extras-audit': isEn ? 'Audit Log & Export' : 'İşlem Geçmişi & Excel',
       };
       const nextTitle = titles[tabKey] || hubTitle;

@@ -18,6 +18,14 @@ import {
   type AuditLogEntry,
   type ProgramAdminPermissions,
 } from './liveStore.ts';
+import {
+  fetchLiveActiveBadgeCount,
+  refreshAdminAnalytics,
+  startAdminAnalyticsMonitor,
+  stopAdminAnalyticsMonitor,
+  type AppVisitorDoc,
+  type VisitorAnalyticsSummary,
+} from './presenceAnalytics.ts';
 
 let runtimeInitialized = false;
 let uiInitialized = false;
@@ -201,6 +209,7 @@ export function initAdminPowerSuiteRuntime(): void {
 
 const POWER_PANE_IDS: Record<string, string> = {
   'extras-program-admins': 'adminPaneExtrasProgramAdmins',
+  'extras-analytics': 'adminPaneExtrasAnalytics',
   'extras-audit': 'adminPaneExtrasAudit',
 };
 
@@ -261,6 +270,39 @@ export function initAdminPowerSuiteUI(): void {
       });
       if (studentsHubRow && studentsHubRow.nextSibling) {
         systemCard.insertBefore(btn, studentsHubRow.nextSibling);
+      } else {
+        systemCard.appendChild(btn);
+      }
+    }
+  }
+
+  // 1b) Inject "Anlık Kullanım & Ziyaretçi" row into "Öğrenciler & Sistem" group (Super Admin only)
+  if (!document.getElementById('btnHubUsageAnalytics')) {
+    const progAdminRow = document.getElementById('btnHubProgramAdmins') || hubPane.querySelector<HTMLElement>('[data-admin-hub-open="students"]');
+    const systemCard = progAdminRow?.parentElement;
+    if (systemCard) {
+      const btn = document.createElement('button');
+      btn.id = 'btnHubUsageAnalytics';
+      btn.type = 'button';
+      btn.setAttribute('data-admin-hub-open', 'extras-analytics');
+      btn.className = 'admin-hub-row w-full px-3.5 py-3 flex items-center gap-3 text-left border-t border-slate-200/60 dark:border-slate-800/80';
+      btn.innerHTML = `
+        <span class="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+          <svg class="w-4.5 h-4.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+        </span>
+        <div class="min-w-0 flex-1">
+          <span class="block text-sm font-bold text-slate-900 dark:text-white leading-tight truncate">Anlık Kullanım &amp; Ziyaretçi</span>
+          <span class="block text-[11.5px] text-slate-500 dark:text-slate-400 truncate mt-0.5">Şu an aktif kullanıcılar ve farklı kişi sayıları</span>
+        </div>
+        <span id="countHubLiveUsers" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 tabular-nums shrink-0">—</span>
+        <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+      `;
+      btn.addEventListener('click', () => {
+        getBridge()?.triggerHaptic('selection');
+        getBridge()?.switchAdminTab('extras-analytics', true);
+      });
+      if (progAdminRow && progAdminRow.nextSibling) {
+        systemCard.insertBefore(btn, progAdminRow.nextSibling);
       } else {
         systemCard.appendChild(btn);
       }
@@ -395,6 +437,76 @@ export function initAdminPowerSuiteUI(): void {
           <button type="button" data-audit-cat="settings" class="group-chip min-h-[32px] px-3 shrink-0 text-xs">Ayarlar</button>
         </div>
         <div id="adminAuditLogList" class="space-y-2"></div>
+      </div>
+    </div>
+
+    <!-- PANE: ANLIK KULLANIM & FARKLI ZİYARETÇİ ANALİZİ (YÖNETİCİ ONLY) -->
+    <div id="adminPaneExtrasAnalytics" class="hidden space-y-4">
+      <div class="admin-glass-section p-3.5 sm:p-4 flex items-center justify-between gap-3 flex-wrap">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <span class="relative flex h-2.5 w-2.5 shrink-0">
+              <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+              <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
+            </span>
+            <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">Anlık &amp; Tekil Kullanım</h4>
+          </div>
+          <p id="lblAnalyticsSub" class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Son 3 dakikadaki canlı oturumlar ve farklı kişi sayıları</p>
+        </div>
+        <button id="btnAnalyticsRefresh" type="button" class="ios-press ios-pill-control min-h-[34px] px-3 py-1.5 rounded-full text-xs font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5 shrink-0">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+          <span>Yenile</span>
+        </button>
+      </div>
+
+      <div id="adminAnalyticsError" class="hidden rounded-2xl bg-rose-500/12 border border-rose-500/30 px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:text-rose-300"></div>
+
+      <div class="grid grid-cols-2 gap-2.5">
+        <div class="admin-glass-section p-3.5 space-y-1">
+          <span class="text-[10.5px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">Anlık Aktif</span>
+          <div class="flex items-baseline gap-1.5">
+            <span id="statAnalyticsActivePeople" class="text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums">—</span>
+            <span class="text-xs font-semibold text-slate-500 dark:text-slate-400">kişi</span>
+          </div>
+          <p id="statAnalyticsActiveDevices" class="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">— cihaz · son 3 dk</p>
+        </div>
+
+        <div class="admin-glass-section p-3.5 space-y-1">
+          <span class="text-[10.5px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-400">Bugün Farklı</span>
+          <div class="flex items-baseline gap-1.5">
+            <span id="statAnalyticsTodayPeople" class="text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums">—</span>
+            <span class="text-xs font-semibold text-slate-500 dark:text-slate-400">kişi</span>
+          </div>
+          <p id="statAnalyticsTodayDevices" class="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">— cihaz · 00:00'dan beri</p>
+        </div>
+
+        <div class="admin-glass-section p-3.5 space-y-1">
+          <span class="text-[10.5px] font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-400">Son 7 Gün Farklı</span>
+          <div class="flex items-baseline gap-1.5">
+            <span id="statAnalytics7dPeople" class="text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums">—</span>
+            <span class="text-xs font-semibold text-slate-500 dark:text-slate-400">kişi</span>
+          </div>
+          <p id="statAnalytics24hPeople" class="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">Son 24 sa: — kişi</p>
+        </div>
+
+        <div class="admin-glass-section p-3.5 space-y-1">
+          <span class="text-[10.5px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400">Toplam Cihaz</span>
+          <div class="flex items-baseline gap-1.5">
+            <span id="statAnalyticsTotalDevices" class="text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums">—</span>
+            <span class="text-xs font-semibold text-slate-500 dark:text-slate-400">cihaz</span>
+          </div>
+          <p id="statAnalytics30dPeople" class="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">Son 30 gün: — farklı kişi</p>
+        </div>
+      </div>
+
+      <div id="adminAnalyticsBreakdown" class="admin-glass-section p-3.5 sm:p-4 space-y-3"></div>
+
+      <div class="space-y-2">
+        <div class="flex items-center justify-between gap-2 px-1">
+          <h4 class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Şu An Aktif Oturumlar (Anonim)</h4>
+          <span id="lblAnalyticsLastSync" class="text-[10.5px] text-slate-400 tabular-nums"></span>
+        </div>
+        <div id="adminAnalyticsActiveList" class="space-y-2"></div>
       </div>
     </div>
   `;
@@ -964,6 +1076,168 @@ export function initAdminPowerSuiteUI(): void {
     }
   });
 
+  // ==================== USAGE & VISITOR ANALYTICS RENDERER ====================
+  const formatRelativeSec = (ms: number): string => {
+    const diff = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+    if (diff < 15) return 'Az önce';
+    if (diff < 60) return `${diff} sn önce`;
+    const mins = Math.floor(diff / 60);
+    return `${mins} dk önce`;
+  };
+
+  const formatSyncTime = (ms: number): string => {
+    if (!ms) return '';
+    const d = new Date(ms);
+    const p = (n: number) => String(n).padStart(2, '0');
+    return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  };
+
+  const tabLabelTr = (tab: AppVisitorDoc['tab']): string => {
+    if (tab === 'daily') return 'Günlük Program';
+    if (tab === 'weekly') return 'Haftalık Program';
+    if (tab === 'food') return 'Yemekhane';
+    if (tab === 'info') return 'Bilgi & Araçlar';
+    return 'Diğer';
+  };
+
+  const platformLabelTr = (p: AppVisitorDoc['platform'], pwa: boolean): string => {
+    const base = p === 'ios' ? 'iOS' : p === 'android' ? 'Android' : 'Masaüstü';
+    return pwa ? `${base} · PWA` : base;
+  };
+
+  const renderAnalyticsPane = (summary: VisitorAnalyticsSummary) => {
+    const errEl = document.getElementById('adminAnalyticsError');
+    if (errEl) {
+      errEl.classList.toggle('hidden', !summary.error);
+      errEl.textContent = summary.error || '';
+    }
+
+    const setText = (id: string, val: string) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = val;
+    };
+
+    setText('statAnalyticsActivePeople', String(summary.activePeopleNow));
+    setText('statAnalyticsActiveDevices', `${summary.activeDevicesNow} cihaz · son 3 dk`);
+    setText('statAnalyticsTodayPeople', String(summary.todayUniquePeople));
+    setText('statAnalyticsTodayDevices', `${summary.todayUniqueDevices} cihaz · 00:00'dan beri`);
+    setText('statAnalytics7dPeople', String(summary.last7dUniquePeople));
+    setText('statAnalytics24hPeople', `Son 24 sa: ${summary.last24hUniquePeople} kişi`);
+    setText('statAnalyticsTotalDevices', String(summary.totalRegisteredDevices));
+    setText('statAnalytics30dPeople', `Son 30 gün: ${summary.last30dUniquePeople} farklı kişi`);
+    setText('lblAnalyticsLastSync', summary.loading ? 'Yükleniyor...' : `Güncellendi ${formatSyncTime(summary.fetchedAtMs)}`);
+
+    const hubBadge = document.getElementById('countHubLiveUsers');
+    if (hubBadge) {
+      hubBadge.textContent = `${summary.activePeopleNow} aktif`;
+    }
+
+    const breakdownEl = document.getElementById('adminAnalyticsBreakdown');
+    if (breakdownEl) {
+      const progTotal = Math.max(1, summary.total30dByProg.tr + summary.total30dByProg.en + summary.total30dByProg.unknown);
+      const trPct = Math.round((summary.total30dByProg.tr / progTotal) * 100);
+      const enPct = Math.round((summary.total30dByProg.en / progTotal) * 100);
+      const unkPct = Math.max(0, 100 - trPct - enPct);
+
+      breakdownEl.innerHTML = `
+        <div class="space-y-3">
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-[11px] font-bold text-slate-600 dark:text-slate-300">
+              <span>Son 30 Gün Program Dağılımı</span>
+              <span class="tabular-nums text-slate-500 dark:text-slate-400">TR ${summary.total30dByProg.tr} · EN ${summary.total30dByProg.en} · Seçimsiz ${summary.total30dByProg.unknown}</span>
+            </div>
+            <div class="h-2 w-full rounded-full overflow-hidden bg-slate-500/15 flex">
+              ${trPct > 0 ? `<div class="h-full bg-blue-500" style="width:${trPct}%"></div>` : ''}
+              ${enPct > 0 ? `<div class="h-full bg-indigo-500" style="width:${enPct}%"></div>` : ''}
+              ${unkPct > 0 ? `<div class="h-full bg-slate-400/60" style="width:${unkPct}%"></div>` : ''}
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2 pt-1 border-t border-slate-200/60 dark:border-slate-800/70">
+            <div class="ios-pill-control rounded-xl px-3 py-2 space-y-1">
+              <span class="block text-[10px] font-bold uppercase tracking-wider text-slate-400">Şu An Aktif Kimlik</span>
+              <div class="text-xs font-bold text-slate-800 dark:text-slate-200 tabular-nums">
+                Öğrenci ${summary.activeStudentsNow} · Misafir ${summary.activeGuestsNow}${summary.activeAdminsNow > 0 ? ` · Yönetici ${summary.activeAdminsNow}` : ''}
+              </div>
+            </div>
+            <div class="ios-pill-control rounded-xl px-3 py-2 space-y-1">
+              <span class="block text-[10px] font-bold uppercase tracking-wider text-slate-400">30 Gün Hesap Tipi</span>
+              <div class="text-xs font-bold text-slate-800 dark:text-slate-200 tabular-nums">
+                Girişli ${summary.total30dStudents} · Misafir ${summary.total30dGuests}
+              </div>
+            </div>
+          </div>
+
+          <div class="flex items-center flex-wrap gap-1.5 pt-1 text-[11px] font-semibold">
+            <span class="px-2.5 py-1 rounded-full ios-pill-control text-slate-700 dark:text-slate-200 tabular-nums">iOS: ${summary.total30dByPlatform.ios}</span>
+            <span class="px-2.5 py-1 rounded-full ios-pill-control text-slate-700 dark:text-slate-200 tabular-nums">Android: ${summary.total30dByPlatform.android}</span>
+            <span class="px-2.5 py-1 rounded-full ios-pill-control text-slate-700 dark:text-slate-200 tabular-nums">Masaüstü: ${summary.total30dByPlatform.desktop}</span>
+            <span class="px-2.5 py-1 rounded-full bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 tabular-nums">PWA Yüklü: ${summary.total30dByPlatform.pwa}</span>
+          </div>
+
+          <div class="flex items-center flex-wrap gap-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+            <span class="text-[10.5px] font-bold uppercase tracking-wider mr-1">Anlık Sekme:</span>
+            <span class="tabular-nums">Günlük ${summary.activeByTab.daily}</span>
+            <span>·</span>
+            <span class="tabular-nums">Haftalık ${summary.activeByTab.weekly}</span>
+            <span>·</span>
+            <span class="tabular-nums">Yemekhane ${summary.activeByTab.food}</span>
+            <span>·</span>
+            <span class="tabular-nums">Bilgi ${summary.activeByTab.info}</span>
+          </div>
+        </div>
+      `;
+    }
+
+    const listEl = document.getElementById('adminAnalyticsActiveList');
+    if (listEl) {
+      if (summary.recentActiveVisitors.length === 0) {
+        listEl.innerHTML = `<div class="ios-pill-control rounded-2xl p-5 text-center text-xs text-slate-500 dark:text-slate-400">Son 3 dakikada aktif oturum görünmüyor.</div>`;
+      } else {
+        listEl.innerHTML = summary.recentActiveVisitors
+          .map((v) => {
+            const roleBadge =
+              v.role === 'admin'
+                ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-500/15 text-blue-600 dark:text-blue-400">Yönetici</span>`
+                : v.role === 'student'
+                  ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">Öğrenci</span>`
+                  : `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-500/15 text-slate-600 dark:text-slate-300">Misafir</span>`;
+            const progBadge = v.prog
+              ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/12 text-indigo-700 dark:text-indigo-300">${v.prog.toUpperCase()}</span>`
+              : '';
+            return `
+              <div class="ios-pill-control rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2.5">
+                <div class="min-w-0 space-y-1">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    ${roleBadge}
+                    ${progBadge}
+                    <span class="text-[11px] font-bold text-slate-800 dark:text-slate-200">${escapeHtml(platformLabelTr(v.platform, v.pwa))}</span>
+                  </div>
+                  <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${escapeHtml(tabLabelTr(v.tab))} · ${v.visitCount} ziyaret</p>
+                </div>
+                <span class="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums shrink-0">${escapeHtml(formatRelativeSec(v.lastSeenAtMs))}</span>
+              </div>
+            `;
+          })
+          .join('');
+      }
+    }
+  };
+
+  document.getElementById('btnAnalyticsRefresh')?.addEventListener('click', () => {
+    getBridge()?.triggerHaptic('selection');
+    void refreshAdminAnalytics(true).then(renderAnalyticsPane);
+  });
+
+  const syncHubLiveBadge = () => {
+    const bridge = getBridge();
+    if (!bridge?.isAdmin()) return;
+    void fetchLiveActiveBadgeCount().then((cnt) => {
+      const hubBadge = document.getElementById('countHubLiveUsers');
+      if (hubBadge) hubBadge.textContent = `${cnt} aktif`;
+    });
+  };
+
   // ==================== HUB RBAC FILTERING FOR TR / EN PROGRAM ADMINS ====================
   const filterHubByPermissions = () => {
     const bridge = getBridge();
@@ -1008,16 +1282,37 @@ export function initAdminPowerSuiteUI(): void {
       el.classList.toggle('hidden', !isMatch);
       if (isMatch) replayPaneEnter(el, dir);
     });
+    if (activeTab !== 'extras-analytics') {
+      stopAdminAnalyticsMonitor();
+    }
     if (activeTab === 'hub') {
       filterHubByPermissions();
       renderPowerLists(true);
+      syncHubLiveBadge();
     } else if (activeTab === 'extras-program-admins') {
       renderProgramAdminsPane();
       requestAnimationFrame(() => syncPaProgIndicator(false));
+    } else if (activeTab === 'extras-analytics') {
+      if (getBridge()?.isAdmin()) {
+        startAdminAnalyticsMonitor(renderAnalyticsPane);
+      }
     } else if (activeTab === 'extras-audit') {
       renderPowerLists(true);
     }
   };
+
+  const adminModalEl = document.getElementById('adminModal');
+  if (adminModalEl && typeof MutationObserver !== 'undefined') {
+    const obs = new MutationObserver(() => {
+      if (adminModalEl.classList.contains('hidden')) {
+        stopAdminAnalyticsMonitor();
+      } else {
+        const curTab = getBridge()?.getAdminActiveTab?.() || 'hub';
+        if (curTab === 'hub') syncHubLiveBadge();
+      }
+    });
+    obs.observe(adminModalEl, { attributes: true, attributeFilter: ['class'] });
+  }
 
   window.addEventListener('inonu-admin-tab-changed', (ev: Event) => {
     const detail = (ev as CustomEvent<{ tabKey?: string; dir?: string }>).detail;

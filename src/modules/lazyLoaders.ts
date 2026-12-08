@@ -165,6 +165,7 @@ export function scheduleDeferredEnhancements(): void {
       import('./bannerAndLinks.ts').then((m) => m.initBannerAndLinks()),
       import('./livePolls.ts').then((m) => m.initLivePolls()),
       import('./iosEnhancements.ts').then((m) => m.initIosEnhancements()),
+      import('./presenceAnalytics.ts').then((m) => m.initPresenceAnalytics()),
     ]);
   };
 

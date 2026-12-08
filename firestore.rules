@@ -440,5 +440,39 @@ service cloud.firestore {
         allow delete: if isValidId(materialId) && isValidChunkId(chunkId);
       }
     }
+
+    function isValidVisitorId(id) {
+      return id is string && id.size() == 32 && id.matches('^[a-f0-9]{32}$');
+    }
+
+    function isValidAppVisitor(data, visitorId) {
+      return data.keys().hasAll([
+          'id', 'personKey', 'prog', 'role', 'platform', 'pwa',
+          'lang', 'tab', 'firstSeenAtMs', 'lastSeenAtMs', 'visitCount'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'personKey', 'prog', 'role', 'platform', 'pwa',
+          'lang', 'tab', 'firstSeenAtMs', 'lastSeenAtMs', 'visitCount'
+        ]) &&
+        isValidVisitorId(data.id) && data.id == visitorId &&
+        data.personKey is string && data.personKey.size() >= 18 && data.personKey.size() <= 36 &&
+        data.personKey.matches('^[sd]_[a-f0-9]{16,32}$') &&
+        data.prog is string && data.prog in ['', 'tr', 'en'] &&
+        data.role is string && data.role in ['guest', 'student', 'admin'] &&
+        data.platform is string && data.platform in ['ios', 'android', 'desktop'] &&
+        data.pwa is bool &&
+        data.lang is string && data.lang in ['tr', 'en'] &&
+        data.tab is string && data.tab in ['daily', 'weekly', 'food', 'info', 'other'] &&
+        (data.firstSeenAtMs is int || data.firstSeenAtMs is float) && data.firstSeenAtMs >= 0 &&
+        (data.lastSeenAtMs is int || data.lastSeenAtMs is float) && data.lastSeenAtMs >= 0 &&
+        (data.visitCount is int || data.visitCount is float) && data.visitCount >= 1 && data.visitCount <= 1000000;
+    }
+
+    match /appVisitors/{visitorId} {
+      allow get: if isValidVisitorId(visitorId);
+      allow list: if true;
+      allow create, update: if isValidVisitorId(visitorId) && isValidAppVisitor(request.resource.data, visitorId);
+      allow delete: if false;
+    }
   }
 }
