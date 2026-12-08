@@ -1,5 +1,6 @@
 import {
   cfStoreRequest,
+  getLocalDeviceFingerprint,
   getLocalVisitorDeviceId,
   refreshCloudSnapshot,
 } from '../firebaseSync.ts';
@@ -22,7 +23,13 @@ export interface SessionLoginEntry {
 export interface SessionIpEntry {
   ip: string;
   geoLabel: string;
+  region: string;
+  postalCode: string;
+  timezone: string;
+  lat: number | null;
+  lon: number | null;
   isp: string;
+  asn: string;
   lastSeenAtMs: number;
 }
 
@@ -48,7 +55,13 @@ export interface AppVisitorDoc {
   deviceFp: string;
   lastIp: string;
   geoLabel: string;
+  region: string;
+  postalCode: string;
+  timezone: string;
+  lat: number | null;
+  lon: number | null;
   isp: string;
+  asn: string;
   ipHistory: SessionIpEntry[];
   recentLogins: SessionLoginEntry[];
   userAgent: string;
@@ -70,6 +83,8 @@ export interface BlockedDeviceRule {
   blockedAtMs: number;
   blockedBy: string;
   linkedIp: string;
+  incognitoGuard?: boolean;
+  parentDeviceId?: string;
 }
 
 export interface BlockedIpRule {
@@ -306,25 +321,6 @@ function detectBrowserName(ua: string): string {
   return 'Mobil Tarayıcı';
 }
 
-function computeSimpleDeviceFp(screenStr: string, platform: string): string {
-  try {
-    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
-    const cores = typeof navigator !== 'undefined' ? String(navigator.hardwareConcurrency || '') : '';
-    const lang = typeof navigator !== 'undefined' ? String(navigator.language || '') : '';
-    const seed = `${platform}|${screenStr}|${tz}|${cores}|${lang}`;
-    let h1 = 0x811c9dc5;
-    let h2 = 0x9e3779b9;
-    for (let i = 0; i < seed.length; i += 1) {
-      const ch = seed.charCodeAt(i);
-      h1 = Math.imul(h1 ^ ch, 0x01000193);
-      h2 = Math.imul(h2 ^ (ch + i), 0x85ebca6b);
-    }
-    return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
-  } catch {
-    return '';
-  }
-}
-
 async function detectDeviceDetails(): Promise<{
   platform: 'ios' | 'android' | 'desktop';
   deviceBrandModel: string;
@@ -334,6 +330,7 @@ async function detectDeviceDetails(): Promise<{
   screen: string;
   deviceFp: string;
 }> {
+  const unifiedFp = getLocalDeviceFingerprint();
   if (typeof navigator === 'undefined') {
     return {
       platform: 'desktop',
@@ -342,7 +339,7 @@ async function detectDeviceDetails(): Promise<{
       browser: '',
       pwa: false,
       screen: '',
-      deviceFp: '',
+      deviceFp: unifiedFp,
     };
   }
   const ua = navigator.userAgent || '';
@@ -366,7 +363,7 @@ async function detectDeviceDetails(): Promise<{
       browser,
       pwa,
       screen,
-      deviceFp: computeSimpleDeviceFp(screen, 'ios'),
+      deviceFp: unifiedFp,
     };
   }
 
@@ -391,7 +388,7 @@ async function detectDeviceDetails(): Promise<{
       browser,
       pwa,
       screen,
-      deviceFp: computeSimpleDeviceFp(screen, 'android'),
+      deviceFp: unifiedFp,
     };
   }
 
@@ -419,7 +416,7 @@ async function detectDeviceDetails(): Promise<{
     browser,
     pwa,
     screen,
-    deviceFp: computeSimpleDeviceFp(screen, 'desktop'),
+    deviceFp: unifiedFp,
   };
 }
 
@@ -533,8 +530,9 @@ export async function sendVisitorHeartbeat(forceSigChange = false): Promise<void
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
 
   const bridge = getBridge();
-  const bridgeState = bridge?.getState();
-  const session = bridge?.getSession();
+  if (!bridge) return;
+  const bridgeState = bridge.getState();
+  const session = bridge.getSession();
   const visitorId = getLocalVisitorDeviceId();
   const personKey = await derivePersonKey(visitorId, session?.hash || '');
   const dev = await detectDeviceDetails();
@@ -557,28 +555,37 @@ export async function sendVisitorHeartbeat(forceSigChange = false): Promise<void
   const last4 = String(session?.last4 || '').trim();
   const maskedId = last4 ? `•••••••${last4}` : '';
 
-  const identitySig = `${studentHash}|${role}`;
+  const identitySig = `${studentHash}|${studentName}|${role}`;
   const identityChanged = cachedLastIdentitySig !== '' && cachedLastIdentitySig !== identitySig;
   cachedLastIdentitySig = identitySig;
 
-  const sig = `${personKey}|${prog}|${role}|${mbu}|${lab}|${tab}|${lang}|${dev.deviceBrandModel}`;
+  const sig = `${personKey}|${studentHash}|${studentName}|${prog}|${role}|${mbu}|${lab}|${tab}|${lang}|${dev.deviceBrandModel}`;
   const now = Date.now();
   const storedBeat = readCrossTabLastBeat();
-  const latestTs = Math.max(lastWriteAtMs, storedBeat.ts);
-  const latestSig = lastWriteSig || storedBeat.sig;
+  const isFirstBeatInPage = lastWriteAtMs === 0;
+  const latestTs = isFirstBeatInPage ? storedBeat.ts : Math.max(lastWriteAtMs, storedBeat.ts);
+  const latestSig = isFirstBeatInPage ? storedBeat.sig : (lastWriteSig || storedBeat.sig);
   const elapsed = now - latestTs;
 
-  if (!identityChanged && latestSig === sig && elapsed < MIN_BEAT_GAP_SAME_SIG_MS) {
-    return;
-  }
-  if (!identityChanged && forceSigChange && latestSig !== sig && elapsed < MIN_BEAT_GAP_SIG_CHANGE_MS) {
-    if (debouncedBeatTimer === null) {
-      debouncedBeatTimer = window.setTimeout(() => {
-        debouncedBeatTimer = null;
-        void sendVisitorHeartbeat(false);
-      }, MIN_BEAT_GAP_SIG_CHANGE_MS - elapsed + 120);
+  if (!identityChanged) {
+    if (isFirstBeatInPage) {
+      if (latestSig === sig && elapsed < 8_000) return;
+    } else if (latestSig === sig && elapsed < MIN_BEAT_GAP_SAME_SIG_MS) {
+      return;
+    } else if (forceSigChange && latestSig !== sig && elapsed < MIN_BEAT_GAP_SIG_CHANGE_MS) {
+      if (debouncedBeatTimer === null) {
+        debouncedBeatTimer = window.setTimeout(() => {
+          debouncedBeatTimer = null;
+          void sendVisitorHeartbeat(false);
+        }, MIN_BEAT_GAP_SIG_CHANGE_MS - elapsed + 120);
+      }
+      return;
     }
-    return;
+  }
+
+  if (debouncedBeatTimer !== null) {
+    window.clearTimeout(debouncedBeatTimer);
+    debouncedBeatTimer = null;
   }
 
   lastWriteAtMs = now;
@@ -676,9 +683,15 @@ export function initPresenceAnalytics(): void {
   if (presenceInitialized || typeof window === 'undefined') return;
   presenceInitialized = true;
 
-  window.setTimeout(() => {
-    void sendVisitorHeartbeat(false);
-  }, 1_600);
+  if (getBridge()) {
+    window.setTimeout(() => {
+      void sendVisitorHeartbeat(false);
+    }, 250);
+  } else {
+    window.setTimeout(() => {
+      void sendVisitorHeartbeat(false);
+    }, 1_100);
+  }
 
   if (heartbeatTimer !== null) window.clearInterval(heartbeatTimer);
   heartbeatTimer = window.setInterval(() => {
@@ -691,6 +704,20 @@ export function initPresenceAnalytics(): void {
     if (document.visibilityState === 'visible') {
       void sendVisitorHeartbeat(false);
     }
+  });
+
+  window.addEventListener('inonu-bridge-ready', () => {
+    void sendVisitorHeartbeat(true);
+  });
+
+  window.addEventListener('inonu-auth-ready', () => {
+    window.setTimeout(() => {
+      void sendVisitorHeartbeat(true);
+    }, 120);
+  });
+
+  window.addEventListener('inonu-cloud-synced', () => {
+    void sendVisitorHeartbeat(true);
   });
 
   window.addEventListener('inonu-tab-changed', () => {
@@ -725,15 +752,33 @@ function normalizeMemberVisitor(raw: Record<string, unknown>): AppVisitorDoc | n
   const sessionStartedAtMs = Math.max(0, Math.floor(Number(raw.sessionStartedAtMs || lastSeenAtMs || 0)));
   const visitCount = Math.max(1, Math.min(1_000_000, Math.floor(Number(raw.visitCount) || 1)));
 
+  const parseOptCoord = (val: unknown, limit: number): number | null => {
+    if (val === null || val === undefined || val === '') return null;
+    const n = Number(val);
+    if (!Number.isFinite(n) || Math.abs(n) > limit) return null;
+    return Number(n.toFixed(5));
+  };
+
   const ipHistory: SessionIpEntry[] = Array.isArray(raw.ipHistory)
     ? raw.ipHistory
         .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
-        .map((x) => ({
-          ip: String(x.ip || '').trim().slice(0, 64),
-          geoLabel: String(x.geoLabel || '').trim().slice(0, 100),
-          isp: String(x.isp || '').trim().slice(0, 100),
-          lastSeenAtMs: Math.max(0, Math.floor(Number(x.lastSeenAtMs) || 0)),
-        }))
+        .map((x) => {
+          const xLat = parseOptCoord(x.lat, 90);
+          const xLon = parseOptCoord(x.lon, 180);
+          const validPair = xLat !== null && xLon !== null && (xLat !== 0 || xLon !== 0);
+          return {
+            ip: String(x.ip || '').trim().slice(0, 64),
+            geoLabel: String(x.geoLabel || '').trim().slice(0, 120),
+            region: String(x.region || '').trim().slice(0, 60),
+            postalCode: String(x.postalCode || '').trim().slice(0, 20),
+            timezone: String(x.timezone || '').trim().slice(0, 60),
+            lat: validPair ? xLat : null,
+            lon: validPair ? xLon : null,
+            isp: String(x.isp || '').trim().slice(0, 100),
+            asn: String(x.asn || '').trim().slice(0, 24),
+            lastSeenAtMs: Math.max(0, Math.floor(Number(x.lastSeenAtMs) || 0)),
+          };
+        })
         .filter((x) => Boolean(x.ip))
         .slice(0, 5)
     : [];
@@ -754,6 +799,9 @@ function normalizeMemberVisitor(raw: Record<string, unknown>): AppVisitorDoc | n
 
   const last4 = String(raw.last4 || '').trim().slice(0, 6);
   const maskedId = String(raw.maskedId || (last4 ? `•••••••${last4}` : '')).trim().slice(0, 32);
+  const topLat = parseOptCoord(raw.lat, 90);
+  const topLon = parseOptCoord(raw.lon, 180);
+  const hasTopCoords = topLat !== null && topLon !== null && (topLat !== 0 || topLon !== 0);
 
   return {
     id,
@@ -776,8 +824,14 @@ function normalizeMemberVisitor(raw: Record<string, unknown>): AppVisitorDoc | n
     tab,
     deviceFp: String(raw.deviceFp || '').trim().slice(0, 32),
     lastIp: String(raw.lastIp || '').trim().slice(0, 64),
-    geoLabel: String(raw.geoLabel || '').trim().slice(0, 100),
+    geoLabel: String(raw.geoLabel || '').trim().slice(0, 120),
+    region: String(raw.region || '').trim().slice(0, 60),
+    postalCode: String(raw.postalCode || '').trim().slice(0, 20),
+    timezone: String(raw.timezone || '').trim().slice(0, 60),
+    lat: hasTopCoords ? topLat : null,
+    lon: hasTopCoords ? topLon : null,
     isp: String(raw.isp || '').trim().slice(0, 100),
+    asn: String(raw.asn || '').trim().slice(0, 24),
     ipHistory,
     recentLogins,
     userAgent: String(raw.userAgent || '').trim().slice(0, 260),
@@ -811,6 +865,8 @@ function normalizeBlockedDeviceList(raw: unknown): BlockedDeviceRule[] {
       blockedAtMs: Math.max(0, Math.floor(Number(d.blockedAtMs) || 0)),
       blockedBy: String(d.blockedBy || '').trim().slice(0, 80),
       linkedIp: String(d.linkedIp || '').trim().slice(0, 64),
+      incognitoGuard: d.incognitoGuard !== false,
+      parentDeviceId: String(d.parentDeviceId || '').trim().toLowerCase(),
     });
   }
   out.sort((a, b) => b.blockedAtMs - a.blockedAtMs);
@@ -1072,7 +1128,9 @@ export async function refreshAdminAnalytics(force = false): Promise<VisitorAnaly
 export async function manageDeviceOrIpBlock(input: {
   action: 'block_device' | 'unblock_device' | 'block_ip' | 'unblock_ip';
   deviceId?: string;
+  deviceFp?: string;
   ip?: string;
+  incognitoGuard?: boolean;
   alsoBlockIp?: boolean;
   alsoUnblockIp?: boolean;
   reason?: string;

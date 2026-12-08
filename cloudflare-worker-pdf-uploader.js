@@ -190,6 +190,7 @@ const VALID_HEX32_RE = /^[a-f0-9]{32}$/;
 const VALID_HEX64_RE = /^[a-f0-9]{64}$/;
 const VALID_DATE_ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
 const VALID_IP_RE = /^[0-9a-fA-F:., %]{3,64}$/;
+const VALID_FP_RE = /^[a-f0-9]{16,32}$/;
 
 const ADMIN_WRITE_COLLECTIONS = new Set([
   'announcements',
@@ -211,7 +212,7 @@ function corsHeaders() {
   return {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, X-Admin-Secret, X-Device-Id, Range',
+    'Access-Control-Allow-Headers': 'Content-Type, X-Admin-Secret, X-Device-Id, X-Device-Fp, Range',
     'Access-Control-Expose-Headers': 'Content-Length, Content-Disposition, ETag',
   };
 }
@@ -491,16 +492,44 @@ function getClientNetworkMeta(request) {
   const city = String(cf.city || '').trim().slice(0, 60);
   const region = String(cf.region || '').trim().slice(0, 60);
   const country = String(cf.country || '').trim().slice(0, 12);
+  const postalCode = String(cf.postalCode || '').trim().slice(0, 20);
+  const timezone = String(cf.timezone || '').trim().slice(0, 60);
   const isp = String(cf.asOrganization || '').trim().slice(0, 80);
+  const asnNum = Number(cf.asn);
+  const asn = Number.isFinite(asnNum) && asnNum > 0 ? `AS${Math.floor(asnNum)}` : '';
+  const rawLat = Number(cf.latitude);
+  const rawLon = Number(cf.longitude);
+  const hasCoords =
+    cf.latitude !== undefined &&
+    cf.latitude !== null &&
+    cf.latitude !== '' &&
+    cf.longitude !== undefined &&
+    cf.longitude !== null &&
+    cf.longitude !== '' &&
+    Number.isFinite(rawLat) &&
+    Number.isFinite(rawLon) &&
+    Math.abs(rawLat) <= 90 &&
+    Math.abs(rawLon) <= 180 &&
+    (rawLat !== 0 || rawLon !== 0);
+  const lat = hasCoords ? Number(rawLat.toFixed(5)) : null;
+  const lon = hasCoords ? Number(rawLon.toFixed(5)) : null;
   const ua = String(request.headers.get('User-Agent') || '').trim().slice(0, 280);
-  const geoParts = [city, country].filter(Boolean);
+  const geoParts = [];
+  if (city) geoParts.push(city);
+  if (region && region.toLowerCase() !== city.toLowerCase()) geoParts.push(region);
+  if (country) geoParts.push(country);
   return {
     ip,
     city,
     region,
     country,
+    postalCode,
+    timezone,
+    lat,
+    lon,
     geoLabel: geoParts.join(', '),
     isp,
+    asn,
     ua,
   };
 }
@@ -510,6 +539,14 @@ function getRequestDeviceId(request, reqUrl) {
   if (VALID_HEX32_RE.test(fromHdr)) return fromHdr;
   const fromQuery = String(reqUrl?.searchParams?.get('deviceId') || '').trim().toLowerCase();
   if (VALID_HEX32_RE.test(fromQuery)) return fromQuery;
+  return '';
+}
+
+function getRequestDeviceFp(request, reqUrl) {
+  const fromHdr = String(request.headers.get('X-Device-Fp') || '').trim().toLowerCase();
+  if (VALID_FP_RE.test(fromHdr)) return fromHdr;
+  const fromQuery = String(reqUrl?.searchParams?.get('fp') || '').trim().toLowerCase();
+  if (VALID_FP_RE.test(fromQuery)) return fromQuery;
   return '';
 }
 
@@ -561,7 +598,7 @@ async function writeBlockedDevices(bucket, data) {
   return payload;
 }
 
-function evaluateDeviceBlock(blockedStore, deviceId, clientIp, nowMs = Date.now()) {
+function evaluateDeviceBlock(blockedStore, deviceId, clientIp, nowMs = Date.now(), deviceFp = '') {
   if (deviceId && blockedStore.devices[deviceId]) {
     const rule = blockedStore.devices[deviceId];
     const until = Number(rule.untilMs) || 0;
@@ -569,6 +606,8 @@ function evaluateDeviceBlock(blockedStore, deviceId, clientIp, nowMs = Date.now(
       return {
         blocked: true,
         scope: 'device',
+        incognitoMatched: false,
+        parentRule: null,
         blockInfo: {
           scope: 'device',
           deviceId,
@@ -586,6 +625,8 @@ function evaluateDeviceBlock(blockedStore, deviceId, clientIp, nowMs = Date.now(
       return {
         blocked: true,
         scope: 'ip',
+        incognitoMatched: false,
+        parentRule: null,
         blockInfo: {
           scope: 'ip',
           ip: clientIp,
@@ -596,7 +637,58 @@ function evaluateDeviceBlock(blockedStore, deviceId, clientIp, nowMs = Date.now(
       };
     }
   }
-  return { blocked: false, scope: '', blockInfo: null };
+  if (deviceFp && clientIp && VALID_FP_RE.test(deviceFp)) {
+    for (const rule of Object.values(blockedStore.devices || {})) {
+      if (!rule || typeof rule !== 'object' || rule.incognitoGuard === false) continue;
+      const until = Number(rule.untilMs) || 0;
+      if (until > 0 && nowMs >= until) continue;
+      const ruleFp = String(rule.deviceFp || '').trim().toLowerCase();
+      if (!ruleFp || ruleFp !== deviceFp) continue;
+      const knownIps = Array.isArray(rule.knownIps) ? rule.knownIps : [];
+      if (rule.lastIp === clientIp || knownIps.includes(clientIp)) {
+        return {
+          blocked: true,
+          scope: 'device',
+          incognitoMatched: true,
+          parentRule: rule,
+          blockInfo: {
+            scope: 'device',
+            deviceId: deviceId || String(rule.deviceId || ''),
+            reason: String(rule.reason || '').slice(0, 240),
+            untilMs: until,
+            blockedAtMs: Number(rule.blockedAtMs) || 0,
+          },
+        };
+      }
+    }
+  }
+  return { blocked: false, scope: '', incognitoMatched: false, parentRule: null, blockInfo: null };
+}
+
+async function ensureIncognitoBlockRecorded(bucket, blockedStore, deviceId, blockMatch, clientIp, deviceFp) {
+  if (!blockMatch?.incognitoMatched || !blockMatch?.parentRule) return;
+  if (!VALID_HEX32_RE.test(deviceId) || blockedStore.devices[deviceId]) return;
+  const parent = blockMatch.parentRule;
+  const known = Array.from(
+    new Set([clientIp, parent.lastIp, ...(Array.isArray(parent.knownIps) ? parent.knownIps : [])].filter((x) => VALID_IP_RE.test(String(x || '')))),
+  ).slice(0, 8);
+  blockedStore.devices[deviceId] = {
+    deviceId,
+    parentDeviceId: String(parent.deviceId || ''),
+    deviceLabel: `${String(parent.deviceLabel || 'Cihaz')} (Gizli Sekme)`.slice(0, 120),
+    lastStudentName: '',
+    lastMaskedId: '',
+    lastIp: clientIp || String(parent.lastIp || ''),
+    knownIps: known,
+    deviceFp: deviceFp || String(parent.deviceFp || ''),
+    incognitoGuard: true,
+    reason: String(parent.reason || '').slice(0, 240),
+    untilMs: Number(parent.untilMs) || 0,
+    blockedAtMs: Date.now(),
+    blockedBy: String(parent.blockedBy || 'Otomatik Gizli Sekme Koruması').slice(0, 80),
+    linkedIp: '',
+  };
+  await writeBlockedDevices(bucket, blockedStore);
 }
 
 async function readPresenceSessions(bucket) {
@@ -670,11 +762,15 @@ async function writePresenceSessions(bucket, sessionsMap, blockedDevicesMap = {}
 
 async function checkPublicWriteNotBlocked(request, env, reqUrl) {
   const deviceId = getRequestDeviceId(request, reqUrl);
+  const deviceFp = getRequestDeviceFp(request, reqUrl);
   const net = getClientNetworkMeta(request);
   const blockedStore = await readBlockedDevices(env.MY_BUCKET);
-  const match = evaluateDeviceBlock(blockedStore, deviceId, net.ip);
+  const match = evaluateDeviceBlock(blockedStore, deviceId, net.ip, Date.now(), deviceFp);
   if (!match.blocked) return null;
   if (await verifySecret(request, env)) return null;
+  if (match.incognitoMatched && deviceId) {
+    await ensureIncognitoBlockRecorded(env.MY_BUCKET, blockedStore, deviceId, match, net.ip, deviceFp).catch(() => {});
+  }
   return jsonResponse({ ok: false, error: 'DEVICE_BLOCKED', blockInfo: match.blockInfo }, 403);
 }
 
@@ -694,10 +790,15 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
     }
     const now = Date.now();
     const net = getClientNetworkMeta(request);
+    const bodyDeviceFp = String(body.deviceFp || getRequestDeviceFp(request, reqUrl) || '').trim().toLowerCase().slice(0, 32);
+    const deviceFp = VALID_FP_RE.test(bodyDeviceFp) ? bodyDeviceFp : '';
     const blockedStore = await readBlockedDevices(bucket);
-    const blockMatch = evaluateDeviceBlock(blockedStore, deviceId, net.ip, now);
+    const blockMatch = evaluateDeviceBlock(blockedStore, deviceId, net.ip, now, deviceFp);
     const isCallerAdmin = blockMatch.blocked ? await verifySecret(request, env) : false;
     const isBlockedNow = blockMatch.blocked && !isCallerAdmin;
+    if (isBlockedNow && blockMatch.incognitoMatched) {
+      await ensureIncognitoBlockRecorded(bucket, blockedStore, deviceId, blockMatch, net.ip, deviceFp).catch(() => {});
+    }
 
     const sessionStore = await readPresenceSessions(bucket);
     const sessions = sessionStore.sessions || {};
@@ -730,7 +831,6 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
     const tab = String(body.tab || 'other').trim().slice(0, 16) || 'other';
     const lang = body.lang === 'en' ? 'en' : 'tr';
     const pwa = Boolean(body.pwa);
-    const deviceFp = String(body.deviceFp || '').trim().toLowerCase().slice(0, 32);
     const personKey = /^[sd]_[a-f0-9]{16,32}$/.test(String(body.personKey || '').trim().toLowerCase())
       ? String(body.personKey).trim().toLowerCase()
       : `d_${deviceId.slice(0, 24)}`;
@@ -754,7 +854,13 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
         {
           ip: net.ip,
           geoLabel: net.geoLabel,
+          region: net.region,
+          postalCode: net.postalCode,
+          timezone: net.timezone,
+          lat: net.lat,
+          lon: net.lon,
           isp: net.isp,
+          asn: net.asn,
           lastSeenAtMs: now,
         },
         ...restIps,
@@ -767,16 +873,28 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
         ? Number(prev.sessionStartedAtMs) || Number(prev.lastSeenAtMs) || now
         : now;
 
+    const nextGeoLabel = net.geoLabel || prev?.geoLabel || '';
+    const nextLat = net.lat !== null ? net.lat : (prev?.lat ?? null);
+    const nextLon = net.lon !== null ? net.lon : (prev?.lon ?? null);
+    const nextStudentName = studentName || (cleanRole === 'guest' && prev?.studentName ? '' : prev?.studentName || '');
+
     const nothingImportantChanged =
       prev &&
       now - (Number(prev.lastSeenAtMs) || 0) < 45_000 &&
       prev.lastIp === net.ip &&
+      prev.geoLabel === nextGeoLabel &&
+      prev.lat === nextLat &&
+      prev.lon === nextLon &&
       prev.studentHash === studentHash &&
+      prev.studentName === nextStudentName &&
       prev.role === cleanRole &&
       prev.tab === tab &&
       prev.prog === prog &&
+      prev.mbu === mbu &&
+      prev.lab === lab &&
       prev.deviceBrandModel === deviceBrandModel &&
-      prev.browser === browser;
+      prev.browser === browser &&
+      prev.deviceFp === deviceFp;
 
     if (!nothingImportantChanged) {
       sessions[deviceId] = {
@@ -784,7 +902,7 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
         personKey,
         role: cleanRole,
         studentHash,
-        studentName: studentName || (cleanRole === 'guest' && prev?.studentName ? '' : prev?.studentName || ''),
+        studentName: nextStudentName,
         maskedId: maskedId || (cleanRole === 'guest' ? '' : prev?.maskedId || ''),
         last4: last4 || (cleanRole === 'guest' ? '' : prev?.last4 || ''),
         prog,
@@ -798,10 +916,16 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
         screen,
         lang,
         tab,
-        deviceFp,
+        deviceFp: deviceFp || prev?.deviceFp || '',
         lastIp: net.ip || prev?.lastIp || '',
-        geoLabel: net.geoLabel || prev?.geoLabel || '',
+        geoLabel: nextGeoLabel,
+        region: net.region || prev?.region || '',
+        postalCode: net.postalCode || prev?.postalCode || '',
+        timezone: net.timezone || prev?.timezone || '',
+        lat: nextLat,
+        lon: nextLon,
         isp: net.isp || prev?.isp || '',
+        asn: net.asn || prev?.asn || '',
         ipHistory,
         recentLogins,
         userAgent: net.ua || prev?.userAgent || '',
@@ -828,11 +952,15 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
       return new Response(null, { status: 200, headers: { 'Cache-Control': 'no-store', ...corsHeaders() } });
     }
     const deviceId = getRequestDeviceId(request, reqUrl);
+    const deviceFp = getRequestDeviceFp(request, reqUrl);
     const net = getClientNetworkMeta(request);
     const blockedStore = await readBlockedDevices(bucket);
-    const blockMatch = evaluateDeviceBlock(blockedStore, deviceId, net.ip);
+    const blockMatch = evaluateDeviceBlock(blockedStore, deviceId, net.ip, Date.now(), deviceFp);
     const isCallerAdmin = blockMatch.blocked ? await verifySecret(request, env) : false;
     const isBlockedNow = blockMatch.blocked && !isCallerAdmin;
+    if (isBlockedNow && blockMatch.incognitoMatched && deviceId) {
+      await ensureIncognitoBlockRecorded(bucket, blockedStore, deviceId, blockMatch, net.ip, deviceFp).catch(() => {});
+    }
     return jsonResponse({
       ok: true,
       blocked: isBlockedNow,
@@ -891,13 +1019,31 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
       const lastMaskedId = String(body.lastMaskedId || '').trim().slice(0, 32);
       const targetIp = VALID_IP_RE.test(ip) ? ip : '';
       const alsoBlockIp = Boolean(body.alsoBlockIp) && Boolean(targetIp) && targetIp !== callerIp;
+      const incognitoGuard = body.incognitoGuard !== false;
+
+      const sessionStore = await readPresenceSessions(bucket);
+      const targetSess = sessionStore.sessions?.[deviceId] || null;
+      const rawFp = String(targetSess?.deviceFp || body.deviceFp || '').trim().toLowerCase();
+      const targetFp = VALID_FP_RE.test(rawFp) ? rawFp : '';
+      const knownIps = Array.from(
+        new Set(
+          [
+            targetIp,
+            targetSess?.lastIp,
+            ...(Array.isArray(targetSess?.ipHistory) ? targetSess.ipHistory.map((x) => x?.ip) : []),
+          ].filter((x) => VALID_IP_RE.test(String(x || ''))),
+        ),
+      ).slice(0, 8);
 
       blockedStore.devices[deviceId] = {
         deviceId,
         deviceLabel,
         lastStudentName,
         lastMaskedId,
-        lastIp: targetIp,
+        lastIp: targetIp || String(targetSess?.lastIp || ''),
+        knownIps,
+        deviceFp: targetFp,
+        incognitoGuard,
         reason,
         untilMs,
         blockedAtMs: now,
@@ -928,6 +1074,11 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
       }
       const existing = blockedStore.devices[deviceId];
       delete blockedStore.devices[deviceId];
+      for (const [k, rule] of Object.entries(blockedStore.devices)) {
+        if (rule && (rule.parentDeviceId === deviceId || (existing?.parentDeviceId && k === existing.parentDeviceId))) {
+          delete blockedStore.devices[k];
+        }
+      }
       if (existing?.linkedIp && blockedStore.ips[existing.linkedIp]?.linkedDeviceId === deviceId) {
         delete blockedStore.ips[existing.linkedIp];
       }
@@ -1033,10 +1184,14 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
       return new Response(null, { status: 200, headers: { 'Cache-Control': 'no-store', ...corsHeaders() } });
     }
     const deviceId = getRequestDeviceId(request, reqUrl);
+    const deviceFp = getRequestDeviceFp(request, reqUrl);
     const clientIp = getClientNetworkMeta(request).ip;
     const blockedStore = await readBlockedDevices(bucket);
-    const blockMatch = evaluateDeviceBlock(blockedStore, deviceId, clientIp);
+    const blockMatch = evaluateDeviceBlock(blockedStore, deviceId, clientIp, Date.now(), deviceFp);
     if (blockMatch.blocked && !(await verifySecret(request, env))) {
+      if (blockMatch.incognitoMatched && deviceId) {
+        await ensureIncognitoBlockRecorded(bucket, blockedStore, deviceId, blockMatch, clientIp, deviceFp).catch(() => {});
+      }
       return jsonResponse({
         ok: true,
         blocked: true,

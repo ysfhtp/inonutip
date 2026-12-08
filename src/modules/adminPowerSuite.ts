@@ -554,6 +554,10 @@ export function initAdminPowerSuiteUI(): void {
             <button type="button" data-dev-block-dur="7d" class="ios-press px-2.5 py-1 rounded-full ios-pill-control text-[11px] font-semibold text-slate-700 dark:text-slate-200">7 Gün</button>
             <button type="button" data-dev-block-dur="forever" class="ios-press px-2.5 py-1 rounded-full ios-pill-control text-[11px] font-semibold text-rose-600 dark:text-rose-400">Süresiz</button>
           </div>
+          <label id="wrapAnalyticsIncognitoGuard" class="flex items-center gap-2 text-[11px] font-medium text-slate-700 dark:text-slate-300 cursor-pointer select-none">
+            <input id="chkAnalyticsIncognitoGuard" type="checkbox" checked class="rounded border-slate-300 text-rose-600 focus:ring-rose-500" />
+            <span>Gizli sekme koruması (Aynı ağda gizli sekmeyi de engelle)</span>
+          </label>
           <label id="wrapAnalyticsAlsoBlockIp" class="hidden flex items-center gap-2 text-[11px] font-medium text-slate-700 dark:text-slate-300 cursor-pointer select-none">
             <input id="chkAnalyticsAlsoBlockIp" type="checkbox" class="rounded border-slate-300 text-rose-600 focus:ring-rose-500" />
             <span id="lblAnalyticsAlsoBlockIp">Bu cihazın IP adresini de engelle</span>
@@ -1290,21 +1294,230 @@ export function initAdminPowerSuiteUI(): void {
       b.classList.toggle('text-white', isSel);
       b.classList.toggle('dark:text-white', isSel);
     });
+    const incogChk = document.getElementById('chkAnalyticsIncognitoGuard') as HTMLInputElement | null;
+    if (incogChk && !blockDraftTarget.deviceFp) {
+      incogChk.checked = true;
+    }
     const ipWrap = document.getElementById('wrapAnalyticsAlsoBlockIp');
     const ipLbl = document.getElementById('lblAnalyticsAlsoBlockIp');
     const ipChk = document.getElementById('chkAnalyticsAlsoBlockIp') as HTMLInputElement | null;
     const hasIp = Boolean(blockDraftTarget.lastIp && latestAnalyticsSummary?.workerPresenceSupported);
     if (ipWrap) ipWrap.classList.toggle('hidden', !hasIp);
     if (ipLbl && blockDraftTarget.lastIp) {
-      ipLbl.textContent = `Aynı ağdaki IP adresini de engelle (${blockDraftTarget.lastIp})`;
+      ipLbl.textContent = `Aynı IP adresindeki tüm cihazları da engelle (${blockDraftTarget.lastIp})`;
     }
     if (!hasIp && ipChk) ipChk.checked = false;
+  };
+
+  let activeMapTarget: {
+    title: string;
+    subtitle: string;
+    ip: string;
+    geoLabel: string;
+    region: string;
+    postalCode: string;
+    timezone: string;
+    isp: string;
+    asn: string;
+    lat: number | null;
+    lon: number | null;
+    zoom: 'near' | 'city' | 'region';
+  } | null = null;
+
+  const ensureAnalyticsMapModal = (): HTMLElement => {
+    let modal = document.getElementById('adminAnalyticsMapModal');
+    if (modal) return modal;
+    modal = document.createElement('div');
+    modal.id = 'adminAnalyticsMapModal';
+    modal.className = 'fixed inset-0 z-[120] hidden items-center justify-center p-3 sm:p-5 bg-slate-950/60 backdrop-blur-sm';
+    modal.setAttribute('aria-hidden', 'true');
+    modal.innerHTML = `
+      <div class="ios-glass w-full max-w-lg rounded-3xl p-4 sm:p-5 space-y-3 shadow-2xl border border-white/20 dark:border-white/10 max-h-[90vh] overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="analyticsMapModalTitle">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <span class="block text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">Cihaz Konumu &amp; Harita</span>
+            <h4 id="analyticsMapModalTitle" class="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white truncate mt-0.5">Konum</h4>
+            <p id="analyticsMapModalSub" class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5"></p>
+          </div>
+          <button id="btnCloseAnalyticsMapModal" type="button" class="ios-press ios-pill-control w-8 h-8 rounded-full flex items-center justify-center text-slate-500 dark:text-slate-300 shrink-0" aria-label="Kapat">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+          </button>
+        </div>
+
+        <div id="analyticsMapMetaBadges" class="flex items-center flex-wrap gap-1.5 text-[11px]"></div>
+
+        <div id="analyticsMapZoomBar" class="flex items-center justify-between gap-2 flex-wrap">
+          <div class="flex items-center gap-1.5">
+            <button type="button" data-map-zoom="near" class="ios-press px-2.5 py-1 rounded-full ios-pill-control text-[11px] font-bold">Yakın</button>
+            <button type="button" data-map-zoom="city" class="ios-press px-2.5 py-1 rounded-full ios-pill-control text-[11px] font-bold">Şehir</button>
+            <button type="button" data-map-zoom="region" class="ios-press px-2.5 py-1 rounded-full ios-pill-control text-[11px] font-bold">Bölge</button>
+          </div>
+          <span id="analyticsMapCoordsText" class="text-[10.5px] font-mono text-slate-500 dark:text-slate-400 tabular-nums"></span>
+        </div>
+
+        <div id="analyticsMapFrameWrap" class="rounded-2xl overflow-hidden border border-slate-200/70 dark:border-slate-800/80 bg-slate-100 dark:bg-slate-900/60"></div>
+
+        <div class="flex items-center justify-between gap-2 flex-wrap pt-1">
+          <span class="text-[10.5px] text-slate-500 dark:text-slate-400">IP tabanlı yaklaşık konumdur (GPS verisi değildir).</span>
+          <div id="analyticsMapExternalLinks" class="flex items-center gap-2 shrink-0"></div>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) {
+        closeAnalyticsMapModal();
+      }
+    });
+    document.getElementById('btnCloseAnalyticsMapModal')?.addEventListener('click', closeAnalyticsMapModal);
+    modal.querySelectorAll<HTMLButtonElement>('[data-map-zoom]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!activeMapTarget) return;
+        const z = btn.dataset.mapZoom;
+        if (z === 'near' || z === 'city' || z === 'region') {
+          activeMapTarget.zoom = z;
+          renderAnalyticsMapModal();
+          getBridge()?.triggerHaptic('selection');
+        }
+      });
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && modal && !modal.classList.contains('hidden')) {
+        closeAnalyticsMapModal();
+      }
+    });
+    return modal;
+  };
+
+  const closeAnalyticsMapModal = () => {
+    const modal = document.getElementById('adminAnalyticsMapModal');
+    if (!modal) return;
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+    modal.setAttribute('aria-hidden', 'true');
+    const wrap = document.getElementById('analyticsMapFrameWrap');
+    if (wrap) wrap.innerHTML = '';
+  };
+
+  const renderAnalyticsMapModal = () => {
+    if (!activeMapTarget) return;
+    const modal = ensureAnalyticsMapModal();
+    const titleEl = document.getElementById('analyticsMapModalTitle');
+    const subEl = document.getElementById('analyticsMapModalSub');
+    const badgesEl = document.getElementById('analyticsMapMetaBadges');
+    const coordsEl = document.getElementById('analyticsMapCoordsText');
+    const zoomBar = document.getElementById('analyticsMapZoomBar');
+    const wrap = document.getElementById('analyticsMapFrameWrap');
+    const linksEl = document.getElementById('analyticsMapExternalLinks');
+
+    if (titleEl) titleEl.textContent = activeMapTarget.title;
+    if (subEl) subEl.textContent = activeMapTarget.subtitle;
+
+    const badges: string[] = [];
+    if (activeMapTarget.geoLabel) {
+      badges.push(`<span class="px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold">${escapeHtml(activeMapTarget.geoLabel)}</span>`);
+    }
+    if (activeMapTarget.ip) {
+      badges.push(`<span class="px-2.5 py-1 rounded-full ios-pill-control font-mono text-slate-700 dark:text-slate-200">${escapeHtml(activeMapTarget.ip)}</span>`);
+    }
+    if (activeMapTarget.isp) {
+      badges.push(`<span class="px-2.5 py-1 rounded-full ios-pill-control font-semibold text-slate-700 dark:text-slate-200">${escapeHtml(activeMapTarget.isp)}${activeMapTarget.asn ? ` (${escapeHtml(activeMapTarget.asn)})` : ''}</span>`);
+    }
+    if (activeMapTarget.postalCode) {
+      badges.push(`<span class="px-2.5 py-1 rounded-full ios-pill-control text-slate-600 dark:text-slate-300">Posta: ${escapeHtml(activeMapTarget.postalCode)}</span>`);
+    }
+    if (activeMapTarget.timezone) {
+      badges.push(`<span class="px-2.5 py-1 rounded-full ios-pill-control text-slate-600 dark:text-slate-300">${escapeHtml(activeMapTarget.timezone)}</span>`);
+    }
+    if (badgesEl) badgesEl.innerHTML = badges.join('');
+
+    const hasCoords =
+      activeMapTarget.lat !== null &&
+      activeMapTarget.lon !== null &&
+      Number.isFinite(activeMapTarget.lat) &&
+      Number.isFinite(activeMapTarget.lon);
+
+    modal.querySelectorAll<HTMLButtonElement>('[data-map-zoom]').forEach((btn) => {
+      const sel = btn.dataset.mapZoom === activeMapTarget?.zoom;
+      btn.classList.toggle('bg-emerald-600', sel);
+      btn.classList.toggle('text-white', sel);
+      btn.classList.toggle('dark:text-white', sel);
+    });
+
+    if (zoomBar) zoomBar.classList.toggle('hidden', !hasCoords);
+
+    if (hasCoords && activeMapTarget.lat !== null && activeMapTarget.lon !== null) {
+      const lat = activeMapTarget.lat;
+      const lon = activeMapTarget.lon;
+      const delta = activeMapTarget.zoom === 'near' ? 0.025 : activeMapTarget.zoom === 'region' ? 0.38 : 0.09;
+      const zoomNum = activeMapTarget.zoom === 'near' ? 14 : activeMapTarget.zoom === 'region' ? 9 : 12;
+      const left = (lon - delta).toFixed(5);
+      const right = (lon + delta).toFixed(5);
+      const bottom = (lat - delta).toFixed(5);
+      const top = (lat + delta).toFixed(5);
+      const embedUrl = `https://www.openstreetmap.org/export/embed.html?bbox=${left}%2C${bottom}%2C${right}%2C${top}&layer=mapnik&marker=${lat}%2C${lon}`;
+      const osmUrl = `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=${zoomNum}/${lat}/${lon}`;
+      const gmapsUrl = `https://www.google.com/maps?q=${lat},${lon}`;
+
+      if (coordsEl) coordsEl.textContent = `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+      if (wrap) {
+        wrap.innerHTML = `<iframe title="Cihaz Konumu Haritası" src="${escapeHtml(embedUrl)}" class="w-full h-64 sm:h-72 border-0 block" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>`;
+      }
+      if (linksEl) {
+        linksEl.innerHTML = `
+          <a href="${escapeHtml(osmUrl)}" target="_blank" rel="noopener noreferrer" class="ios-press px-2.5 py-1 rounded-full ios-pill-control text-[11px] font-bold text-slate-700 dark:text-slate-200">OpenStreetMap</a>
+          <a href="${escapeHtml(gmapsUrl)}" target="_blank" rel="noopener noreferrer" class="ios-press px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold">Google Haritalar</a>
+        `;
+      }
+    } else {
+      const query = activeMapTarget.geoLabel || activeMapTarget.ip || 'Turkey';
+      const osmSearch = `https://www.openstreetmap.org/search?query=${encodeURIComponent(query)}`;
+      const gmapsSearch = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+      if (coordsEl) coordsEl.textContent = '';
+      if (wrap) {
+        wrap.innerHTML = `<div class="p-5 text-center space-y-2">
+          <p class="text-xs font-semibold text-slate-700 dark:text-slate-200">${escapeHtml(activeMapTarget.geoLabel || 'Koordinat verisi henüz alınmadı')}</p>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400">Bu oturumun koordinatları (enlem/boylam) güncel Worker ile bir sonraki bağlantıda otomatik kaydedilecektir.</p>
+        </div>`;
+      }
+      if (linksEl) {
+        linksEl.innerHTML = `
+          <a href="${escapeHtml(osmSearch)}" target="_blank" rel="noopener noreferrer" class="ios-press px-2.5 py-1 rounded-full ios-pill-control text-[11px] font-bold text-slate-700 dark:text-slate-200">OpenStreetMap'te Ara</a>
+          <a href="${escapeHtml(gmapsSearch)}" target="_blank" rel="noopener noreferrer" class="ios-press px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold">Haritalar'da Ara</a>
+        `;
+      }
+    }
+
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+    modal.setAttribute('aria-hidden', 'false');
+  };
+
+  const openSessionLocationMap = (v: AppVisitorDoc, customIpEntry?: AppVisitorDoc['ipHistory'][number]) => {
+    const who = v.studentName ? toUpperTr(v.studentName) : (v.recentLogins[0]?.studentName ? `Misafir (${toUpperTr(v.recentLogins[0].studentName)})` : 'Anonim Ziyaretçi');
+    const dev = v.deviceBrandModel || platformLabelTr(v);
+    activeMapTarget = {
+      title: `${who} · ${dev}`,
+      subtitle: customIpEntry ? `Geçmiş IP Bağlantısı · ${formatDtShort(customIpEntry.lastSeenAtMs)}` : `Son Görülme · ${formatRelativeSec(v.lastSeenAtMs)}`,
+      ip: customIpEntry ? customIpEntry.ip : v.lastIp,
+      geoLabel: customIpEntry ? customIpEntry.geoLabel : v.geoLabel,
+      region: customIpEntry ? customIpEntry.region : v.region,
+      postalCode: customIpEntry ? customIpEntry.postalCode : v.postalCode,
+      timezone: customIpEntry ? customIpEntry.timezone : v.timezone,
+      isp: customIpEntry ? customIpEntry.isp : v.isp,
+      asn: customIpEntry ? customIpEntry.asn : v.asn,
+      lat: customIpEntry ? customIpEntry.lat : v.lat,
+      lon: customIpEntry ? customIpEntry.lon : v.lon,
+      zoom: 'city',
+    };
+    renderAnalyticsMapModal();
   };
 
   const matchesSessionSearch = (v: AppVisitorDoc, q: string): boolean => {
     if (!q) return true;
     const loginText = v.recentLogins.map((l) => `${l.studentName} ${l.maskedId}`).join(' ');
-    const ipText = v.ipHistory.map((i) => `${i.ip} ${i.geoLabel} ${i.isp}`).join(' ');
+    const ipText = v.ipHistory.map((i) => `${i.ip} ${i.geoLabel} ${i.region} ${i.isp}`).join(' ');
     const hay = [
       v.studentName,
       v.maskedId,
@@ -1317,6 +1530,8 @@ export function initAdminPowerSuiteUI(): void {
       v.browser,
       v.lastIp,
       v.geoLabel,
+      v.region,
+      v.postalCode,
       v.isp,
       v.id,
       loginText,
@@ -1461,6 +1676,7 @@ export function initAdminPowerSuiteUI(): void {
                 <div class="min-w-0 space-y-0.5">
                   <div class="flex items-center gap-1.5 flex-wrap">
                     <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-400">CİHAZ ENGELLİ</span>
+                    ${b.parentDeviceId ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300">Gizli Sekme Yakalandı</span>` : b.incognitoGuard !== false ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/15 text-indigo-600 dark:text-indigo-300">Gizli Sekme Korumalı</span>` : ''}
                     <span class="text-xs font-bold text-slate-900 dark:text-white truncate">${escapeHtml(b.deviceLabel || 'Bilinmeyen Cihaz')}</span>
                   </div>
                   ${
@@ -1554,13 +1770,36 @@ export function initAdminPowerSuiteUI(): void {
           ? `<span class="inline-block w-2 h-2 rounded-full bg-emerald-500 shrink-0" title="Aktif"></span>`
           : `<span class="inline-block w-2 h-2 rounded-full bg-slate-400/70 shrink-0" title="Geçmiş"></span>`;
 
-        const ipText = v.lastIp
-          ? `${escapeHtml(v.lastIp)}${v.geoLabel ? ` · ${escapeHtml(v.geoLabel)}` : ''}${v.isp ? ` · ${escapeHtml(v.isp)}` : ''}`
-          : 'IP bilgisi Worker güncellemesi bekliyor';
+        const hasMapCoords = v.lat !== null && v.lon !== null;
+        const hasLocationInfo = Boolean(v.geoLabel || hasMapCoords);
+        const locationSummaryText = v.geoLabel
+          ? v.geoLabel
+          : hasMapCoords
+            ? `${v.lat?.toFixed(3)}, ${v.lon?.toFixed(3)}`
+            : v.lastIp
+              ? 'Konum bilgisi alınamadı'
+              : 'Worker güncellemesi bekliyor';
 
         const detailHtml = isExpanded
           ? `
-            <div class="mt-2.5 pt-2.5 border-t border-slate-200/60 dark:border-slate-800/80 space-y-2 text-[11px] text-slate-600 dark:text-slate-300">
+            <div class="mt-2.5 pt-2.5 border-t border-slate-200/60 dark:border-slate-800/80 space-y-2.5 text-[11px] text-slate-600 dark:text-slate-300">
+              <div class="rounded-xl bg-emerald-500/8 border border-emerald-500/20 px-3 py-2 space-y-1">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">Konum &amp; Ağ Detayı</span>
+                  ${
+                    hasLocationInfo
+                      ? `<button type="button" data-session-open-map="${escapeHtml(v.id)}" class="ios-press px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">Haritada Aç</button>`
+                      : ''
+                  }
+                </div>
+                <div class="text-xs font-bold text-slate-900 dark:text-white">${escapeHtml(locationSummaryText)}</div>
+                <div class="text-[10.5px] text-slate-500 dark:text-slate-400 flex flex-wrap gap-x-2.5 gap-y-0.5">
+                  ${v.isp ? `<span>Operatör: <strong class="text-slate-700 dark:text-slate-200">${escapeHtml(v.isp)}${v.asn ? ` (${escapeHtml(v.asn)})` : ''}</strong></span>` : ''}
+                  ${v.postalCode ? `<span>Posta: <strong>${escapeHtml(v.postalCode)}</strong></span>` : ''}
+                  ${v.timezone ? `<span>Saat: <strong>${escapeHtml(v.timezone)}</strong></span>` : ''}
+                  ${hasMapCoords ? `<span class="font-mono">Koord: ${v.lat?.toFixed(4)}, ${v.lon?.toFixed(4)}</span>` : ''}
+                </div>
+              </div>
               ${
                 v.recentLogins.length > 0
                   ? `<div class="space-y-1">
@@ -1579,12 +1818,19 @@ export function initAdminPowerSuiteUI(): void {
               ${
                 v.ipHistory.length > 0
                   ? `<div class="space-y-1">
-                      <span class="block text-[10px] font-bold uppercase tracking-wider text-slate-400">IP Geçmişi (${v.ipHistory.length})</span>
+                      <span class="block text-[10px] font-bold uppercase tracking-wider text-slate-400">IP &amp; Konum Geçmişi (${v.ipHistory.length})</span>
                       ${v.ipHistory
                         .map(
-                          (ipItem) => `<div class="flex items-center justify-between gap-2">
-                            <span class="font-mono truncate">${escapeHtml(ipItem.ip)}${ipItem.geoLabel ? ` (${escapeHtml(ipItem.geoLabel)})` : ''}</span>
-                            <span class="text-[10px] text-slate-400 tabular-nums shrink-0">${escapeHtml(formatDtShort(ipItem.lastSeenAtMs))}</span>
+                          (ipItem, idx) => `<div class="flex items-center justify-between gap-2">
+                            <span class="font-mono truncate">${escapeHtml(ipItem.ip)}${ipItem.geoLabel ? ` · <span class="font-sans">${escapeHtml(ipItem.geoLabel)}</span>` : ''}</span>
+                            <div class="flex items-center gap-1.5 shrink-0">
+                              ${
+                                ipItem.lat !== null && ipItem.lon !== null
+                                  ? `<button type="button" data-session-open-ip-map="${escapeHtml(v.id)}" data-ip-idx="${idx}" class="ios-press px-1.5 py-0.5 rounded-full bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 text-[9.5px] font-bold">Harita</button>`
+                                  : ''
+                              }
+                              <span class="text-[10px] text-slate-400 tabular-nums">${escapeHtml(formatDtShort(ipItem.lastSeenAtMs))}</span>
+                            </div>
                           </div>`,
                         )
                         .join('')}
@@ -1630,9 +1876,22 @@ export function initAdminPowerSuiteUI(): void {
               <span class="truncate">${escapeHtml(platformLabelTr(v))}</span>
             </div>
 
+            <div class="flex items-center justify-between gap-2">
+              <div class="min-w-0 flex items-center gap-1.5 text-[11px]">
+                <svg class="w-3.5 h-3.5 text-emerald-500 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+                <span class="font-bold text-slate-800 dark:text-slate-100 truncate">${escapeHtml(locationSummaryText)}</span>
+                ${v.isp ? `<span class="px-1.5 py-0.5 rounded-full bg-slate-500/10 text-[10px] font-semibold text-slate-600 dark:text-slate-300 truncate max-w-[130px]">${escapeHtml(v.isp)}</span>` : ''}
+              </div>
+              ${
+                hasLocationInfo
+                  ? `<button type="button" data-session-open-map="${escapeHtml(v.id)}" class="ios-press px-2.5 py-0.5 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-700 dark:text-emerald-300 text-[10.5px] font-bold shrink-0">Haritada Gör</button>`
+                  : ''
+              }
+            </div>
+
             <div class="text-[11px] text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
               <svg class="w-3.5 h-3.5 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9"/></svg>
-              <span class="font-mono text-[10.5px] truncate">${ipText}</span>
+              <span class="font-mono text-[10.5px] truncate">${v.lastIp ? escapeHtml(v.lastIp) : 'IP bilgisi Worker güncellemesi bekliyor'}</span>
               ${v.ipHistory.length > 1 ? `<span class="px-1.5 py-0.5 rounded-full bg-slate-500/12 text-[9.5px] font-bold shrink-0">+${v.ipHistory.length - 1} IP</span>` : ''}
             </div>
 
@@ -1717,6 +1976,7 @@ export function initAdminPowerSuiteUI(): void {
     if (!blockDraftTarget) return;
     const submitBtn = document.getElementById('btnAnalyticsBlockSubmit') as HTMLButtonElement | null;
     const reasonInp = document.getElementById('inpAnalyticsBlockReason') as HTMLInputElement | null;
+    const incogChk = document.getElementById('chkAnalyticsIncognitoGuard') as HTMLInputElement | null;
     const ipChk = document.getElementById('chkAnalyticsAlsoBlockIp') as HTMLInputElement | null;
     const reason = reasonInp?.value.trim() || '';
     const untilMs =
@@ -1731,7 +1991,9 @@ export function initAdminPowerSuiteUI(): void {
       const res = await manageDeviceOrIpBlock({
         action: 'block_device',
         deviceId: target.id,
+        deviceFp: target.deviceFp,
         ip: target.lastIp,
+        incognitoGuard: incogChk ? Boolean(incogChk.checked) : true,
         alsoBlockIp: Boolean(ipChk?.checked && target.lastIp),
         reason,
         untilMs,
@@ -1797,6 +2059,30 @@ export function initAdminPowerSuiteUI(): void {
 
   document.getElementById('adminAnalyticsActiveList')?.addEventListener('click', async (e) => {
     const t = e.target as HTMLElement;
+    const mapBtn = t.closest<HTMLButtonElement>('[data-session-open-map]');
+    if (mapBtn) {
+      const id = mapBtn.dataset.sessionOpenMap || '';
+      const found = latestAnalyticsSummary?.allVisitors.find((item) => item.id === id) || null;
+      if (found) {
+        getBridge()?.triggerHaptic('selection');
+        openSessionLocationMap(found);
+      }
+      return;
+    }
+
+    const ipMapBtn = t.closest<HTMLButtonElement>('[data-session-open-ip-map]');
+    if (ipMapBtn) {
+      const id = ipMapBtn.dataset.sessionOpenIpMap || '';
+      const idx = Number(ipMapBtn.dataset.ipIdx || 0);
+      const found = latestAnalyticsSummary?.allVisitors.find((item) => item.id === id) || null;
+      const entry = found?.ipHistory?.[idx];
+      if (found && entry) {
+        getBridge()?.triggerHaptic('selection');
+        openSessionLocationMap(found, entry);
+      }
+      return;
+    }
+
     const toggleBtn = t.closest<HTMLButtonElement>('[data-session-toggle-detail]');
     if (toggleBtn) {
       const id = toggleBtn.dataset.sessionToggleDetail || '';

@@ -276,6 +276,66 @@ export interface DeviceBlockInfo {
 const VISITOR_UID_LS_KEY = 'inonu_visitor_uid_v1';
 const DEVICE_BLOCK_CACHE_LS_KEY = 'inonu_dev_block_cache_v1';
 let fallbackVisitorDeviceId = '';
+let cachedDeviceFp = '';
+
+function getWebGlRendererLabel(): string {
+  try {
+    if (typeof document === 'undefined') return '';
+    const canvas = document.createElement('canvas');
+    const gl = (canvas.getContext('webgl') || canvas.getContext('experimental-webgl')) as WebGLRenderingContext | null;
+    if (!gl) return '';
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    const renderer = dbg
+      ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '')
+      : String(gl.getParameter(gl.RENDERER) || '');
+    const lose = gl.getExtension('WEBGL_lose_context');
+    if (lose && typeof lose.loseContext === 'function') {
+      lose.loseContext();
+    }
+    return renderer.trim().slice(0, 80);
+  } catch {
+    return '';
+  }
+}
+
+export function getLocalDeviceFingerprint(): string {
+  if (cachedDeviceFp) return cachedDeviceFp;
+  try {
+    if (typeof navigator === 'undefined') return '';
+    const ua = navigator.userAgent || '';
+    const isIpad = /iPad/i.test(ua) || (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1);
+    const plat =
+      isIpad || /iPhone|iPod/i.test(ua)
+        ? 'ios'
+        : /Android/i.test(ua)
+          ? 'android'
+          : 'desktop';
+    const w = typeof window !== 'undefined' ? Math.round(window.screen?.width || 0) : 0;
+    const h = typeof window !== 'undefined' ? Math.round(window.screen?.height || 0) : 0;
+    const sw = Math.min(w, h);
+    const sh = Math.max(w, h);
+    const dpr = typeof window !== 'undefined' ? Number((window.devicePixelRatio || 1).toFixed(1)) : 1;
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+    const cores = String(navigator.hardwareConcurrency || '');
+    const touch = String(navigator.maxTouchPoints || 0);
+    const gpu = getWebGlRendererLabel();
+    const seed = `${plat}|${sw}x${sh}@${dpr}|${tz}|${cores}|${touch}|${gpu}`;
+    let h1 = 0x811c9dc5;
+    let h2 = 0x9e3779b9;
+    let h3 = 0x85ebca6b;
+    for (let i = 0; i < seed.length; i += 1) {
+      const ch = seed.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 0x01000193);
+      h2 = Math.imul(h2 ^ (ch + i), 0x85ebca6b);
+      h3 = Math.imul(h3 ^ (ch * 31 + i), 0xc2b2ae35);
+    }
+    cachedDeviceFp =
+      `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}${(h3 >>> 0).toString(16).padStart(8, '0')}`;
+    return cachedDeviceFp;
+  } catch {
+    return '';
+  }
+}
 
 export function getLocalVisitorDeviceId(): string {
   try {
@@ -376,7 +436,19 @@ export async function cfStoreRequest<T = Record<string, unknown>>(
 ): Promise<{ ok: boolean; status: number; data: T | null }> {
   const method = options?.method || 'GET';
   const cleanSub = subPath.replace(/^\/+/, '');
-  const url = `${CLOUDFLARE_STORE_BASE_URL}api/store/${cleanSub}`;
+  const baseSubPath = cleanSub.split('?')[0];
+  let url = `${CLOUDFLARE_STORE_BASE_URL}api/store/${cleanSub}`;
+  const isWrite = method === 'PUT' || method === 'POST' || method === 'DELETE';
+  if (
+    baseSubPath === 'snapshot' ||
+    baseSubPath === 'presence/status' ||
+    (isWrite && !options?.admin)
+  ) {
+    const fp = getLocalDeviceFingerprint();
+    if (fp) {
+      url += `${url.includes('?') ? '&' : '?'}fp=${encodeURIComponent(fp)}`;
+    }
+  }
   const headers: Record<string, string> = {};
   const devId = getLocalVisitorDeviceId();
   if (devId) {
@@ -393,11 +465,10 @@ export async function cfStoreRequest<T = Record<string, unknown>>(
     ? window.setTimeout(() => controller.abort(), options?.timeoutMs ?? 12_000)
     : null;
   try {
-    const isWrite = method === 'PUT' || method === 'POST' || method === 'DELETE';
     recordQuotaOp({
       requests: 1,
       classA: isWrite ? 1 : 0,
-      classB: isWrite ? 1 : cleanSub === 'snapshot' ? 2 : 1,
+      classB: isWrite ? 1 : baseSubPath === 'snapshot' ? 2 : 1,
     });
     const resp = await fetch(url, {
       method,

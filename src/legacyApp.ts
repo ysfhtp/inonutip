@@ -16284,6 +16284,7 @@ export function initInonuApp() {
       refreshDailyAnnouncements(true);
       void refreshCancelledLessons();
       void refreshLessonMaterials(true);
+      window.dispatchEvent(new CustomEvent('inonu-ui-sync'));
       if (typeof api.subscribeAnnouncements === 'function' && !announcementsUnsub) {
         announcementsUnsub = api.subscribeAnnouncements((list) => {
           activeAnnouncementsList = Array.isArray(list) ? list : [];
