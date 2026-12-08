@@ -6,6 +6,7 @@ import { initLazyModules, scheduleDeferredEnhancements } from './lazyLoaders.ts'
 import { initAdminErrorLogsUI } from './errorMonitor.ts';
 import { initQuotaMonitor } from './quotaMonitor.ts';
 import { initAdminPowerSuiteRuntime } from './adminPowerSuite.ts';
+import { initCommitteeScores } from './committeeScores.ts';
 
 export function initModularMenus(): void {
   initLiveStore();
@@ -15,6 +16,7 @@ export function initModularMenus(): void {
     initAdminErrorLogsUI();
     initQuotaMonitor();
     initAdminPowerSuiteRuntime();
+    initCommitteeScores();
     initLazyModules();
     scheduleDeferredEnhancements();
   });

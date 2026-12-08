@@ -15,6 +15,8 @@ import {
 import {
   getAnnouncementReadCount,
   deleteAnnouncementReadStat,
+  getModuleToggles,
+  getScoreFormula,
   LAST_SYNC_LS_KEY,
 } from './modules/liveStore.ts';
 import { createFoodPhotoZoomController } from './modules/foodPhotoZoom.ts';
@@ -1292,6 +1294,7 @@ export function initInonuApp() {
     const btnSyncEl = document.getElementById('btnSyncKurulOrt'); if (btnSyncEl) btnSyncEl.textContent = loc.btnSyncKurulOrt;
     const lblKurulOrtEl = document.getElementById('lblKurullarOrt'); if (lblKurulOrtEl) lblKurulOrtEl.textContent = loc.lblKurullarOrt;
     const lblHedefYilEl = document.getElementById('lblHedefYil'); if (lblHedefYilEl) lblHedefYilEl.textContent = loc.lblHedefYil;
+    renderScoreCalculator(false);
     const infoExamsEl = document.getElementById('infoExamsTitle'); if (infoExamsEl) infoExamsEl.textContent = loc.infoExamsTitle;
 
     document.getElementById('groupModalTitle').textContent = loc.groupModalTitle;
@@ -4933,6 +4936,251 @@ export function initInonuApp() {
       }
       examsContainer.appendChild(row);
     });
+    renderScoreCalculator(false);
+  }
+
+  // ==================== KURUL & GEÇME HESAPLAYICI ====================
+  function clampCalcNum(v: number, min: number, max: number): number {
+    if (!Number.isFinite(v)) return min;
+    return Math.min(max, Math.max(min, v));
+  }
+
+  function parseCalcOptional(raw: string, min: number, max: number): number | null {
+    const trimmed = String(raw || '').replace(/,/g, '.').trim();
+    if (!trimmed) return null;
+    const parsed = parseFloat(trimmed);
+    return Number.isFinite(parsed) ? clampCalcNum(parsed, min, max) : null;
+  }
+
+  function computeCurrentCommitteeScore(): {
+    mbuPts: number;
+    araPts: number;
+    teorikPts: number;
+    pratikPts: number;
+    total: number;
+    formula: ReturnType<typeof getScoreFormula>;
+  } {
+    const formula = getScoreFormula();
+    const mbuVal = clampCalcNum(Number(state.calcMbu ?? 4), 0, formula.mbuWeight);
+    const araVal = clampCalcNum(Number(state.calcAra ?? 80), 0, 100);
+    const teorikVal = clampCalcNum(Number(state.calcTeorik ?? 80), 0, formula.teorikQuestions);
+    const pratikVal = clampCalcNum(Number(state.calcPratik ?? 4), 0, formula.pratikWeight);
+
+    const mbuPts = mbuVal;
+    const araPts = (araVal / 100) * formula.araWeight;
+    const teorikPts = (teorikVal / Math.max(1, formula.teorikQuestions)) * formula.teorikWeight;
+    const pratikPts = pratikVal;
+    const total = Math.round((mbuPts + araPts + teorikPts + pratikPts) * 100) / 100;
+    return { mbuPts, araPts, teorikPts, pratikPts, total, formula };
+  }
+
+  function syncCalculatorInputsFromState(forceAll = false): void {
+    const formula = getScoreFormula();
+    const mbuEl = document.getElementById('inpMbuKatilim') as HTMLInputElement | null;
+    const araEl = document.getElementById('inpAraSinav') as HTMLInputElement | null;
+    const teorikEl = document.getElementById('inpTeorikSinav') as HTMLInputElement | null;
+    const pratikEl = document.getElementById('inpPratikSinav') as HTMLInputElement | null;
+    const ortEl = document.getElementById('inpKurulOrt') as HTMLInputElement | null;
+    const hedefEl = document.getElementById('inpHedefYil') as HTMLInputElement | null;
+
+    if (mbuEl) {
+      mbuEl.max = String(formula.mbuWeight);
+      if (forceAll || document.activeElement !== mbuEl) {
+        mbuEl.value = String(clampCalcNum(Number(state.calcMbu ?? 4), 0, formula.mbuWeight));
+      }
+    }
+    if (araEl && (forceAll || document.activeElement !== araEl)) {
+      araEl.value = String(clampCalcNum(Number(state.calcAra ?? 80), 0, 100));
+    }
+    if (teorikEl) {
+      teorikEl.max = String(formula.teorikQuestions);
+      if (forceAll || document.activeElement !== teorikEl) {
+        teorikEl.value = String(clampCalcNum(Number(state.calcTeorik ?? 80), 0, formula.teorikQuestions));
+      }
+    }
+    if (pratikEl) {
+      pratikEl.max = String(formula.pratikWeight);
+      if (forceAll || document.activeElement !== pratikEl) {
+        pratikEl.value = String(clampCalcNum(Number(state.calcPratik ?? 4), 0, formula.pratikWeight));
+      }
+    }
+    if (ortEl && state.calcKurulOrt !== null && (forceAll || document.activeElement !== ortEl)) {
+      ortEl.value = clampCalcNum(Number(state.calcKurulOrt), 0, 100).toFixed(2);
+    }
+    if (hedefEl && (forceAll || document.activeElement !== hedefEl)) {
+      hedefEl.value = String(clampCalcNum(Number(state.calcHedefYil ?? formula.passThreshold), 0, 100));
+    }
+  }
+
+  function renderScoreCalculator(fromManualKurulOrt = false): void {
+    const cardEl = document.getElementById('scoreCalcCard');
+    if (!cardEl) return;
+    const toggles = getModuleToggles();
+    cardEl.classList.toggle('hidden', toggles.scoreCalc === false);
+    if (toggles.scoreCalc === false) return;
+
+    const loc = I18N[state.lang];
+    const isEn = state.lang === 'en';
+    const mbuEl = document.getElementById('inpMbuKatilim') as HTMLInputElement | null;
+    const araEl = document.getElementById('inpAraSinav') as HTMLInputElement | null;
+    const teorikEl = document.getElementById('inpTeorikSinav') as HTMLInputElement | null;
+    const pratikEl = document.getElementById('inpPratikSinav') as HTMLInputElement | null;
+    const ortEl = document.getElementById('inpKurulOrt') as HTMLInputElement | null;
+    const hedefEl = document.getElementById('inpHedefYil') as HTMLInputElement | null;
+    const outTotal = document.getElementById('outKurulNotu');
+    const hintEl = document.getElementById('calcKurulHint');
+    const btnSync = document.getElementById('btnSyncKurulOrt');
+    const finalBox = document.getElementById('finalNeedBox');
+    if (!mbuEl || !araEl || !teorikEl || !pratikEl || !ortEl || !hedefEl || !outTotal || !hintEl || !btnSync || !finalBox) {
+      return;
+    }
+
+    const formula = getScoreFormula();
+    const parsedMbu = parseCalcOptional(mbuEl.value, 0, formula.mbuWeight);
+    const parsedAra = parseCalcOptional(araEl.value, 0, 100);
+    const parsedTeorik = parseCalcOptional(teorikEl.value, 0, formula.teorikQuestions);
+    const parsedPratik = parseCalcOptional(pratikEl.value, 0, formula.pratikWeight);
+
+    if (parsedMbu !== null) {
+      state.calcMbu = parsedMbu;
+      saveStore('calcMbu', parsedMbu);
+    }
+    if (parsedAra !== null) {
+      state.calcAra = parsedAra;
+      saveStore('calcAra', parsedAra);
+    }
+    if (parsedTeorik !== null) {
+      state.calcTeorik = parsedTeorik;
+      saveStore('calcTeorik', parsedTeorik);
+    }
+    if (parsedPratik !== null) {
+      state.calcPratik = parsedPratik;
+      saveStore('calcPratik', parsedPratik);
+    }
+
+    // Update formula labels only if admin customized weights
+    const lblMbu = document.getElementById('lblMbuKatilim');
+    const lblPratik = document.getElementById('lblPratikSinav');
+    const lblAra = document.getElementById('lblAraSinav');
+    const lblTeorik = document.getElementById('lblTeorikSinav');
+    const lblKurulOrt = document.getElementById('lblKurullarOrt');
+    if (lblMbu && formula.mbuWeight !== 4) {
+      lblMbu.textContent = isEn ? `PSP Attendance (${formula.mbuWeight} P.)` : `MBU Katılım (${formula.mbuWeight} P.)`;
+    }
+    if (lblPratik && formula.pratikWeight !== 4) {
+      lblPratik.textContent = isEn ? `Practical Exam (${formula.pratikWeight} P.)` : `Pratik Sınav (${formula.pratikWeight} P.)`;
+    }
+    if (lblAra && formula.araWeight !== 13.8) {
+      lblAra.textContent = isEn ? `Midterm (${formula.araWeight} P.)` : `Ara Sınav (${formula.araWeight} P.)`;
+    }
+    if (lblTeorik && (formula.teorikQuestions !== 109 || formula.teorikWeight !== 78.2)) {
+      lblTeorik.textContent = isEn
+        ? `Theoretical Exam (${formula.teorikQuestions} Q / ${formula.teorikWeight} P.)`
+        : `Teorik Sınav (${formula.teorikQuestions} Soru / ${formula.teorikWeight} P.)`;
+    }
+    if (lblKurulOrt && Math.round(formula.kurulRatio * 100) !== 60) {
+      lblKurulOrt.textContent = isEn
+        ? `Committees Avg. (%${Math.round(formula.kurulRatio * 100)})`
+        : `Kurullar Ort. (%${Math.round(formula.kurulRatio * 100)})`;
+    }
+
+    const { mbuPts, araPts, pratikPts, total } = computeCurrentCommitteeScore();
+    const totalStr = total.toFixed(2);
+    outTotal.dataset.fxRaw = totalStr;
+    fxRollText(outTotal, totalStr);
+
+    const fixedPts = mbuPts + araPts + pratikPts;
+    const neededPts = formula.passThreshold - fixedPts;
+    if (neededPts <= 0) {
+      hintEl.textContent = loc.calcKurulHintPassed;
+    } else {
+      const reqKurulSonu = (neededPts / Math.max(0.01, formula.teorikWeight)) * 100;
+      if (reqKurulSonu > 100) {
+        hintEl.textContent = loc.calcKurulHintImpossible;
+      } else {
+        hintEl.textContent = loc.calcKurulHintNeeded(reqKurulSonu.toFixed(1));
+      }
+    }
+
+    if (!fromManualKurulOrt && state.calcKurulOrt === null) {
+      if (document.activeElement !== ortEl) ortEl.value = totalStr;
+    } else if (!fromManualKurulOrt && ortEl.value === '' && state.calcKurulOrt !== null) {
+      ortEl.value = Number(state.calcKurulOrt).toFixed(2);
+    }
+
+    const parsedKurulOrt = parseCalcOptional(ortEl.value, 0, 100);
+    const parsedHedef = parseCalcOptional(hedefEl.value, 0, 100);
+    const kurulOrt = parsedKurulOrt !== null
+      ? parsedKurulOrt
+      : (state.calcKurulOrt !== null ? clampCalcNum(Number(state.calcKurulOrt), 0, 100) : total);
+    const hedef = parsedHedef !== null
+      ? parsedHedef
+      : clampCalcNum(Number(state.calcHedefYil ?? formula.passThreshold), 0, 100);
+
+    if (parsedHedef !== null) {
+      state.calcHedefYil = hedef;
+      saveStore('calcHedefYil', hedef);
+    }
+
+    if (state.calcKurulOrt !== null) {
+      btnSync.classList.remove('hidden');
+    } else {
+      btnSync.classList.add('hidden');
+    }
+
+    const reqFinal = (hedef - kurulOrt * formula.kurulRatio) / Math.max(0.01, formula.finalRatio);
+    const projAt50 = (kurulOrt * formula.kurulRatio + formula.finalMinPass * formula.finalRatio).toFixed(2);
+
+    finalBox.classList.remove('calc-status-pass', 'calc-status-warn', 'calc-status-fail');
+    if (reqFinal <= formula.finalMinPass) {
+      finalBox.classList.add('calc-status-pass');
+      finalBox.textContent = loc.finalStatusEasy(Math.max(0, reqFinal).toFixed(1), projAt50);
+    } else if (reqFinal <= 100) {
+      finalBox.classList.add(reqFinal <= 75 ? 'calc-status-pass' : 'calc-status-warn');
+      finalBox.textContent = loc.finalStatusNeed(reqFinal.toFixed(1), hedef.toFixed(0));
+    } else {
+      finalBox.classList.add('calc-status-fail');
+      finalBox.textContent = loc.finalStatusHard(reqFinal.toFixed(1), hedef.toFixed(0));
+    }
+  }
+
+  let scoreCalcEventsBound = false;
+  function bindScoreCalculatorEvents(): void {
+    if (scoreCalcEventsBound) return;
+    scoreCalcEventsBound = true;
+
+    syncCalculatorInputsFromState(true);
+    renderScoreCalculator(false);
+
+    const inpMbu = document.getElementById('inpMbuKatilim') as HTMLInputElement | null;
+    const inpAra = document.getElementById('inpAraSinav') as HTMLInputElement | null;
+    const inpTeorik = document.getElementById('inpTeorikSinav') as HTMLInputElement | null;
+    const inpPratik = document.getElementById('inpPratikSinav') as HTMLInputElement | null;
+    const inpOrt = document.getElementById('inpKurulOrt') as HTMLInputElement | null;
+    const inpHedef = document.getElementById('inpHedefYil') as HTMLInputElement | null;
+    const btnSync = document.getElementById('btnSyncKurulOrt');
+
+    if (inpMbu) inpMbu.oninput = () => renderScoreCalculator(false);
+    if (inpAra) inpAra.oninput = () => renderScoreCalculator(false);
+    if (inpTeorik) inpTeorik.oninput = () => renderScoreCalculator(false);
+    if (inpPratik) inpPratik.oninput = () => renderScoreCalculator(false);
+    if (inpHedef) inpHedef.oninput = () => renderScoreCalculator(true);
+    if (inpOrt) {
+      inpOrt.oninput = () => {
+        const v = parseCalcOptional(inpOrt.value, 0, 100);
+        state.calcKurulOrt = v;
+        saveStore('calcKurulOrt', v);
+        renderScoreCalculator(v !== null);
+      };
+    }
+    if (btnSync) {
+      btnSync.addEventListener('click', () => {
+        state.calcKurulOrt = null;
+        saveStore('calcKurulOrt', null);
+        triggerHaptic('selection');
+        renderScoreCalculator(false);
+      });
+    }
   }
 
   // ==================== FOOD / CAFETERIA VIEW (LIVE) ====================
@@ -13309,6 +13557,8 @@ export function initInonuApp() {
       searchResultsEl.addEventListener('wheel', dismissSearchKeyboard, { passive: true });
     }
 
+    bindScoreCalculatorEvents();
+
     document.getElementById('btnCloseNoteModal').addEventListener('click', closeNoteModal);
     document.getElementById('noteModal').addEventListener('click', (e) => {
       if (e.target.id === 'noteModal') closeNoteModal();
@@ -16938,7 +17188,12 @@ export function initInonuApp() {
       if (state.activeTab === 'daily') renderDailyView();
     });
     window.addEventListener('inonu-score-formula-changed', () => {
+      syncCalculatorInputsFromState(false);
+      renderScoreCalculator();
       if (state.activeTab === 'info') renderInfoView();
+    });
+    window.addEventListener('inonu-modules-changed', () => {
+      renderScoreCalculator();
     });
     window.addEventListener('inonu-instructor-overrides-changed', () => {
       const instModal = document.getElementById('instructorModal');
