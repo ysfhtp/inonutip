@@ -13,6 +13,8 @@ const DB_BUNDLE_KEY = '_db/bundle.json';
 const DB_DIRECTORY_KEY = '_db/directory_students.json';
 const DB_STUDY_ROOMS_INDEX_KEY = '_db/study_rooms_index.json';
 const DB_QUOTA_TELEMETRY_KEY = '_db/quota_telemetry.json';
+const DB_PRESENCE_SESSIONS_KEY = '_db/presence_sessions_v1.json';
+const DB_BLOCKED_DEVICES_KEY = '_db/blocked_devices_v1.json';
 
 const CLOUDFLARE_FREE_LIMITS = {
   dailyWorkerRequests: 100_000,
@@ -187,6 +189,7 @@ const VALID_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
 const VALID_HEX32_RE = /^[a-f0-9]{32}$/;
 const VALID_HEX64_RE = /^[a-f0-9]{64}$/;
 const VALID_DATE_ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
+const VALID_IP_RE = /^[0-9a-fA-F:., %]{3,64}$/;
 
 const ADMIN_WRITE_COLLECTIONS = new Set([
   'announcements',
@@ -208,7 +211,7 @@ function corsHeaders() {
   return {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, X-Admin-Secret, Range',
+    'Access-Control-Allow-Headers': 'Content-Type, X-Admin-Secret, X-Device-Id, Range',
     'Access-Control-Expose-Headers': 'Content-Length, Content-Disposition, ETag',
   };
 }
@@ -476,10 +479,520 @@ async function parseJsonBody(request) {
   }
 }
 
+let cachedBlockedStore = null;
+let cachedBlockedStoreAtMs = 0;
+
+function getClientNetworkMeta(request) {
+  const cfIp = String(request.headers.get('CF-Connecting-IP') || '').trim();
+  const xff = String(request.headers.get('X-Forwarded-For') || '').split(',')[0].trim();
+  const rawIp = cfIp || xff || '';
+  const ip = VALID_IP_RE.test(rawIp) ? rawIp.slice(0, 64) : '';
+  const cf = request.cf && typeof request.cf === 'object' ? request.cf : {};
+  const city = String(cf.city || '').trim().slice(0, 60);
+  const region = String(cf.region || '').trim().slice(0, 60);
+  const country = String(cf.country || '').trim().slice(0, 12);
+  const isp = String(cf.asOrganization || '').trim().slice(0, 80);
+  const ua = String(request.headers.get('User-Agent') || '').trim().slice(0, 280);
+  const geoParts = [city, country].filter(Boolean);
+  return {
+    ip,
+    city,
+    region,
+    country,
+    geoLabel: geoParts.join(', '),
+    isp,
+    ua,
+  };
+}
+
+function getRequestDeviceId(request, reqUrl) {
+  const fromHdr = String(request.headers.get('X-Device-Id') || '').trim().toLowerCase();
+  if (VALID_HEX32_RE.test(fromHdr)) return fromHdr;
+  const fromQuery = String(reqUrl?.searchParams?.get('deviceId') || '').trim().toLowerCase();
+  if (VALID_HEX32_RE.test(fromQuery)) return fromQuery;
+  return '';
+}
+
+function pruneExpiredBlocks(raw, nowMs = Date.now()) {
+  const devices = {};
+  const ips = {};
+  const rawDevs = raw?.devices && typeof raw.devices === 'object' ? raw.devices : {};
+  const rawIps = raw?.ips && typeof raw.ips === 'object' ? raw.ips : {};
+  for (const [k, rule] of Object.entries(rawDevs)) {
+    if (!rule || typeof rule !== 'object' || !VALID_HEX32_RE.test(k)) continue;
+    const until = Number(rule.untilMs) || 0;
+    if (until > 0 && nowMs >= until) continue;
+    devices[k] = rule;
+  }
+  for (const [k, rule] of Object.entries(rawIps)) {
+    if (!rule || typeof rule !== 'object' || !VALID_IP_RE.test(k)) continue;
+    const until = Number(rule.untilMs) || 0;
+    if (until > 0 && nowMs >= until) continue;
+    ips[k] = rule;
+  }
+  return {
+    devices,
+    ips,
+    updatedAtMs: Number(raw?.updatedAtMs) || 0,
+  };
+}
+
+async function readBlockedDevices(bucket, force = false) {
+  const now = Date.now();
+  if (!force && cachedBlockedStore && now - cachedBlockedStoreAtMs < 5_000) {
+    return pruneExpiredBlocks(cachedBlockedStore, now);
+  }
+  const raw = await readJsonKey(bucket, DB_BLOCKED_DEVICES_KEY, { devices: {}, ips: {}, updatedAtMs: 0 });
+  const normalized = pruneExpiredBlocks(raw, now);
+  cachedBlockedStore = normalized;
+  cachedBlockedStoreAtMs = now;
+  return normalized;
+}
+
+async function writeBlockedDevices(bucket, data) {
+  const now = Date.now();
+  const payload = {
+    ...pruneExpiredBlocks(data, now),
+    updatedAtMs: now,
+  };
+  await writeJsonKey(bucket, DB_BLOCKED_DEVICES_KEY, payload);
+  cachedBlockedStore = payload;
+  cachedBlockedStoreAtMs = now;
+  return payload;
+}
+
+function evaluateDeviceBlock(blockedStore, deviceId, clientIp, nowMs = Date.now()) {
+  if (deviceId && blockedStore.devices[deviceId]) {
+    const rule = blockedStore.devices[deviceId];
+    const until = Number(rule.untilMs) || 0;
+    if (!until || nowMs < until) {
+      return {
+        blocked: true,
+        scope: 'device',
+        blockInfo: {
+          scope: 'device',
+          deviceId,
+          reason: String(rule.reason || '').slice(0, 240),
+          untilMs: until,
+          blockedAtMs: Number(rule.blockedAtMs) || 0,
+        },
+      };
+    }
+  }
+  if (clientIp && blockedStore.ips[clientIp]) {
+    const rule = blockedStore.ips[clientIp];
+    const until = Number(rule.untilMs) || 0;
+    if (!until || nowMs < until) {
+      return {
+        blocked: true,
+        scope: 'ip',
+        blockInfo: {
+          scope: 'ip',
+          ip: clientIp,
+          reason: String(rule.reason || '').slice(0, 240),
+          untilMs: until,
+          blockedAtMs: Number(rule.blockedAtMs) || 0,
+        },
+      };
+    }
+  }
+  return { blocked: false, scope: '', blockInfo: null };
+}
+
+async function readPresenceSessions(bucket) {
+  const raw = await readJsonKey(bucket, DB_PRESENCE_SESSIONS_KEY, null);
+  if (raw && typeof raw.sessions === 'object' && raw.sessions) {
+    return { sessions: raw.sessions, updatedAtMs: Number(raw.updatedAtMs) || 0 };
+  }
+  // One-time seamless seed from legacy study-rooms/sys_analytics_v1 if new store is empty
+  const legacy = await readJsonKey(bucket, studyRoomKey('sys_analytics_v1'), null);
+  const seeded = {};
+  if (legacy && legacy.members && typeof legacy.members === 'object') {
+    for (const [k, m] of Object.entries(legacy.members)) {
+      if (!m || typeof m !== 'object' || !VALID_HEX32_RE.test(k)) continue;
+      const lastSeen = Math.max(0, Math.floor(Number(m.updatedAtMs || m.lastSeenAtMs || 0)));
+      if (!lastSeen) continue;
+      seeded[k] = {
+        id: k,
+        personKey: String(m.personKey || `d_${k.slice(0, 24)}`).slice(0, 48),
+        role: m.role === 'admin' ? 'admin' : m.role === 'program_admin' ? 'program_admin' : m.role === 'student' ? 'student' : 'guest',
+        studentHash: String(m.studentHash || '').slice(0, 32),
+        studentName: String(m.studentName || '').slice(0, 100),
+        maskedId: String(m.maskedId || '').slice(0, 32),
+        last4: String(m.last4 || '').slice(0, 4),
+        prog: m.prog === 'en' ? 'en' : m.prog === 'tr' ? 'tr' : '',
+        mbu: String(m.mbu || '').slice(0, 8),
+        lab: String(m.lab || '').slice(0, 4),
+        platform: m.platform === 'ios' ? 'ios' : m.platform === 'android' ? 'android' : 'desktop',
+        deviceBrandModel: String(m.deviceBrandModel || '').slice(0, 120),
+        osVersion: String(m.osVersion || '').slice(0, 48),
+        browser: String(m.browser || '').slice(0, 64),
+        pwa: Boolean(m.pwa),
+        screen: String(m.screen || '').slice(0, 32),
+        lang: m.lang === 'en' ? 'en' : 'tr',
+        tab: String(m.tab || 'other').slice(0, 16),
+        deviceFp: String(m.deviceFp || '').slice(0, 32),
+        lastIp: '',
+        geoLabel: '',
+        isp: '',
+        ipHistory: [],
+        recentLogins: [],
+        userAgent: '',
+        firstSeenAtMs: Math.max(0, Math.floor(Number(m.firstSeenAtMs || lastSeen))),
+        sessionStartedAtMs: lastSeen,
+        lastSeenAtMs: lastSeen,
+        visitCount: Math.max(1, Math.floor(Number(m.visitCount) || 1)),
+      };
+    }
+  }
+  return { sessions: seeded, updatedAtMs: Date.now() };
+}
+
+async function writePresenceSessions(bucket, sessionsMap, blockedDevicesMap = {}) {
+  const now = Date.now();
+  const guestCutoff = now - 45 * 24 * 60 * 60 * 1000;
+  const studentCutoff = now - 120 * 24 * 60 * 60 * 1000;
+  const list = Object.values(sessionsMap || {}).filter((s) => {
+    if (!s || !VALID_HEX32_RE.test(String(s.id || ''))) return false;
+    if (blockedDevicesMap[s.id]) return true;
+    const cutoff = s.studentHash ? studentCutoff : guestCutoff;
+    return (Number(s.lastSeenAtMs) || 0) >= cutoff;
+  });
+  list.sort((a, b) => (Number(b.lastSeenAtMs) || 0) - (Number(a.lastSeenAtMs) || 0));
+  const kept = {};
+  for (const item of list.slice(0, 400)) {
+    kept[item.id] = item;
+  }
+  const payload = { sessions: kept, updatedAtMs: now };
+  await writeJsonKey(bucket, DB_PRESENCE_SESSIONS_KEY, payload);
+  return payload;
+}
+
+async function checkPublicWriteNotBlocked(request, env, reqUrl) {
+  const deviceId = getRequestDeviceId(request, reqUrl);
+  const net = getClientNetworkMeta(request);
+  const blockedStore = await readBlockedDevices(env.MY_BUCKET);
+  const match = evaluateDeviceBlock(blockedStore, deviceId, net.ip);
+  if (!match.blocked) return null;
+  if (await verifySecret(request, env)) return null;
+  return jsonResponse({ ok: false, error: 'DEVICE_BLOCKED', blockInfo: match.blockInfo }, 403);
+}
+
 async function handleStoreApi(request, env, reqUrl, subPath) {
   const bucket = env.MY_BUCKET;
   const method = request.method;
   const parts = subPath.split('/').filter(Boolean).map((p) => decodeURIComponent(p));
+
+  // ==================== PRESENCE SESSIONS & DEVICE BLOCKING ====================
+  // POST /api/store/presence/beat -> Record session heartbeat + capture real IP/geo/ISP + check block
+  if (method === 'POST' && parts.length === 2 && parts[0] === 'presence' && parts[1] === 'beat') {
+    const body = await parseJsonBody(request);
+    if (!body) return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
+    const deviceId = String(body.deviceId || getRequestDeviceId(request, reqUrl) || '').trim().toLowerCase();
+    if (!VALID_HEX32_RE.test(deviceId)) {
+      return jsonResponse({ ok: false, error: 'INVALID_DEVICE_ID' }, 400);
+    }
+    const now = Date.now();
+    const net = getClientNetworkMeta(request);
+    const blockedStore = await readBlockedDevices(bucket);
+    const blockMatch = evaluateDeviceBlock(blockedStore, deviceId, net.ip, now);
+    const isCallerAdmin = blockMatch.blocked ? await verifySecret(request, env) : false;
+    const isBlockedNow = blockMatch.blocked && !isCallerAdmin;
+
+    const sessionStore = await readPresenceSessions(bucket);
+    const sessions = sessionStore.sessions || {};
+    const prev = sessions[deviceId] || null;
+
+    const cleanRole =
+      body.role === 'admin'
+        ? 'admin'
+        : body.role === 'program_admin'
+          ? 'program_admin'
+          : body.role === 'student'
+            ? 'student'
+            : 'guest';
+    const studentHash = /^[a-f0-9]{16,64}$/.test(String(body.studentHash || '').trim().toLowerCase())
+      ? String(body.studentHash).trim().toLowerCase()
+      : '';
+    const studentName = String(body.studentName || '').trim().slice(0, 100);
+    const maskedId = String(body.maskedId || '').trim().slice(0, 32);
+    const last4 = String(body.last4 || '').replace(/[^0-9•]/g, '').slice(0, 6);
+    const prog = body.prog === 'en' ? 'en' : body.prog === 'tr' ? 'tr' : '';
+    const mbu = ['I', 'II', 'III', 'IV', 'V'].includes(String(body.mbu || '').toUpperCase())
+      ? String(body.mbu).toUpperCase()
+      : '';
+    const lab = body.lab === '1' || body.lab === '2' ? body.lab : '';
+    const platform = body.platform === 'ios' ? 'ios' : body.platform === 'android' ? 'android' : 'desktop';
+    const deviceBrandModel = String(body.deviceBrandModel || '').trim().slice(0, 120);
+    const osVersion = String(body.osVersion || '').trim().slice(0, 48);
+    const browser = String(body.browser || '').trim().slice(0, 64);
+    const screen = String(body.screen || '').trim().slice(0, 32);
+    const tab = String(body.tab || 'other').trim().slice(0, 16) || 'other';
+    const lang = body.lang === 'en' ? 'en' : 'tr';
+    const pwa = Boolean(body.pwa);
+    const deviceFp = String(body.deviceFp || '').trim().toLowerCase().slice(0, 32);
+    const personKey = /^[sd]_[a-f0-9]{16,32}$/.test(String(body.personKey || '').trim().toLowerCase())
+      ? String(body.personKey).trim().toLowerCase()
+      : `d_${deviceId.slice(0, 24)}`;
+
+    // Preserve prior identity when device briefly loads as guest OR switched accounts
+    const prevRecentLogins = Array.isArray(prev?.recentLogins) ? prev.recentLogins : [];
+    let recentLogins = prevRecentLogins.slice(0, 5);
+    if (studentHash && studentName) {
+      const filteredLogins = recentLogins.filter((l) => l && l.studentHash !== studentHash);
+      recentLogins = [
+        { studentHash, studentName, maskedId, role: cleanRole, atMs: now },
+        ...filteredLogins,
+      ].slice(0, 5);
+    }
+
+    const prevIpHistory = Array.isArray(prev?.ipHistory) ? prev.ipHistory : [];
+    let ipHistory = prevIpHistory.slice(0, 5);
+    if (net.ip) {
+      const restIps = ipHistory.filter((item) => item && item.ip !== net.ip);
+      ipHistory = [
+        {
+          ip: net.ip,
+          geoLabel: net.geoLabel,
+          isp: net.isp,
+          lastSeenAtMs: now,
+        },
+        ...restIps,
+      ].slice(0, 5);
+    }
+
+    const sessionStintGapMs = 20 * 60 * 1000;
+    const sessionStartedAtMs =
+      prev && now - (Number(prev.lastSeenAtMs) || 0) <= sessionStintGapMs
+        ? Number(prev.sessionStartedAtMs) || Number(prev.lastSeenAtMs) || now
+        : now;
+
+    const nothingImportantChanged =
+      prev &&
+      now - (Number(prev.lastSeenAtMs) || 0) < 45_000 &&
+      prev.lastIp === net.ip &&
+      prev.studentHash === studentHash &&
+      prev.role === cleanRole &&
+      prev.tab === tab &&
+      prev.prog === prog &&
+      prev.deviceBrandModel === deviceBrandModel &&
+      prev.browser === browser;
+
+    if (!nothingImportantChanged) {
+      sessions[deviceId] = {
+        id: deviceId,
+        personKey,
+        role: cleanRole,
+        studentHash,
+        studentName: studentName || (cleanRole === 'guest' && prev?.studentName ? '' : prev?.studentName || ''),
+        maskedId: maskedId || (cleanRole === 'guest' ? '' : prev?.maskedId || ''),
+        last4: last4 || (cleanRole === 'guest' ? '' : prev?.last4 || ''),
+        prog,
+        mbu,
+        lab,
+        platform,
+        deviceBrandModel,
+        osVersion,
+        browser,
+        pwa,
+        screen,
+        lang,
+        tab,
+        deviceFp,
+        lastIp: net.ip || prev?.lastIp || '',
+        geoLabel: net.geoLabel || prev?.geoLabel || '',
+        isp: net.isp || prev?.isp || '',
+        ipHistory,
+        recentLogins,
+        userAgent: net.ua || prev?.userAgent || '',
+        firstSeenAtMs: Math.min(Number(prev?.firstSeenAtMs) || now, Number(body.firstSeenAtMs) || now),
+        sessionStartedAtMs,
+        lastSeenAtMs: now,
+        visitCount: Math.max(Number(prev?.visitCount) || 0, Math.min(1_000_000, Math.floor(Number(body.visitCount) || 1))),
+        lastBlockedHitAtMs: isBlockedNow ? now : Number(prev?.lastBlockedHitAtMs) || 0,
+      };
+      await writePresenceSessions(bucket, sessions, blockedStore.devices);
+    }
+
+    return jsonResponse({
+      ok: true,
+      blocked: isBlockedNow,
+      blockInfo: isBlockedNow ? blockMatch.blockInfo : null,
+      serverTimeMs: now,
+    });
+  }
+
+  // GET /api/store/presence/status -> Lightweight block status check for current device/IP
+  if ((method === 'GET' || method === 'HEAD') && parts.length === 2 && parts[0] === 'presence' && parts[1] === 'status') {
+    if (method === 'HEAD') {
+      return new Response(null, { status: 200, headers: { 'Cache-Control': 'no-store', ...corsHeaders() } });
+    }
+    const deviceId = getRequestDeviceId(request, reqUrl);
+    const net = getClientNetworkMeta(request);
+    const blockedStore = await readBlockedDevices(bucket);
+    const blockMatch = evaluateDeviceBlock(blockedStore, deviceId, net.ip);
+    const isCallerAdmin = blockMatch.blocked ? await verifySecret(request, env) : false;
+    const isBlockedNow = blockMatch.blocked && !isCallerAdmin;
+    return jsonResponse({
+      ok: true,
+      blocked: isBlockedNow,
+      blockInfo: isBlockedNow ? blockMatch.blockInfo : null,
+      serverTimeMs: Date.now(),
+    });
+  }
+
+  // GET /api/store/presence/admin -> Admin-only detailed active + historical sessions + blocked rules
+  if (method === 'GET' && parts.length === 2 && parts[0] === 'presence' && parts[1] === 'admin') {
+    if (!(await verifySecret(request, env))) {
+      return jsonResponse({ ok: false, error: 'UNAUTHORIZED' }, 401);
+    }
+    const [sessionStore, blockedStore] = await Promise.all([
+      readPresenceSessions(bucket),
+      readBlockedDevices(bucket, true),
+    ]);
+    const sessions = Object.values(sessionStore.sessions || {}).sort(
+      (a, b) => (Number(b.lastSeenAtMs) || 0) - (Number(a.lastSeenAtMs) || 0),
+    );
+    return jsonResponse({
+      ok: true,
+      sessions,
+      blockedDevices: Object.values(blockedStore.devices || {}),
+      blockedIps: Object.values(blockedStore.ips || {}),
+      serverTimeMs: Date.now(),
+    });
+  }
+
+  // POST /api/store/presence/block -> Admin-only block/unblock device or IP
+  if (method === 'POST' && parts.length === 2 && parts[0] === 'presence' && parts[1] === 'block') {
+    if (!(await verifySecret(request, env))) {
+      return jsonResponse({ ok: false, error: 'UNAUTHORIZED' }, 401);
+    }
+    const body = await parseJsonBody(request);
+    if (!body) return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
+    const action = String(body.action || '').trim();
+    const deviceId = String(body.deviceId || '').trim().toLowerCase();
+    const ip = String(body.ip || '').trim();
+    const callerDeviceId = getRequestDeviceId(request, reqUrl);
+    const callerIp = getClientNetworkMeta(request).ip;
+    const blockedStore = await readBlockedDevices(bucket, true);
+    const now = Date.now();
+
+    if (action === 'block_device') {
+      if (!VALID_HEX32_RE.test(deviceId)) {
+        return jsonResponse({ ok: false, error: 'INVALID_DEVICE_ID' }, 400);
+      }
+      if (callerDeviceId && deviceId === callerDeviceId) {
+        return jsonResponse({ ok: false, error: 'SELF_BLOCK_PREVENTED' }, 400);
+      }
+      const untilMs = Math.max(0, Math.floor(Number(body.untilMs) || 0));
+      const reason = String(body.reason || '').trim().slice(0, 240);
+      const deviceLabel = String(body.deviceLabel || '').trim().slice(0, 120);
+      const lastStudentName = String(body.lastStudentName || '').trim().slice(0, 100);
+      const lastMaskedId = String(body.lastMaskedId || '').trim().slice(0, 32);
+      const targetIp = VALID_IP_RE.test(ip) ? ip : '';
+      const alsoBlockIp = Boolean(body.alsoBlockIp) && Boolean(targetIp) && targetIp !== callerIp;
+
+      blockedStore.devices[deviceId] = {
+        deviceId,
+        deviceLabel,
+        lastStudentName,
+        lastMaskedId,
+        lastIp: targetIp,
+        reason,
+        untilMs,
+        blockedAtMs: now,
+        blockedBy: String(body.actorName || 'Yönetici').trim().slice(0, 80),
+        linkedIp: alsoBlockIp ? targetIp : '',
+      };
+      if (alsoBlockIp && targetIp) {
+        blockedStore.ips[targetIp] = {
+          ip: targetIp,
+          reason,
+          untilMs,
+          blockedAtMs: now,
+          linkedDeviceId: deviceId,
+          blockedBy: String(body.actorName || 'Yönetici').trim().slice(0, 80),
+        };
+      }
+      const saved = await writeBlockedDevices(bucket, blockedStore);
+      return jsonResponse({
+        ok: true,
+        blockedDevices: Object.values(saved.devices),
+        blockedIps: Object.values(saved.ips),
+      });
+    }
+
+    if (action === 'unblock_device') {
+      if (!VALID_HEX32_RE.test(deviceId)) {
+        return jsonResponse({ ok: false, error: 'INVALID_DEVICE_ID' }, 400);
+      }
+      const existing = blockedStore.devices[deviceId];
+      delete blockedStore.devices[deviceId];
+      if (existing?.linkedIp && blockedStore.ips[existing.linkedIp]?.linkedDeviceId === deviceId) {
+        delete blockedStore.ips[existing.linkedIp];
+      }
+      if (body.alsoUnblockIp && VALID_IP_RE.test(ip)) {
+        delete blockedStore.ips[ip];
+      }
+      const saved = await writeBlockedDevices(bucket, blockedStore);
+      return jsonResponse({
+        ok: true,
+        blockedDevices: Object.values(saved.devices),
+        blockedIps: Object.values(saved.ips),
+      });
+    }
+
+    if (action === 'block_ip') {
+      if (!VALID_IP_RE.test(ip)) return jsonResponse({ ok: false, error: 'INVALID_IP' }, 400);
+      if (callerIp && ip === callerIp) {
+        return jsonResponse({ ok: false, error: 'SELF_BLOCK_PREVENTED' }, 400);
+      }
+      blockedStore.ips[ip] = {
+        ip,
+        reason: String(body.reason || '').trim().slice(0, 240),
+        untilMs: Math.max(0, Math.floor(Number(body.untilMs) || 0)),
+        blockedAtMs: now,
+        linkedDeviceId: VALID_HEX32_RE.test(deviceId) ? deviceId : '',
+        blockedBy: String(body.actorName || 'Yönetici').trim().slice(0, 80),
+      };
+      const saved = await writeBlockedDevices(bucket, blockedStore);
+      return jsonResponse({
+        ok: true,
+        blockedDevices: Object.values(saved.devices),
+        blockedIps: Object.values(saved.ips),
+      });
+    }
+
+    if (action === 'unblock_ip') {
+      if (!VALID_IP_RE.test(ip)) return jsonResponse({ ok: false, error: 'INVALID_IP' }, 400);
+      delete blockedStore.ips[ip];
+      const saved = await writeBlockedDevices(bucket, blockedStore);
+      return jsonResponse({
+        ok: true,
+        blockedDevices: Object.values(saved.devices),
+        blockedIps: Object.values(saved.ips),
+      });
+    }
+
+    return jsonResponse({ ok: false, error: 'INVALID_ACTION' }, 400);
+  }
+
+  // DELETE /api/store/presence/sessions/<deviceId> -> Admin-only delete a historical session record
+  if (method === 'DELETE' && parts.length === 3 && parts[0] === 'presence' && parts[1] === 'sessions') {
+    if (!(await verifySecret(request, env))) {
+      return jsonResponse({ ok: false, error: 'UNAUTHORIZED' }, 401);
+    }
+    const deviceId = String(parts[2] || '').trim().toLowerCase();
+    if (!VALID_HEX32_RE.test(deviceId)) {
+      return jsonResponse({ ok: false, error: 'INVALID_DEVICE_ID' }, 400);
+    }
+    const sessionStore = await readPresenceSessions(bucket);
+    const sessions = sessionStore.sessions || {};
+    delete sessions[deviceId];
+    const blockedStore = await readBlockedDevices(bucket);
+    await writePresenceSessions(bucket, sessions, blockedStore.devices);
+    return jsonResponse({ ok: true, deleted: deviceId });
+  }
 
   // GET /api/store/quota -> live daily & monthly usage + exact R2 storage scan
   if ((method === 'GET' || method === 'HEAD') && parts.length === 1 && parts[0] === 'quota') {
@@ -514,17 +1027,32 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
     });
   }
 
-  // GET /api/store/snapshot -> single request for entire shared app state + materials
+  // GET /api/store/snapshot -> single request for entire shared app state + materials (with server-side device block check)
   if ((method === 'GET' || method === 'HEAD') && parts.length === 1 && parts[0] === 'snapshot') {
+    if (method === 'HEAD') {
+      return new Response(null, { status: 200, headers: { 'Cache-Control': 'no-store', ...corsHeaders() } });
+    }
+    const deviceId = getRequestDeviceId(request, reqUrl);
+    const clientIp = getClientNetworkMeta(request).ip;
+    const blockedStore = await readBlockedDevices(bucket);
+    const blockMatch = evaluateDeviceBlock(blockedStore, deviceId, clientIp);
+    if (blockMatch.blocked && !(await verifySecret(request, env))) {
+      return jsonResponse({
+        ok: true,
+        blocked: true,
+        blockInfo: blockMatch.blockInfo,
+        bundle: createEmptyBundle(),
+        materials: { items: [], deletedIds: [], updatedAtMs: 0 },
+        serverTimeMs: Date.now(),
+      });
+    }
     const [bundle, materials] = await Promise.all([
       readBundle(bucket),
       readMaterialsIndex(bucket),
     ]);
-    if (method === 'HEAD') {
-      return new Response(null, { status: 200, headers: { 'Cache-Control': 'no-store', ...corsHeaders() } });
-    }
     return jsonResponse({
       ok: true,
+      blocked: false,
       bundle,
       materials,
       serverTimeMs: Date.now(),
@@ -631,6 +1159,8 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
 
   // PUT /api/store/prefs/<cloudKey> (Student)
   if (method === 'PUT' && parts.length === 2 && parts[0] === 'prefs') {
+    const blockedResp = await checkPublicWriteNotBlocked(request, env, reqUrl);
+    if (blockedResp) return blockedResp;
     const cloudKey = parts[1].toLowerCase();
     if (!VALID_HEX64_RE.test(cloudKey)) {
       return jsonResponse({ ok: false, error: 'INVALID_CLOUD_KEY' }, 400);
@@ -651,6 +1181,8 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
 
   // POST /api/store/studentFeedback (Public student submission)
   if (method === 'POST' && parts.length === 1 && parts[0] === 'studentFeedback') {
+    const blockedResp = await checkPublicWriteNotBlocked(request, env, reqUrl);
+    if (blockedResp) return blockedResp;
     const body = await parseJsonBody(request);
     if (!body) return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
     const id = String(body.id || '').trim();
@@ -686,6 +1218,8 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
 
   // POST /api/store/poll-vote/<pollId> (Public student vote)
   if (method === 'POST' && parts.length === 2 && parts[0] === 'poll-vote') {
+    const blockedResp = await checkPublicWriteNotBlocked(request, env, reqUrl);
+    if (blockedResp) return blockedResp;
     const pollId = parts[1];
     if (!VALID_ID_RE.test(pollId)) {
       return jsonResponse({ ok: false, error: 'INVALID_POLL_ID' }, 400);
@@ -715,6 +1249,8 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
 
   // POST /api/store/food-rate/<dateIso> (Public student cafeteria rating)
   if (method === 'POST' && parts.length === 2 && parts[0] === 'food-rate') {
+    const blockedResp = await checkPublicWriteNotBlocked(request, env, reqUrl);
+    if (blockedResp) return blockedResp;
     const dateIso = parts[1];
     if (!VALID_DATE_ISO_RE.test(dateIso)) {
       return jsonResponse({ ok: false, error: 'INVALID_DATE' }, 400);
@@ -767,6 +1303,8 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
 
   // POST /api/store/read-stat/<statId> (Public read stat increment)
   if (method === 'POST' && parts.length === 2 && parts[0] === 'read-stat') {
+    const blockedResp = await checkPublicWriteNotBlocked(request, env, reqUrl);
+    if (blockedResp) return blockedResp;
     const statId = parts[1];
     if (!VALID_ID_RE.test(statId)) {
       return jsonResponse({ ok: false, error: 'INVALID_STAT_ID' }, 400);
@@ -789,6 +1327,8 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
 
   // PUT /api/store/campusSpots/<spotId> (Public campus spot report)
   if (method === 'PUT' && parts.length === 2 && parts[0] === 'campusSpots') {
+    const blockedResp = await checkPublicWriteNotBlocked(request, env, reqUrl);
+    if (blockedResp) return blockedResp;
     const spotId = parts[1];
     if (!VALID_ID_RE.test(spotId)) {
       return jsonResponse({ ok: false, error: 'INVALID_SPOT_ID' }, 400);
@@ -861,6 +1401,9 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
   if ((method === 'GET' || method === 'HEAD') && parts.length === 2 && parts[0] === 'study-rooms') {
     const roomId = parts[1];
     if (!VALID_ID_RE.test(roomId)) return jsonResponse({ ok: false, error: 'INVALID_ROOM_ID' }, 400);
+    if (roomId === 'sys_analytics_v1' && !(await verifySecret(request, env))) {
+      return jsonResponse({ ok: false, error: 'UNAUTHORIZED' }, 401);
+    }
     const state = await readJsonKey(bucket, studyRoomKey(roomId), null);
     if (method === 'HEAD') {
       return new Response(null, { status: state ? 200 : 404, headers: { 'Cache-Control': 'no-store', ...corsHeaders() } });
@@ -879,6 +1422,8 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
 
   // PUT /api/store/study-rooms/<roomId> (Create or update room)
   if (method === 'PUT' && parts.length === 2 && parts[0] === 'study-rooms') {
+    const blockedResp = await checkPublicWriteNotBlocked(request, env, reqUrl);
+    if (blockedResp) return blockedResp;
     const roomId = parts[1];
     if (!VALID_ID_RE.test(roomId)) return jsonResponse({ ok: false, error: 'INVALID_ROOM_ID' }, 400);
     const body = await parseJsonBody(request);
@@ -934,6 +1479,8 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
 
   // PUT /api/store/study-rooms/<roomId>/members/<memberKey>
   if (method === 'PUT' && parts.length === 4 && parts[0] === 'study-rooms' && parts[2] === 'members') {
+    const blockedResp = await checkPublicWriteNotBlocked(request, env, reqUrl);
+    if (blockedResp) return blockedResp;
     const roomId = parts[1];
     const memberKey = parts[3].toLowerCase();
     if (!VALID_ID_RE.test(roomId) || !VALID_HEX32_RE.test(memberKey)) {
@@ -1001,6 +1548,8 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
 
   // POST /api/store/study-rooms/<roomId>/reactions
   if (method === 'POST' && parts.length === 3 && parts[0] === 'study-rooms' && parts[2] === 'reactions') {
+    const blockedResp = await checkPublicWriteNotBlocked(request, env, reqUrl);
+    if (blockedResp) return blockedResp;
     const roomId = parts[1];
     if (!VALID_ID_RE.test(roomId)) return jsonResponse({ ok: false, error: 'INVALID_ROOM_ID' }, 400);
     const body = await parseJsonBody(request);

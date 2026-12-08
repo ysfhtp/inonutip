@@ -1,5 +1,10 @@
+import {
+  getLocalVisitorDeviceId,
+  getServerDeviceBlockState,
+} from '../firebaseSync.ts';
 import { getBridge } from './bridge.ts';
 import {
+  getBlockedDeviceFallback,
   getLiveStore,
   getMaintenanceStatus,
   getStudentAdminMeta,
@@ -7,6 +12,7 @@ import {
   isStudentCurrentlyRestricted,
   subscribeLiveStore,
 } from './liveStore.ts';
+import { checkDeviceBlockStatusNow } from './presenceAnalytics.ts';
 import { hashStudentId, isAdminStudentId, normalizeStudentId } from '../studentAllowlist.ts';
 
 let initialized = false;
@@ -131,6 +137,147 @@ export function initMaintenanceGate(): void {
   document.getElementById('btnRestrictLogout')?.addEventListener('click', () => {
     getBridge()?.triggerHaptic('selection');
     getBridge()?.logoutSession?.();
+  });
+
+  // 1c) Device / IP Block Overlay (blocks ONLY this phone/device — never the student's account on other devices)
+  const devBlockOverlay = document.createElement('div');
+  devBlockOverlay.id = 'deviceBlockedOverlay';
+  devBlockOverlay.className = 'maint-overlay hidden';
+  devBlockOverlay.setAttribute('aria-hidden', 'true');
+  devBlockOverlay.innerHTML = `
+    <div id="deviceBlockCard" class="maint-card ios-glass" role="dialog" aria-modal="true" aria-labelledby="deviceBlockTitle">
+      <button id="deviceBlockSecretIcon" type="button" class="maint-icon-wrap !text-rose-600 dark:!text-rose-400" aria-label="Cihaz erişim durumu">
+        <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"/>
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 4l16 16"/>
+        </svg>
+      </button>
+      <div class="maint-status-pill !text-rose-700 dark:!text-rose-300">
+        <span id="deviceBlockStatusPill">Cihaz Erişimi Engellendi</span>
+      </div>
+      <h2 id="deviceBlockTitle" class="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight mt-2">Bu Cihazın Erişimi Engellendi</h2>
+      <p id="deviceBlockMessage" class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed mt-2 max-w-sm mx-auto">Bu cihazın uygulamaya bağlantısı yönetici tarafından durdurulmuştur.</p>
+      <p id="deviceBlockAccountNote" class="text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-snug mt-2 max-w-xs mx-auto">Hesabınız kısıtlanmamıştır; başka bir cihazdan giriş yapmaya devam edebilirsiniz.</p>
+
+      <div id="deviceBlockCountdownWrap" class="hidden mt-3.5 px-3.5 py-2.5 rounded-2xl ios-pill-control text-center space-y-1 max-w-xs mx-auto">
+        <span id="deviceBlockCountdownLabel" class="block text-[10px] font-bold uppercase tracking-wider text-rose-700 dark:text-rose-300">Engel Bitişine Kalan</span>
+        <div id="deviceBlockCountdownValue" class="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white tabular-nums tracking-tight">00:00:00</div>
+        <span id="deviceBlockCountdownTarget" class="block text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums"></span>
+      </div>
+
+      <div class="mt-4 flex items-center justify-center gap-2">
+        <button id="btnDeviceBlockRecheck" type="button" class="ios-press px-5 py-2.5 rounded-2xl ios-pill-control text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100">Durumu Kontrol Et</button>
+      </div>
+
+      <!-- Super Admin emergency bypass ONLY (5 taps on icon) -->
+      <form id="deviceBlockAdminForm" class="maint-secret-box hidden" novalidate>
+        <div class="flex items-center justify-between gap-2 mb-2">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-rose-700 dark:text-rose-300">Yönetici Doğrulaması</span>
+          <button id="btnDevBlockFormClose" type="button" class="text-[11px] font-semibold text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">Gizle</button>
+        </div>
+        <div class="space-y-2">
+          <input id="devBlockAdminIdInput" type="text" inputmode="numeric" autocomplete="off" maxlength="20" placeholder="Yönetici Numarası" class="w-full ios-pill-control rounded-2xl px-3.5 py-2 text-xs sm:text-sm font-semibold text-center text-slate-900 dark:text-white placeholder:text-slate-400" />
+          <input id="devBlockAdminPwdInput" type="password" autocomplete="current-password" placeholder="Yönetici Şifresi" class="w-full ios-pill-control rounded-2xl px-3.5 py-2 text-xs sm:text-sm font-semibold text-center text-slate-900 dark:text-white placeholder:text-slate-400" />
+        </div>
+        <p id="devBlockAdminError" class="hidden text-[11px] font-semibold text-rose-600 dark:text-rose-400 mt-2"></p>
+        <button id="btnDevBlockAdminSubmit" type="submit" class="mt-3 ios-press vibrant-cta-btn w-full py-2.5 rounded-2xl text-xs sm:text-sm font-bold">Yönetici Girişi</button>
+      </form>
+    </div>
+  `;
+  document.body.appendChild(devBlockOverlay);
+  const devBlockCard = document.getElementById('deviceBlockCard')!;
+  const devBlockIcon = document.getElementById('deviceBlockSecretIcon')!;
+  const devBlockPillEl = document.getElementById('deviceBlockStatusPill')!;
+  const devBlockTitleEl = document.getElementById('deviceBlockTitle')!;
+  const devBlockMsgEl = document.getElementById('deviceBlockMessage')!;
+  const devBlockAccountNoteEl = document.getElementById('deviceBlockAccountNote')!;
+  const devBlockCountdownWrap = document.getElementById('deviceBlockCountdownWrap')!;
+  const devBlockCountdownLabel = document.getElementById('deviceBlockCountdownLabel')!;
+  const devBlockCountdownVal = document.getElementById('deviceBlockCountdownValue')!;
+  const devBlockCountdownTarget = document.getElementById('deviceBlockCountdownTarget')!;
+  const devBlockRecheckBtn = document.getElementById('btnDeviceBlockRecheck') as HTMLButtonElement;
+  const devBlockAdminForm = document.getElementById('deviceBlockAdminForm') as HTMLFormElement;
+  const devBlockAdminIdInp = document.getElementById('devBlockAdminIdInput') as HTMLInputElement;
+  const devBlockAdminPwdInp = document.getElementById('devBlockAdminPwdInput') as HTMLInputElement;
+  const devBlockAdminErr = document.getElementById('devBlockAdminError')!;
+  const devBlockAdminSubmitBtn = document.getElementById('btnDevBlockAdminSubmit') as HTMLButtonElement;
+
+  let devTapCount = 0;
+  let devLastTapMs = 0;
+  devBlockIcon.addEventListener('click', () => {
+    const now = Date.now();
+    if (now - devLastTapMs > 2800) devTapCount = 0;
+    devLastTapMs = now;
+    devTapCount += 1;
+    if (devTapCount >= 5) {
+      devTapCount = 0;
+      const show = devBlockAdminForm.classList.contains('hidden');
+      devBlockAdminForm.classList.toggle('hidden', !show);
+      devBlockAdminErr.classList.add('hidden');
+      if (show) {
+        setTimeout(() => devBlockAdminIdInp.focus(), 60);
+      }
+    }
+  });
+  document.getElementById('btnDevBlockFormClose')?.addEventListener('click', () => {
+    devBlockAdminForm.classList.add('hidden');
+    devBlockAdminErr.classList.add('hidden');
+    devBlockAdminIdInp.value = '';
+    devBlockAdminPwdInp.value = '';
+  });
+  devBlockAdminForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const bridge = getBridge();
+    const cleaned = normalizeStudentId(devBlockAdminIdInp.value);
+    const pwd = devBlockAdminPwdInp.value;
+    if (!cleaned || !isAdminStudentId(cleaned)) {
+      devBlockAdminErr.textContent = 'Bu cihaz engelli olduğu için sadece Yönetici hesabı giriş yapabilir.';
+      devBlockAdminErr.classList.remove('hidden');
+      devBlockCard.classList.remove('ios-shake');
+      void devBlockCard.offsetWidth;
+      devBlockCard.classList.add('ios-shake');
+      return;
+    }
+    if (!pwd) {
+      devBlockAdminErr.textContent = 'Yönetici şifresini girin.';
+      devBlockAdminErr.classList.remove('hidden');
+      return;
+    }
+    devBlockAdminSubmitBtn.disabled = true;
+    try {
+      const res = await bridge?.loginWithStudentId(cleaned, pwd);
+      if (!res || !res.ok) {
+        devBlockAdminErr.textContent = res?.error || 'Yönetici doğrulaması başarısız.';
+        devBlockAdminErr.classList.remove('hidden');
+        devBlockAdminPwdInp.value = '';
+        return;
+      }
+      devBlockAdminForm.classList.add('hidden');
+      devBlockAdminIdInp.value = '';
+      devBlockAdminPwdInp.value = '';
+      bridge?.triggerHaptic('success');
+      bridge?.showToast('Yönetici erişimi doğrulandı.');
+      syncMaintenanceUI();
+    } finally {
+      devBlockAdminSubmitBtn.disabled = false;
+    }
+  });
+  devBlockRecheckBtn.addEventListener('click', async () => {
+    const bridge = getBridge();
+    const isEn = bridge?.getState().lang === 'en';
+    devBlockRecheckBtn.disabled = true;
+    bridge?.triggerHaptic('selection');
+    try {
+      const stillBlocked = await checkDeviceBlockStatusNow();
+      syncMaintenanceUI();
+      if (!stillBlocked) {
+        bridge?.showToast(isEn ? 'Device access restored.' : 'Cihaz erişimi tekrar açıldı.');
+      } else {
+        bridge?.showToast(isEn ? 'This device is still blocked.' : 'Bu cihazın engeli hâlâ devam ediyor.');
+      }
+    } finally {
+      devBlockRecheckBtn.disabled = false;
+    }
   });
 
   // 2) Subtle Admin indicator banner inside app when Maintenance Mode is active (so Admin remembers it's ON)
@@ -298,14 +445,30 @@ export function initMaintenanceGate(): void {
     const blocked = isActiveNow && !allowed;
 
     const session = bridge?.getSession();
+    const devServerBlock = getServerDeviceBlockState();
+    const devFallbackBlock = getBlockedDeviceFallback(getLocalVisitorDeviceId());
+    const activeDevBlock = devServerBlock.blocked
+      ? devServerBlock.blockInfo
+      : devFallbackBlock
+        ? {
+            scope: 'device',
+            reason: devFallbackBlock.reason,
+            untilMs: devFallbackBlock.untilMs,
+            blockedAtMs: devFallbackBlock.blockedAtMs,
+          }
+        : null;
+    const isDeviceBlocked = Boolean(!session?.isAdmin && activeDevBlock);
+    const devBlockUntilMs = Number(activeDevBlock?.untilMs) || 0;
+
     const studentMeta = session && !session.isAdmin && session.hash ? getStudentAdminMeta(session.hash) : null;
     const isRestrictedStudent = Boolean(studentMeta && isStudentCurrentlyRestricted(studentMeta, now));
-    const anyBlocked = blocked || isRestrictedStudent;
+    const anyBlocked = blocked || isRestrictedStudent || isDeviceBlocked;
 
-    // Keep 1-second timer running whenever maintenance or student restriction has a countdown
+    // Keep 1-second timer running whenever maintenance, device block, or student restriction has a countdown
     const needsTick =
       (status === 'scheduled' && maintenance.startAtMs > now) ||
       (status === 'active' && maintenance.endAtMs > now) ||
+      (isDeviceBlocked && devBlockUntilMs > now) ||
       (isRestrictedStudent && Boolean(studentMeta && studentMeta.restrictedUntilMs > now));
     ensureScheduleTicker(needsTick);
 
@@ -334,8 +497,58 @@ export function initMaintenanceGate(): void {
       countdownWrap.classList.add('hidden');
     }
 
+    // Update Device / IP Block Overlay (takes precedence over student restriction when device is blocked)
+    if (isDeviceBlocked && activeDevBlock) {
+      const isIpScope = activeDevBlock.scope === 'ip';
+      devBlockPillEl.textContent = isEn
+        ? isIpScope ? 'Network Access Blocked' : 'Device Access Blocked'
+        : isIpScope ? 'Cihaz / Ağ Engellendi' : 'Cihaz Erişimi Engellendi';
+      devBlockTitleEl.textContent = isEn
+        ? 'Access Blocked on This Device'
+        : 'Bu Cihazın Erişimi Engellendi';
+      devBlockMsgEl.textContent =
+        activeDevBlock.reason ||
+        (isEn
+          ? 'This device has been blocked from connecting to the app by the administrator.'
+          : 'Bu cihazın uygulamaya bağlanması yönetici tarafından engellenmiştir.');
+      devBlockAccountNoteEl.textContent = isEn
+        ? 'Your student account is not restricted; you can still sign in from another device.'
+        : 'Öğrenci hesabınız kısıtlanmamıştır; başka bir cihazdan bağlanmaya devam edebilirsiniz.';
+      devBlockRecheckBtn.textContent = isEn ? 'Check Status' : 'Durumu Kontrol Et';
+
+      if (devBlockUntilMs > now) {
+        devBlockCountdownWrap.classList.remove('hidden');
+        devBlockCountdownLabel.textContent = isEn ? 'Time Remaining' : 'Engel Bitişine Kalan';
+        devBlockCountdownVal.textContent = formatRemainingClock(devBlockUntilMs - now);
+        devBlockCountdownTarget.textContent = isEn
+          ? `Ends at ${formatShortDate(devBlockUntilMs)}`
+          : `Bitiş: ${formatShortDate(devBlockUntilMs)}`;
+      } else {
+        devBlockCountdownWrap.classList.add('hidden');
+      }
+
+      if (devBlockOverlay.classList.contains('hidden')) {
+        devBlockOverlay.classList.remove('hidden');
+        devBlockOverlay.setAttribute('aria-hidden', 'false');
+        requestAnimationFrame(() => devBlockOverlay.classList.add('is-open'));
+      } else if (!devBlockOverlay.classList.contains('is-open')) {
+        devBlockOverlay.setAttribute('aria-hidden', 'false');
+        requestAnimationFrame(() => devBlockOverlay.classList.add('is-open'));
+      }
+    } else if (!devBlockOverlay.classList.contains('hidden') && devBlockOverlay.classList.contains('is-open')) {
+      devBlockOverlay.classList.remove('is-open');
+      devBlockOverlay.setAttribute('aria-hidden', 'true');
+      devBlockAdminForm.classList.add('hidden');
+      window.setTimeout(() => {
+        if (!devBlockOverlay.classList.contains('is-open')) {
+          devBlockOverlay.classList.add('hidden');
+          bridge?.syncModalScrollLock();
+        }
+      }, 230);
+    }
+
     // Update Student Restriction Overlay
-    const showRestrictOverlay = isRestrictedStudent && !blocked;
+    const showRestrictOverlay = isRestrictedStudent && !blocked && !isDeviceBlocked;
     if (showRestrictOverlay && studentMeta) {
       restrictPillEl.textContent = isEn ? 'Account Restricted' : 'Erişim Kısıtlaması';
       restrictTitleEl.textContent = isEn
@@ -382,7 +595,7 @@ export function initMaintenanceGate(): void {
       if (el) el.classList.toggle('maint-hidden-shell', anyBlocked);
     });
 
-    if (blocked) {
+    if (blocked && !isDeviceBlocked) {
       if (overlay.classList.contains('hidden')) {
         overlay.classList.remove('hidden');
         overlay.setAttribute('aria-hidden', 'false');
@@ -404,7 +617,7 @@ export function initMaintenanceGate(): void {
           }
         }, 230);
       }
-      if (showRestrictOverlay) bridge?.syncModalScrollLock();
+      if (showRestrictOverlay || isDeviceBlocked) bridge?.syncModalScrollLock();
     }
 
     // Show subtle top notice for Admin / whitelisted user while Maintenance Mode is active or scheduled
@@ -538,5 +751,6 @@ export function initMaintenanceGate(): void {
 
   subscribeLiveStore(syncMaintenanceUI);
   window.addEventListener('inonu-ui-sync', syncMaintenanceUI);
+  window.addEventListener('inonu-device-block-changed', syncMaintenanceUI);
   syncMaintenanceUI();
 }

@@ -264,6 +264,105 @@ function normalizeBundle(raw: unknown): CloudStoreBundle {
   };
 }
 
+export interface DeviceBlockInfo {
+  scope: 'device' | 'ip' | string;
+  deviceId?: string;
+  ip?: string;
+  reason?: string;
+  untilMs?: number;
+  blockedAtMs?: number;
+}
+
+const VISITOR_UID_LS_KEY = 'inonu_visitor_uid_v1';
+const DEVICE_BLOCK_CACHE_LS_KEY = 'inonu_dev_block_cache_v1';
+let fallbackVisitorDeviceId = '';
+
+export function getLocalVisitorDeviceId(): string {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const existing = (localStorage.getItem(VISITOR_UID_LS_KEY) || '').trim().toLowerCase();
+      if (/^[a-f0-9]{32}$/.test(existing)) return existing;
+      const bytes = new Uint8Array(16);
+      if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+        crypto.getRandomValues(bytes);
+      } else {
+        for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+      }
+      const created = Array.from(bytes).map((b) => b.toString(16).padStart(2, '0')).join('');
+      localStorage.setItem(VISITOR_UID_LS_KEY, created);
+      return created;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  if (!fallbackVisitorDeviceId) {
+    const bytes = new Uint8Array(16);
+    if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+      crypto.getRandomValues(bytes);
+    } else {
+      for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+    }
+    fallbackVisitorDeviceId = Array.from(bytes).map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  return fallbackVisitorDeviceId;
+}
+
+let serverDeviceBlockState: { blocked: boolean; blockInfo: DeviceBlockInfo | null } = (() => {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(DEVICE_BLOCK_CACHE_LS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { blocked?: boolean; blockInfo?: DeviceBlockInfo | null };
+        if (parsed?.blocked && parsed.blockInfo) {
+          const until = Number(parsed.blockInfo.untilMs) || 0;
+          if (!until || Date.now() < until) {
+            return { blocked: true, blockInfo: parsed.blockInfo };
+          }
+          localStorage.removeItem(DEVICE_BLOCK_CACHE_LS_KEY);
+        }
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return { blocked: false, blockInfo: null };
+})();
+
+export function getServerDeviceBlockState(): { blocked: boolean; blockInfo: DeviceBlockInfo | null } {
+  const until = Number(serverDeviceBlockState.blockInfo?.untilMs) || 0;
+  if (serverDeviceBlockState.blocked && until > 0 && Date.now() >= until) {
+    setServerDeviceBlockState(false, null);
+  }
+  return serverDeviceBlockState;
+}
+
+export function setServerDeviceBlockState(blocked: boolean, blockInfo: DeviceBlockInfo | null): void {
+  const prevBlocked = serverDeviceBlockState.blocked;
+  const prevReason = serverDeviceBlockState.blockInfo?.reason || '';
+  const prevUntil = serverDeviceBlockState.blockInfo?.untilMs || 0;
+  const nextInfo = blocked ? blockInfo || { scope: 'device', reason: '', untilMs: 0, blockedAtMs: Date.now() } : null;
+  serverDeviceBlockState = { blocked: Boolean(blocked), blockInfo: nextInfo };
+  try {
+    if (typeof localStorage !== 'undefined') {
+      if (blocked && nextInfo) {
+        localStorage.setItem(DEVICE_BLOCK_CACHE_LS_KEY, JSON.stringify(serverDeviceBlockState));
+      } else {
+        localStorage.removeItem(DEVICE_BLOCK_CACHE_LS_KEY);
+      }
+    }
+  } catch {
+    // ignore
+  }
+  if (
+    typeof window !== 'undefined' &&
+    (prevBlocked !== serverDeviceBlockState.blocked ||
+      prevReason !== (nextInfo?.reason || '') ||
+      prevUntil !== (nextInfo?.untilMs || 0))
+  ) {
+    window.dispatchEvent(new CustomEvent('inonu-device-block-changed', { detail: serverDeviceBlockState }));
+  }
+}
+
 export async function cfStoreRequest<T = Record<string, unknown>>(
   subPath: string,
   options?: {
@@ -272,12 +371,17 @@ export async function cfStoreRequest<T = Record<string, unknown>>(
     admin?: boolean;
     adminSecret?: string;
     timeoutMs?: number;
+    silentNotFound?: boolean;
   },
 ): Promise<{ ok: boolean; status: number; data: T | null }> {
   const method = options?.method || 'GET';
   const cleanSub = subPath.replace(/^\/+/, '');
   const url = `${CLOUDFLARE_STORE_BASE_URL}api/store/${cleanSub}`;
   const headers: Record<string, string> = {};
+  const devId = getLocalVisitorDeviceId();
+  if (devId) {
+    headers['X-Device-Id'] = devId;
+  }
   if (options?.body !== undefined) {
     headers['Content-Type'] = 'application/json';
   }
@@ -302,12 +406,23 @@ export async function cfStoreRequest<T = Record<string, unknown>>(
       body: options?.body !== undefined ? JSON.stringify(options.body) : undefined,
       signal: controller?.signal,
     });
-    const data = (await resp.json().catch(() => null)) as (T & { ok?: boolean; error?: string; message?: string }) | null;
+    const data = (await resp.json().catch(() => null)) as (T & {
+      ok?: boolean;
+      error?: string;
+      message?: string;
+      blocked?: boolean;
+      blockInfo?: DeviceBlockInfo | null;
+    }) | null;
     const isOk = resp.ok && Boolean(data && data.ok !== false);
     if (options?.admin) {
       lastCloudAdminWriteStatus = resp.status;
     }
-    if (!isOk) {
+    if (resp.status === 403 && data?.error === 'DEVICE_BLOCKED') {
+      setServerDeviceBlockState(true, data.blockInfo || null);
+    } else if (data && typeof data.blocked === 'boolean') {
+      setServerDeviceBlockState(data.blocked, data.blocked ? data.blockInfo || null : null);
+    }
+    if (!isOk && !(options?.silentNotFound && resp.status === 404)) {
       reportAppError({
         source: 'Cloudflare Store',
         action: !resp.ok ? `Bulut HTTP Hatası (${method} ${cleanSub})` : `Bulut İşlemi Reddedildi (${method} ${cleanSub})`,
@@ -450,12 +565,21 @@ export async function fetchCloudSnapshot(force = false): Promise<CloudStoreSnaps
     try {
       const res = await cfStoreRequest<{
         ok?: boolean;
+        blocked?: boolean;
+        blockInfo?: DeviceBlockInfo | null;
         bundle?: unknown;
         materials?: { items?: Record<string, unknown>[]; deletedIds?: string[]; updatedAtMs?: number };
         serverTimeMs?: number;
       }>('snapshot', { method: 'GET' });
       if (!res.ok || !res.data) {
         return cachedSnapshot;
+      }
+      if (res.data.blocked) {
+        setServerDeviceBlockState(true, res.data.blockInfo || null);
+        return cachedSnapshot;
+      }
+      if (res.data.blocked === false) {
+        setServerDeviceBlockState(false, null);
       }
       // If a local admin write occurred while this GET was in flight, never overwrite with the stale response
       if (lastLocalMutationAt > reqStartedAt && cachedSnapshot) {

@@ -1,18 +1,84 @@
-import { cfStoreRequest } from '../firebaseSync.ts';
+import {
+  cfStoreRequest,
+  getLocalVisitorDeviceId,
+  refreshCloudSnapshot,
+} from '../firebaseSync.ts';
 import { getBridge } from './bridge.ts';
+import {
+  getBlockedDeviceFallback,
+  getLiveStore,
+  saveBlockedDevicesFallback,
+  type BlockedDeviceFallback,
+} from './liveStore.ts';
+
+export interface SessionLoginEntry {
+  studentHash: string;
+  studentName: string;
+  maskedId: string;
+  role: 'guest' | 'student' | 'program_admin' | 'admin';
+  atMs: number;
+}
+
+export interface SessionIpEntry {
+  ip: string;
+  geoLabel: string;
+  isp: string;
+  lastSeenAtMs: number;
+}
 
 export interface AppVisitorDoc {
   id: string;
   personKey: string;
   prog: '' | 'tr' | 'en';
-  role: 'guest' | 'student' | 'admin';
+  role: 'guest' | 'student' | 'program_admin' | 'admin';
+  studentHash: string;
+  studentName: string;
+  maskedId: string;
+  last4: string;
+  mbu: string;
+  lab: string;
   platform: 'ios' | 'android' | 'desktop';
+  deviceBrandModel: string;
+  osVersion: string;
+  browser: string;
   pwa: boolean;
+  screen: string;
   lang: 'tr' | 'en';
   tab: 'daily' | 'weekly' | 'food' | 'info' | 'other';
+  deviceFp: string;
+  lastIp: string;
+  geoLabel: string;
+  isp: string;
+  ipHistory: SessionIpEntry[];
+  recentLogins: SessionLoginEntry[];
+  userAgent: string;
   firstSeenAtMs: number;
+  sessionStartedAtMs: number;
   lastSeenAtMs: number;
   visitCount: number;
+  lastBlockedHitAtMs: number;
+}
+
+export interface BlockedDeviceRule {
+  deviceId: string;
+  deviceLabel: string;
+  lastStudentName: string;
+  lastMaskedId: string;
+  lastIp: string;
+  reason: string;
+  untilMs: number;
+  blockedAtMs: number;
+  blockedBy: string;
+  linkedIp: string;
+}
+
+export interface BlockedIpRule {
+  ip: string;
+  reason: string;
+  untilMs: number;
+  blockedAtMs: number;
+  linkedDeviceId: string;
+  blockedBy: string;
 }
 
 export interface VisitorAnalyticsSummary {
@@ -37,38 +103,45 @@ export interface VisitorAnalyticsSummary {
   total30dStudents: number;
   total30dGuests: number;
   recentActiveVisitors: AppVisitorDoc[];
+  allVisitors: AppVisitorDoc[];
+  blockedDevices: BlockedDeviceRule[];
+  blockedIps: BlockedIpRule[];
+  workerPresenceSupported: boolean;
+  currentDeviceId: string;
   loading: boolean;
   error: string | null;
 }
 
-// Hidden private R2 store document via existing live Cloudflare Worker routes (no Worker redeploy needed)
 const ANALYTICS_ROOM_ID = 'sys_analytics_v1';
 const ANALYTICS_ROOM_CODE = 'Z9X4K2';
 const ANALYTICS_CREATOR_KEY = 'a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6';
 const ANALYTICS_ROOM_READY_LS_KEY = 'inonu_analytics_room_ready_v1';
 
-const VISITOR_UID_LS_KEY = 'inonu_visitor_uid_v1';
 const VISITOR_FIRST_SEEN_LS_KEY = 'inonu_visitor_first_seen_v1';
 const VISITOR_VISITS_LS_KEY = 'inonu_visitor_visits_v1';
 const VISITOR_SESSION_COUNTED_KEY = 'inonu_visitor_session_counted_v1';
 const VISITOR_LAST_BEAT_LS_KEY = 'inonu_visitor_last_beat_v1';
 
 export const ACTIVE_PRESENCE_WINDOW_MS = 180_000; // 3 minutes
-const HEARTBEAT_INTERVAL_MS = 90_000; // 90 seconds while visible
-const MIN_BEAT_GAP_SAME_SIG_MS = 60_000;
-const MIN_BEAT_GAP_SIG_CHANGE_MS = 8_000;
+const HEARTBEAT_INTERVAL_MS = 60_000; // 60 seconds while visible
+const MIN_BEAT_GAP_SAME_SIG_MS = 50_000;
+const MIN_BEAT_GAP_SIG_CHANGE_MS = 4_000;
 const ADMIN_POLL_INTERVAL_MS = 12_000;
 
 let presenceInitialized = false;
-let fallbackVisitorId = '';
 let cachedPersonHashInput = '';
 let cachedDerivedPersonKey = '';
+let cachedLastIdentitySig = '';
 let heartbeatTimer: number | null = null;
 let debouncedBeatTimer: number | null = null;
 let lastWriteAtMs = 0;
 let lastWriteSig = '';
 let roomReadyInMemory = false;
 let ensureRoomPromise: Promise<boolean> | null = null;
+let workerPresenceSupported = true;
+
+let cachedUaHints: { model: string; platform: string; platformVersion: string } | null = null;
+let uaHintsFetchPromise: Promise<{ model: string; platform: string; platformVersion: string } | null> | null = null;
 
 let adminPollTimer: number | null = null;
 let adminMonitorCallback: ((summary: VisitorAnalyticsSummary) => void) | null = null;
@@ -102,36 +175,18 @@ function createEmptySummary(): VisitorAnalyticsSummary {
     total30dStudents: 0,
     total30dGuests: 0,
     recentActiveVisitors: [],
+    allVisitors: [],
+    blockedDevices: [],
+    blockedIps: [],
+    workerPresenceSupported: true,
+    currentDeviceId: getCurrentVisitorDeviceId(),
     loading: false,
     error: null,
   };
 }
 
-function randomHex32(): string {
-  const bytes = new Uint8Array(16);
-  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
-    crypto.getRandomValues(bytes);
-  } else {
-    for (let i = 0; i < bytes.length; i += 1) {
-      bytes[i] = Math.floor(Math.random() * 256);
-    }
-  }
-  return Array.from(bytes)
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
-}
-
-function getOrCreateVisitorId(): string {
-  try {
-    const existing = (localStorage.getItem(VISITOR_UID_LS_KEY) || '').trim().toLowerCase();
-    if (/^[a-f0-9]{32}$/.test(existing)) return existing;
-    const created = randomHex32();
-    localStorage.setItem(VISITOR_UID_LS_KEY, created);
-    return created;
-  } catch {
-    if (!fallbackVisitorId) fallbackVisitorId = randomHex32();
-    return fallbackVisitorId;
-  }
+export function getCurrentVisitorDeviceId(): string {
+  return getLocalVisitorDeviceId();
 }
 
 function getFirstSeenAtMs(): number {
@@ -187,17 +242,185 @@ async function derivePersonKey(visitorId: string, sessionHash: string): Promise<
   return `s_${cleanHash.slice(0, 24)}`;
 }
 
-function detectPlatform(): 'ios' | 'android' | 'desktop' {
-  if (typeof navigator === 'undefined') return 'desktop';
-  const ua = navigator.userAgent || '';
-  if (
-    /iPad|iPhone|iPod/i.test(ua) ||
-    (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1)
-  ) {
-    return 'ios';
+async function getHighEntropyUaHints(): Promise<{ model: string; platform: string; platformVersion: string } | null> {
+  if (cachedUaHints) return cachedUaHints;
+  if (uaHintsFetchPromise) return uaHintsFetchPromise;
+  const nav = typeof navigator !== 'undefined'
+    ? (navigator as Navigator & {
+        userAgentData?: {
+          platform?: string;
+          getHighEntropyValues?: (hints: string[]) => Promise<{ model?: string; platform?: string; platformVersion?: string }>;
+        };
+      })
+    : null;
+  if (!nav?.userAgentData?.getHighEntropyValues) {
+    return null;
   }
-  if (/Android/i.test(ua)) return 'android';
-  return 'desktop';
+  uaHintsFetchPromise = (async () => {
+    try {
+      const vals = await nav.userAgentData!.getHighEntropyValues!(['model', 'platform', 'platformVersion']);
+      cachedUaHints = {
+        model: String(vals?.model || '').trim(),
+        platform: String(vals?.platform || nav.userAgentData?.platform || '').trim(),
+        platformVersion: String(vals?.platformVersion || '').trim(),
+      };
+      return cachedUaHints;
+    } catch {
+      return null;
+    } finally {
+      uaHintsFetchPromise = null;
+    }
+  })();
+  return uaHintsFetchPromise;
+}
+
+function guessIosModelFromScreen(w: number, h: number, dpr: number, isIpad: boolean): string {
+  if (isIpad) return 'iPad';
+  const sw = Math.min(w, h);
+  const sh = Math.max(w, h);
+  if (sw === 440 && sh === 956) return 'iPhone 16 Pro Max';
+  if (sw === 402 && sh === 874) return 'iPhone 16 Pro';
+  if (sw === 430 && sh === 932) return 'iPhone 14/15/16 Pro Max / Plus';
+  if (sw === 393 && sh === 852) return 'iPhone 14 Pro / 15 / 16';
+  if (sw === 428 && sh === 926) return 'iPhone 12/13 Pro Max / 14 Plus';
+  if (sw === 390 && sh === 844) return 'iPhone 12 / 13 / 14';
+  if (sw === 414 && sh === 896) return dpr >= 3 ? 'iPhone XS Max / 11 Pro Max' : 'iPhone XR / 11';
+  if (sw === 375 && sh === 812) return 'iPhone X / XS / 11 Pro / Mini';
+  if (sw === 414 && sh === 736) return 'iPhone 6/7/8 Plus';
+  if (sw === 375 && sh === 667) return 'iPhone SE / 6s / 7 / 8';
+  return 'iPhone';
+}
+
+function detectBrowserName(ua: string): string {
+  if (!ua) return 'Bilinmiyor';
+  if (/Instagram/i.test(ua)) return 'Instagram Uygulaması';
+  if (/WhatsApp/i.test(ua)) return 'WhatsApp WebView';
+  if (/CriOS/i.test(ua)) return 'Chrome (iOS)';
+  if (/FxiOS/i.test(ua)) return 'Firefox (iOS)';
+  if (/EdgiOS|EdgA|Edg\//i.test(ua)) return 'Microsoft Edge';
+  if (/SamsungBrowser/i.test(ua)) return 'Samsung Internet';
+  if (/OPR\/|Opera/i.test(ua)) return 'Opera';
+  if (/Firefox\//i.test(ua)) return 'Firefox';
+  if (/Chrome\//i.test(ua) && !/Edg/i.test(ua)) return 'Chrome';
+  if (/Safari\//i.test(ua) && !/Chrome|Chromium|CriOS/i.test(ua)) return 'Safari';
+  return 'Mobil Tarayıcı';
+}
+
+function computeSimpleDeviceFp(screenStr: string, platform: string): string {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+    const cores = typeof navigator !== 'undefined' ? String(navigator.hardwareConcurrency || '') : '';
+    const lang = typeof navigator !== 'undefined' ? String(navigator.language || '') : '';
+    const seed = `${platform}|${screenStr}|${tz}|${cores}|${lang}`;
+    let h1 = 0x811c9dc5;
+    let h2 = 0x9e3779b9;
+    for (let i = 0; i < seed.length; i += 1) {
+      const ch = seed.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 0x01000193);
+      h2 = Math.imul(h2 ^ (ch + i), 0x85ebca6b);
+    }
+    return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
+  } catch {
+    return '';
+  }
+}
+
+async function detectDeviceDetails(): Promise<{
+  platform: 'ios' | 'android' | 'desktop';
+  deviceBrandModel: string;
+  osVersion: string;
+  browser: string;
+  pwa: boolean;
+  screen: string;
+  deviceFp: string;
+}> {
+  if (typeof navigator === 'undefined') {
+    return {
+      platform: 'desktop',
+      deviceBrandModel: 'Masaüstü',
+      osVersion: '',
+      browser: '',
+      pwa: false,
+      screen: '',
+      deviceFp: '',
+    };
+  }
+  const ua = navigator.userAgent || '';
+  const w = typeof window !== 'undefined' ? Math.round(window.screen?.width || 0) : 0;
+  const h = typeof window !== 'undefined' ? Math.round(window.screen?.height || 0) : 0;
+  const dpr = typeof window !== 'undefined' ? Number((window.devicePixelRatio || 1).toFixed(1)) : 1;
+  const screen = w && h ? `${w}×${h} @${dpr}x` : '';
+  const pwa = isStandalonePwa();
+  const browser = detectBrowserName(ua);
+
+  const isIpad = /iPad/i.test(ua) || (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1);
+  const isIos = isIpad || /iPhone|iPod/i.test(ua);
+  if (isIos) {
+    const osMatch = ua.match(/OS (\d+[_.]\d+(?:[_.]\d+)?)/i);
+    const osVersion = osMatch ? `iOS ${osMatch[1].replace(/_/g, '.')}` : 'iOS';
+    const deviceBrandModel = guessIosModelFromScreen(w, h, dpr, isIpad);
+    return {
+      platform: 'ios',
+      deviceBrandModel,
+      osVersion,
+      browser,
+      pwa,
+      screen,
+      deviceFp: computeSimpleDeviceFp(screen, 'ios'),
+    };
+  }
+
+  const hints = await getHighEntropyUaHints();
+  if (/Android/i.test(ua) || hints?.platform === 'Android') {
+    let model = hints?.model || '';
+    if (!model) {
+      const m = ua.match(/Android\s+[\d.]+;\s*([^;)]+?)(?:\s+Build\/|[;)])/i);
+      if (m && m[1] && m[1].trim() !== 'K') {
+        model = m[1].trim();
+      }
+    }
+    const verFromUa = ua.match(/Android\s+([\d.]+)/i)?.[1] || '';
+    const rawHintVer = hints?.platformVersion ? hints.platformVersion.split('.')[0] : '';
+    const ver = rawHintVer && Number(rawHintVer) >= 11 ? hints!.platformVersion : verFromUa || hints?.platformVersion || '';
+    const osVersion = ver ? `Android ${ver}` : 'Android';
+    const deviceBrandModel = model ? model : 'Android Telefon';
+    return {
+      platform: 'android',
+      deviceBrandModel,
+      osVersion,
+      browser,
+      pwa,
+      screen,
+      deviceFp: computeSimpleDeviceFp(screen, 'android'),
+    };
+  }
+
+  let desktopLabel = 'Masaüstü Bilgisayar';
+  let osVersion = '';
+  if (/Windows NT 10\.0/i.test(ua)) {
+    desktopLabel = 'Windows PC';
+    osVersion = hints?.platformVersion && Number(hints.platformVersion.split('.')[0]) >= 13 ? 'Windows 11' : 'Windows 10/11';
+  } else if (/Macintosh|Mac OS X/i.test(ua)) {
+    desktopLabel = 'Mac';
+    const macV = ua.match(/Mac OS X\s+(\d+[._]\d+)/i)?.[1]?.replace(/_/g, '.');
+    osVersion = macV ? `macOS ${macV}` : 'macOS';
+  } else if (/CrOS/i.test(ua)) {
+    desktopLabel = 'Chromebook';
+    osVersion = 'ChromeOS';
+  } else if (/Linux/i.test(ua)) {
+    desktopLabel = 'Linux PC';
+    osVersion = 'Linux';
+  }
+
+  return {
+    platform: 'desktop',
+    deviceBrandModel: desktopLabel,
+    osVersion,
+    browser,
+    pwa,
+    screen,
+    deviceFp: computeSimpleDeviceFp(screen, 'desktop'),
+  };
 }
 
 function isStandalonePwa(): boolean {
@@ -270,7 +493,7 @@ async function ensureAnalyticsStoreExists(forceCreate = false): Promise<boolean>
       if (!forceCreate) {
         const check = await cfStoreRequest<{ ok?: boolean; exists?: boolean }>(
           `study-rooms/${ANALYTICS_ROOM_ID}`,
-          { method: 'GET', timeoutMs: 8_000 },
+          { method: 'GET', admin: true, timeoutMs: 8_000, silentNotFound: true },
         );
         if (check.ok && check.data?.exists) {
           markAnalyticsStoreReady(true);
@@ -304,7 +527,7 @@ async function ensureAnalyticsStoreExists(forceCreate = false): Promise<boolean>
   return ensureRoomPromise;
 }
 
-async function sendVisitorHeartbeat(forceSigChange = false): Promise<void> {
+export async function sendVisitorHeartbeat(forceSigChange = false): Promise<void> {
   if (typeof window === 'undefined') return;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
@@ -312,31 +535,43 @@ async function sendVisitorHeartbeat(forceSigChange = false): Promise<void> {
   const bridge = getBridge();
   const bridgeState = bridge?.getState();
   const session = bridge?.getSession();
-  const visitorId = getOrCreateVisitorId();
+  const visitorId = getLocalVisitorDeviceId();
   const personKey = await derivePersonKey(visitorId, session?.hash || '');
+  const dev = await detectDeviceDetails();
 
   const rawProg = String(session?.prog || bridgeState?.lang || '').toLowerCase();
   const prog: '' | 'tr' | 'en' = rawProg === 'en' ? 'en' : rawProg === 'tr' ? 'tr' : '';
-  const role: AppVisitorDoc['role'] =
-    session?.isAdmin || session?.isProgramAdmin
-      ? 'admin'
+  const role: AppVisitorDoc['role'] = session?.isAdmin
+    ? 'admin'
+    : session?.isProgramAdmin
+      ? 'program_admin'
       : session?.hash
         ? 'student'
         : 'guest';
   const lang: 'tr' | 'en' = bridgeState?.lang === 'en' ? 'en' : 'tr';
   const tab = normalizeTab(bridgeState?.activeTab);
-  const sig = `${personKey}|${prog}|${role}|${tab}|${lang}`;
+  const mbu = String(bridgeState?.myMbuGroup || '').trim().toUpperCase();
+  const lab = String(bridgeState?.myLabGroup || '').trim();
+  const studentHash = String(session?.hash || '').trim().toLowerCase();
+  const studentName = String(session?.name || '').trim();
+  const last4 = String(session?.last4 || '').trim();
+  const maskedId = last4 ? `•••••••${last4}` : '';
 
+  const identitySig = `${studentHash}|${role}`;
+  const identityChanged = cachedLastIdentitySig !== '' && cachedLastIdentitySig !== identitySig;
+  cachedLastIdentitySig = identitySig;
+
+  const sig = `${personKey}|${prog}|${role}|${mbu}|${lab}|${tab}|${lang}|${dev.deviceBrandModel}`;
   const now = Date.now();
   const storedBeat = readCrossTabLastBeat();
   const latestTs = Math.max(lastWriteAtMs, storedBeat.ts);
   const latestSig = lastWriteSig || storedBeat.sig;
   const elapsed = now - latestTs;
 
-  if (latestSig === sig && elapsed < MIN_BEAT_GAP_SAME_SIG_MS) {
+  if (!identityChanged && latestSig === sig && elapsed < MIN_BEAT_GAP_SAME_SIG_MS) {
     return;
   }
-  if (forceSigChange && latestSig !== sig && elapsed < MIN_BEAT_GAP_SIG_CHANGE_MS) {
+  if (!identityChanged && forceSigChange && latestSig !== sig && elapsed < MIN_BEAT_GAP_SIG_CHANGE_MS) {
     if (debouncedBeatTimer === null) {
       debouncedBeatTimer = window.setTimeout(() => {
         debouncedBeatTimer = null;
@@ -350,16 +585,25 @@ async function sendVisitorHeartbeat(forceSigChange = false): Promise<void> {
   lastWriteSig = sig;
   writeCrossTabLastBeat(now, sig);
 
-  const ready = await ensureAnalyticsStoreExists(false);
-  if (!ready) return;
-
-  const payload: AppVisitorDoc = {
+  const payload = {
+    deviceId: visitorId,
     id: visitorId,
     personKey,
     prog,
     role,
-    platform: detectPlatform(),
-    pwa: isStandalonePwa(),
+    studentHash,
+    studentName,
+    maskedId,
+    last4,
+    mbu,
+    lab,
+    platform: dev.platform,
+    deviceBrandModel: dev.deviceBrandModel,
+    osVersion: dev.osVersion,
+    browser: dev.browser,
+    pwa: dev.pwa,
+    screen: dev.screen,
+    deviceFp: dev.deviceFp,
     lang,
     tab,
     firstSeenAtMs: getFirstSeenAtMs(),
@@ -367,10 +611,33 @@ async function sendVisitorHeartbeat(forceSigChange = false): Promise<void> {
     visitCount: getAndBumpVisitCount(),
   };
 
+  if (workerPresenceSupported) {
+    const res = await cfStoreRequest('presence/beat', {
+      method: 'POST',
+      body: payload,
+      admin: Boolean(session?.isAdmin),
+      timeoutMs: 8_000,
+      silentNotFound: true,
+    });
+    if (res.ok) {
+      workerPresenceSupported = true;
+      return;
+    }
+    if (res.status !== 404) {
+      return;
+    }
+    workerPresenceSupported = false;
+  }
+
+  // Fallback to legacy sys_analytics_v1 only when Worker hasn't been redeployed yet (HTTP 404)
+  const ready = await ensureAnalyticsStoreExists(false);
+  if (!ready) return;
+
   let res = await cfStoreRequest(`study-rooms/${ANALYTICS_ROOM_ID}/members/${visitorId}`, {
     method: 'PUT',
     body: payload,
     timeoutMs: 8_000,
+    silentNotFound: true,
   });
 
   if (!res.ok && res.status === 404) {
@@ -386,13 +653,32 @@ async function sendVisitorHeartbeat(forceSigChange = false): Promise<void> {
   }
 }
 
+export async function checkDeviceBlockStatusNow(): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return Boolean(getBlockedDeviceFallback(getLocalVisitorDeviceId()));
+  }
+  const session = getBridge()?.getSession();
+  const res = await cfStoreRequest<{ blocked?: boolean }>('presence/status', {
+    method: 'GET',
+    admin: Boolean(session?.isAdmin),
+    timeoutMs: 7_000,
+    silentNotFound: true,
+  });
+  if (res.ok && res.data) {
+    workerPresenceSupported = true;
+    return Boolean(res.data.blocked);
+  }
+  await refreshCloudSnapshot().catch(() => null);
+  return Boolean(getBlockedDeviceFallback(getLocalVisitorDeviceId()));
+}
+
 export function initPresenceAnalytics(): void {
   if (presenceInitialized || typeof window === 'undefined') return;
   presenceInitialized = true;
 
   window.setTimeout(() => {
     void sendVisitorHeartbeat(false);
-  }, 2_200);
+  }, 1_600);
 
   if (heartbeatTimer !== null) window.clearInterval(heartbeatTimer);
   heartbeatTimer = window.setInterval(() => {
@@ -416,39 +702,153 @@ export function initPresenceAnalytics(): void {
   });
 }
 
+function normalizeRole(raw: unknown): AppVisitorDoc['role'] {
+  if (raw === 'admin') return 'admin';
+  if (raw === 'program_admin') return 'program_admin';
+  if (raw === 'student') return 'student';
+  return 'guest';
+}
+
 function normalizeMemberVisitor(raw: Record<string, unknown>): AppVisitorDoc | null {
-  const id = String(raw.memberKey || raw.id || '').trim().toLowerCase();
+  const id = String(raw.id || raw.memberKey || '').trim().toLowerCase();
   if (!/^[a-f0-9]{32}$/.test(id)) return null;
   const personKey = String(raw.personKey || '').trim().toLowerCase();
-  if (!/^[sd]_[a-f0-9]{16,32}$/.test(personKey)) return null;
+  const validPersonKey = /^[sd]_[a-f0-9]{16,32}$/.test(personKey) ? personKey : `d_${id.slice(0, 24)}`;
   const prog: '' | 'tr' | 'en' = raw.prog === 'en' ? 'en' : raw.prog === 'tr' ? 'tr' : '';
-  const role: AppVisitorDoc['role'] =
-    raw.role === 'admin' ? 'admin' : raw.role === 'student' ? 'student' : 'guest';
+  const role = normalizeRole(raw.role);
   const platform: AppVisitorDoc['platform'] =
     raw.platform === 'ios' ? 'ios' : raw.platform === 'android' ? 'android' : 'desktop';
   const lang: 'tr' | 'en' = raw.lang === 'en' ? 'en' : 'tr';
   const tab = normalizeTab(typeof raw.tab === 'string' ? raw.tab : undefined);
-  const lastSeenAtMs = Math.max(0, Math.floor(Number(raw.updatedAtMs || raw.lastSeenAtMs || 0)));
+  const lastSeenAtMs = Math.max(0, Math.floor(Number(raw.lastSeenAtMs || raw.updatedAtMs || 0)));
   const firstSeenAtMs = Math.max(0, Math.floor(Number(raw.firstSeenAtMs || lastSeenAtMs || 0)));
+  const sessionStartedAtMs = Math.max(0, Math.floor(Number(raw.sessionStartedAtMs || lastSeenAtMs || 0)));
   const visitCount = Math.max(1, Math.min(1_000_000, Math.floor(Number(raw.visitCount) || 1)));
+
+  const ipHistory: SessionIpEntry[] = Array.isArray(raw.ipHistory)
+    ? raw.ipHistory
+        .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
+        .map((x) => ({
+          ip: String(x.ip || '').trim().slice(0, 64),
+          geoLabel: String(x.geoLabel || '').trim().slice(0, 100),
+          isp: String(x.isp || '').trim().slice(0, 100),
+          lastSeenAtMs: Math.max(0, Math.floor(Number(x.lastSeenAtMs) || 0)),
+        }))
+        .filter((x) => Boolean(x.ip))
+        .slice(0, 5)
+    : [];
+
+  const recentLogins: SessionLoginEntry[] = Array.isArray(raw.recentLogins)
+    ? raw.recentLogins
+        .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
+        .map((x) => ({
+          studentHash: String(x.studentHash || '').trim().toLowerCase(),
+          studentName: String(x.studentName || '').trim().slice(0, 100),
+          maskedId: String(x.maskedId || '').trim().slice(0, 32),
+          role: normalizeRole(x.role),
+          atMs: Math.max(0, Math.floor(Number(x.atMs) || 0)),
+        }))
+        .filter((x) => Boolean(x.studentName || x.studentHash))
+        .slice(0, 5)
+    : [];
+
+  const last4 = String(raw.last4 || '').trim().slice(0, 6);
+  const maskedId = String(raw.maskedId || (last4 ? `•••••••${last4}` : '')).trim().slice(0, 32);
+
   return {
     id,
-    personKey,
+    personKey: validPersonKey,
     prog,
     role,
+    studentHash: String(raw.studentHash || '').trim().toLowerCase(),
+    studentName: String(raw.studentName || '').trim().slice(0, 100),
+    maskedId,
+    last4,
+    mbu: String(raw.mbu || '').trim().toUpperCase().slice(0, 6),
+    lab: String(raw.lab || '').trim().slice(0, 4),
     platform,
+    deviceBrandModel: String(raw.deviceBrandModel || '').trim().slice(0, 120),
+    osVersion: String(raw.osVersion || '').trim().slice(0, 48),
+    browser: String(raw.browser || '').trim().slice(0, 64),
     pwa: Boolean(raw.pwa),
+    screen: String(raw.screen || '').trim().slice(0, 32),
     lang,
     tab,
+    deviceFp: String(raw.deviceFp || '').trim().slice(0, 32),
+    lastIp: String(raw.lastIp || '').trim().slice(0, 64),
+    geoLabel: String(raw.geoLabel || '').trim().slice(0, 100),
+    isp: String(raw.isp || '').trim().slice(0, 100),
+    ipHistory,
+    recentLogins,
+    userAgent: String(raw.userAgent || '').trim().slice(0, 260),
     firstSeenAtMs,
+    sessionStartedAtMs,
     lastSeenAtMs,
     visitCount,
+    lastBlockedHitAtMs: Math.max(0, Math.floor(Number(raw.lastBlockedHitAtMs) || 0)),
   };
 }
 
-function computeSummaryFromVisitors(allDocs: AppVisitorDoc[], nowMs = Date.now()): VisitorAnalyticsSummary {
+function normalizeBlockedDeviceList(raw: unknown): BlockedDeviceRule[] {
+  if (!Array.isArray(raw)) return [];
+  const now = Date.now();
+  const out: BlockedDeviceRule[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const d = item as Record<string, unknown>;
+    const deviceId = String(d.deviceId || '').trim().toLowerCase();
+    if (!/^[a-f0-9]{32}$/.test(deviceId)) continue;
+    const untilMs = Math.max(0, Math.floor(Number(d.untilMs) || 0));
+    if (untilMs > 0 && now >= untilMs) continue;
+    out.push({
+      deviceId,
+      deviceLabel: String(d.deviceLabel || '').trim().slice(0, 120),
+      lastStudentName: String(d.lastStudentName || '').trim().slice(0, 100),
+      lastMaskedId: String(d.lastMaskedId || '').trim().slice(0, 32),
+      lastIp: String(d.lastIp || '').trim().slice(0, 64),
+      reason: String(d.reason || '').trim().slice(0, 240),
+      untilMs,
+      blockedAtMs: Math.max(0, Math.floor(Number(d.blockedAtMs) || 0)),
+      blockedBy: String(d.blockedBy || '').trim().slice(0, 80),
+      linkedIp: String(d.linkedIp || '').trim().slice(0, 64),
+    });
+  }
+  out.sort((a, b) => b.blockedAtMs - a.blockedAtMs);
+  return out;
+}
+
+function normalizeBlockedIpList(raw: unknown): BlockedIpRule[] {
+  if (!Array.isArray(raw)) return [];
+  const now = Date.now();
+  const out: BlockedIpRule[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const d = item as Record<string, unknown>;
+    const ip = String(d.ip || '').trim().slice(0, 64);
+    if (!ip) continue;
+    const untilMs = Math.max(0, Math.floor(Number(d.untilMs) || 0));
+    if (untilMs > 0 && now >= untilMs) continue;
+    out.push({
+      ip,
+      reason: String(d.reason || '').trim().slice(0, 240),
+      untilMs,
+      blockedAtMs: Math.max(0, Math.floor(Number(d.blockedAtMs) || 0)),
+      linkedDeviceId: String(d.linkedDeviceId || '').trim().toLowerCase(),
+      blockedBy: String(d.blockedBy || '').trim().slice(0, 80),
+    });
+  }
+  out.sort((a, b) => b.blockedAtMs - a.blockedAtMs);
+  return out;
+}
+
+function computeSummaryFromVisitors(
+  allDocs: AppVisitorDoc[],
+  blockedDevices: BlockedDeviceRule[],
+  blockedIps: BlockedIpRule[],
+  nowMs = Date.now(),
+): VisitorAnalyticsSummary {
   const activeCutoff = nowMs - ACTIVE_PRESENCE_WINDOW_MS;
-  const trOffsetMs = 3 * 60 * 60 * 1000; // Turkey UTC+3
+  const trOffsetMs = 3 * 60 * 60 * 1000;
   const trNow = new Date(nowMs + trOffsetMs);
   const todayStartMs =
     Date.UTC(trNow.getUTCFullYear(), trNow.getUTCMonth(), trNow.getUTCDate(), 0, 0, 0, 0) - trOffsetMs;
@@ -498,7 +898,7 @@ function computeSummaryFromVisitors(allDocs: AppVisitorDoc[], nowMs = Date.now()
     else activeByProg.unknown += 1;
 
     if (person.role === 'student') activeStudentsNow += 1;
-    else if (person.role === 'admin') activeAdminsNow += 1;
+    else if (person.role === 'admin' || person.role === 'program_admin') activeAdminsNow += 1;
     else activeGuestsNow += 1;
   }
 
@@ -548,7 +948,12 @@ function computeSummaryFromVisitors(allDocs: AppVisitorDoc[], nowMs = Date.now()
     total30dByPlatform,
     total30dStudents,
     total30dGuests,
-    recentActiveVisitors: activeDevices.slice(0, 24),
+    recentActiveVisitors: activeDevices,
+    allVisitors: sorted,
+    blockedDevices,
+    blockedIps,
+    workerPresenceSupported,
+    currentDeviceId: getLocalVisitorDeviceId(),
     loading: adminLoading,
     error: adminError,
   };
@@ -557,6 +962,7 @@ function computeSummaryFromVisitors(allDocs: AppVisitorDoc[], nowMs = Date.now()
 function getCurrentSummaryWithStatus(): VisitorAnalyticsSummary {
   return {
     ...lastSummary,
+    workerPresenceSupported,
     loading: adminLoading,
     error: adminError,
   };
@@ -574,7 +980,7 @@ export async function refreshAdminAnalytics(force = false): Promise<VisitorAnaly
   }
 
   const now = Date.now();
-  if (!force && adminLastFetchAtMs > 0 && now - adminLastFetchAtMs < 8_000 && !adminError) {
+  if (!force && adminLastFetchAtMs > 0 && now - adminLastFetchAtMs < 6_000 && !adminError) {
     emitAdminSummary();
     return getCurrentSummaryWithStatus();
   }
@@ -584,32 +990,76 @@ export async function refreshAdminAnalytics(force = false): Promise<VisitorAnaly
   emitAdminSummary();
 
   try {
-    const res = await cfStoreRequest<{
+    const adminRes = await cfStoreRequest<{
       ok?: boolean;
-      exists?: boolean;
-      members?: Record<string, unknown>[];
-    }>(`study-rooms/${ANALYTICS_ROOM_ID}`, { method: 'GET', timeoutMs: 10_000 });
+      sessions?: Record<string, unknown>[];
+      blockedDevices?: Record<string, unknown>[];
+      blockedIps?: Record<string, unknown>[];
+      serverTimeMs?: number;
+    }>('presence/admin', {
+      method: 'GET',
+      admin: true,
+      timeoutMs: 10_000,
+      silentNotFound: true,
+    });
 
-    if (res.ok && res.data) {
-      if (res.data.exists === false) {
-        markAnalyticsStoreReady(false);
-        await ensureAnalyticsStoreExists(true);
-        lastSummary = computeSummaryFromVisitors([], Date.now());
-      } else {
-        markAnalyticsStoreReady(true);
+    if (adminRes.ok && adminRes.data) {
+      workerPresenceSupported = true;
+      const sessions: AppVisitorDoc[] = [];
+      for (const s of adminRes.data.sessions || []) {
+        if (!s || typeof s !== 'object') continue;
+        const doc = normalizeMemberVisitor(s);
+        if (doc) sessions.push(doc);
+      }
+      const bDevices = normalizeBlockedDeviceList(adminRes.data.blockedDevices);
+      const bIps = normalizeBlockedIpList(adminRes.data.blockedIps);
+      lastSummary = computeSummaryFromVisitors(
+        sessions,
+        bDevices,
+        bIps,
+        Number(adminRes.data.serverTimeMs) || Date.now(),
+      );
+      adminLastFetchAtMs = Date.now();
+      adminError = null;
+      lastBadgeCount = lastSummary.activePeopleNow;
+    } else if (adminRes.status === 404) {
+      // Legacy Worker fallback
+      workerPresenceSupported = false;
+      const legacyRes = await cfStoreRequest<{
+        ok?: boolean;
+        exists?: boolean;
+        members?: Record<string, unknown>[];
+      }>(`study-rooms/${ANALYTICS_ROOM_ID}`, {
+        method: 'GET',
+        admin: true,
+        timeoutMs: 10_000,
+        silentNotFound: true,
+      });
+      if (legacyRes.ok && legacyRes.data) {
         const list: AppVisitorDoc[] = [];
-        for (const m of res.data.members || []) {
+        for (const m of legacyRes.data.members || []) {
           if (!m || typeof m !== 'object') continue;
           const doc = normalizeMemberVisitor(m);
           if (doc) list.push(doc);
         }
-        lastSummary = computeSummaryFromVisitors(list, Date.now());
+        const fbMap = getLiveStore().blockedDevicesFallback;
+        const bDevices: BlockedDeviceRule[] = Object.values(fbMap).map((x) => ({
+          ...x,
+          linkedIp: '',
+        }));
+        lastSummary = computeSummaryFromVisitors(list, bDevices, [], Date.now());
+        adminLastFetchAtMs = Date.now();
+        adminError = null;
+        lastBadgeCount = lastSummary.activePeopleNow;
+      } else {
+        adminError = legacyRes.status === 401
+          ? 'Yönetici doğrulaması gerekiyor. Yönetici şifrenizle tekrar giriş yapın.'
+          : 'Cloudflare R2 kullanım verileri alınırken bağlantı hatası oluştu.';
       }
-      adminLastFetchAtMs = Date.now();
-      adminError = null;
-      lastBadgeCount = lastSummary.activePeopleNow;
+    } else if (adminRes.status === 401) {
+      adminError = 'Yönetici doğrulaması gerekiyor. Yönetici şifrenizle yeniden giriş yapın.';
     } else {
-      adminError = 'Cloudflare R2 kullanım verileri alınırken bağlantı hatası oluştu.';
+      adminError = 'Cloudflare R2 oturum verileri alınırken bağlantı hatası oluştu.';
     }
   } finally {
     adminLoading = false;
@@ -617,6 +1067,112 @@ export async function refreshAdminAnalytics(force = false): Promise<VisitorAnaly
   }
 
   return getCurrentSummaryWithStatus();
+}
+
+export async function manageDeviceOrIpBlock(input: {
+  action: 'block_device' | 'unblock_device' | 'block_ip' | 'unblock_ip';
+  deviceId?: string;
+  ip?: string;
+  alsoBlockIp?: boolean;
+  alsoUnblockIp?: boolean;
+  reason?: string;
+  untilMs?: number;
+  deviceLabel?: string;
+  lastStudentName?: string;
+  lastMaskedId?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const bridge = getBridge();
+  if (!bridge?.isAdmin()) {
+    return { ok: false, error: 'Bu işlem için Yönetici yetkisi gerekiyor.' };
+  }
+  const actorName = bridge.getSession()?.name || 'Yönetici';
+  const myDeviceId = getLocalVisitorDeviceId();
+  if ((input.action === 'block_device') && input.deviceId && input.deviceId.toLowerCase() === myDeviceId) {
+    return { ok: false, error: 'Güvenlik: Kendi kullandığınız cihazı engelleyemezsiniz.' };
+  }
+
+  const res = await cfStoreRequest<{
+    ok?: boolean;
+    error?: string;
+    blockedDevices?: Record<string, unknown>[];
+    blockedIps?: Record<string, unknown>[];
+  }>('presence/block', {
+    method: 'POST',
+    body: { ...input, actorName },
+    admin: true,
+    timeoutMs: 10_000,
+    silentNotFound: true,
+  });
+
+  if (res.ok) {
+    workerPresenceSupported = true;
+    await refreshAdminAnalytics(true);
+    return { ok: true };
+  }
+
+  if (res.data?.error === 'SELF_BLOCK_PREVENTED') {
+    return { ok: false, error: 'Güvenlik: Kendi aktif cihazınızı veya IP adresinizi engelleyemezsiniz.' };
+  }
+  if (res.status === 401) {
+    return { ok: false, error: 'Yönetici doğrulaması başarısız.' };
+  }
+
+  // Fallback for old Worker (HTTP 404) on device block/unblock
+  if (res.status === 404) {
+    workerPresenceSupported = false;
+    if (input.action === 'block_ip' || input.action === 'unblock_ip') {
+      return { ok: false, error: 'IP bazlı engelleme için güncellenmiş Cloudflare Worker kodunu yükleyin.' };
+    }
+    const cleanId = String(input.deviceId || '').trim().toLowerCase();
+    if (!/^[a-f0-9]{32}$/.test(cleanId)) {
+      return { ok: false, error: 'Geçersiz cihaz kimliği.' };
+    }
+    const nextMap: Record<string, BlockedDeviceFallback> = { ...getLiveStore().blockedDevicesFallback };
+    if (input.action === 'block_device') {
+      nextMap[cleanId] = {
+        deviceId: cleanId,
+        deviceLabel: String(input.deviceLabel || '').slice(0, 120),
+        lastStudentName: String(input.lastStudentName || '').slice(0, 100),
+        lastMaskedId: String(input.lastMaskedId || '').slice(0, 32),
+        lastIp: String(input.ip || '').slice(0, 64),
+        reason: String(input.reason || '').slice(0, 240),
+        untilMs: Math.max(0, Math.floor(Number(input.untilMs) || 0)),
+        blockedAtMs: Date.now(),
+        blockedBy: actorName,
+      };
+    } else if (input.action === 'unblock_device') {
+      delete nextMap[cleanId];
+    }
+    const ok = await saveBlockedDevicesFallback(nextMap);
+    if (!ok) {
+      return { ok: false, error: 'Cihaz engeli kaydedilemedi.' };
+    }
+    await refreshAdminAnalytics(true);
+    return { ok: true };
+  }
+
+  return { ok: false, error: res.data?.error || 'Engelleme işlemi tamamlanamadı.' };
+}
+
+export async function deleteSessionHistoryItem(deviceId: string): Promise<{ ok: boolean; error?: string }> {
+  const cleanId = String(deviceId || '').trim().toLowerCase();
+  if (!/^[a-f0-9]{32}$/.test(cleanId)) {
+    return { ok: false, error: 'Geçersiz cihaz kimliği.' };
+  }
+  const res = await cfStoreRequest(`presence/sessions/${encodeURIComponent(cleanId)}`, {
+    method: 'DELETE',
+    admin: true,
+    timeoutMs: 8_000,
+    silentNotFound: true,
+  });
+  if (res.ok) {
+    await refreshAdminAnalytics(true);
+    return { ok: true };
+  }
+  if (res.status === 404) {
+    return { ok: false, error: 'Geçmiş kaydı silmek için güncel Worker kodunu yükleyin.' };
+  }
+  return { ok: false, error: 'Oturum kaydı silinemedi.' };
 }
 
 export function startAdminAnalyticsMonitor(
@@ -653,23 +1209,54 @@ export async function fetchLiveActiveBadgeCount(): Promise<number> {
     return lastBadgeCount;
   }
   badgeFetchLastAtMs = now;
-  const res = await cfStoreRequest<{
+  const adminRes = await cfStoreRequest<{
     ok?: boolean;
-    exists?: boolean;
-    members?: Record<string, unknown>[];
-  }>(`study-rooms/${ANALYTICS_ROOM_ID}`, { method: 'GET', timeoutMs: 8_000 });
+    sessions?: Record<string, unknown>[];
+  }>('presence/admin', {
+    method: 'GET',
+    admin: true,
+    timeoutMs: 8_000,
+    silentNotFound: true,
+  });
 
-  if (res.ok && res.data?.members) {
+  if (adminRes.ok && Array.isArray(adminRes.data?.sessions)) {
+    workerPresenceSupported = true;
     const activeCutoff = Date.now() - ACTIVE_PRESENCE_WINDOW_MS;
     const activePeople = new Set<string>();
-    for (const m of res.data.members) {
-      if (!m || typeof m !== 'object') continue;
-      const doc = normalizeMemberVisitor(m);
+    for (const s of adminRes.data.sessions) {
+      if (!s || typeof s !== 'object') continue;
+      const doc = normalizeMemberVisitor(s);
       if (doc && doc.lastSeenAtMs >= activeCutoff) {
         activePeople.add(doc.personKey);
       }
     }
     lastBadgeCount = activePeople.size;
+    return lastBadgeCount;
+  }
+
+  if (adminRes.status === 404) {
+    workerPresenceSupported = false;
+    const res = await cfStoreRequest<{
+      ok?: boolean;
+      members?: Record<string, unknown>[];
+    }>(`study-rooms/${ANALYTICS_ROOM_ID}`, {
+      method: 'GET',
+      admin: true,
+      timeoutMs: 8_000,
+      silentNotFound: true,
+    });
+    if (res.ok && res.data?.members) {
+      const activeCutoff = Date.now() - ACTIVE_PRESENCE_WINDOW_MS;
+      const activePeople = new Set<string>();
+      for (const m of res.data.members) {
+        if (!m || typeof m !== 'object') continue;
+        const doc = normalizeMemberVisitor(m);
+        if (doc && doc.lastSeenAtMs >= activeCutoff) {
+          activePeople.add(doc.personKey);
+        }
+      }
+      lastBadgeCount = activePeople.size;
+    }
   }
   return lastBadgeCount;
 }

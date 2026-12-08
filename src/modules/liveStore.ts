@@ -403,6 +403,18 @@ export interface AuditLogEntry {
   undone?: boolean;
 }
 
+export interface BlockedDeviceFallback {
+  deviceId: string;
+  deviceLabel: string;
+  lastStudentName: string;
+  lastMaskedId: string;
+  lastIp: string;
+  reason: string;
+  untilMs: number;
+  blockedAtMs: number;
+  blockedBy: string;
+}
+
 export interface LiveStoreSnapshot {
   banner: EmergencyBanner;
   maintenance: MaintenanceConfig;
@@ -421,6 +433,7 @@ export interface LiveStoreSnapshot {
   instructorOverrides: Record<string, InstructorOverride>;
   programAdmins: ProgramAdminsConfig;
   auditLog: AuditLogEntry[];
+  blockedDevicesFallback: Record<string, BlockedDeviceFallback>;
 }
 
 const LS_KEY = 'inonu_live_extras_v1';
@@ -508,6 +521,7 @@ function createEmptyState(): LiveStoreSnapshot {
       updatedAtMs: 0,
     },
     auditLog: [],
+    blockedDevicesFallback: {},
   };
 }
 
@@ -761,6 +775,31 @@ function normalizeAuditLog(raw: unknown): AuditLogEntry[] {
   return out;
 }
 
+function normalizeBlockedDevicesFallback(raw: unknown): Record<string, BlockedDeviceFallback> {
+  const out: Record<string, BlockedDeviceFallback> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  const now = Date.now();
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const deviceId = String(k || '').trim().toLowerCase();
+    if (!/^[a-f0-9]{32}$/.test(deviceId) || !v || typeof v !== 'object') continue;
+    const d = v as Record<string, unknown>;
+    const untilMs = Math.max(0, Math.floor(Number(d.untilMs) || 0));
+    if (untilMs > 0 && now >= untilMs) continue;
+    out[deviceId] = {
+      deviceId,
+      deviceLabel: String(d.deviceLabel || '').trim().slice(0, 120),
+      lastStudentName: String(d.lastStudentName || '').trim().slice(0, 100),
+      lastMaskedId: String(d.lastMaskedId || '').trim().slice(0, 32),
+      lastIp: String(d.lastIp || '').trim().slice(0, 64),
+      reason: String(d.reason || '').trim().slice(0, 240),
+      untilMs,
+      blockedAtMs: Math.max(0, Math.floor(Number(d.blockedAtMs) || 0)),
+      blockedBy: String(d.blockedBy || '').trim().slice(0, 80),
+    };
+  }
+  return out;
+}
+
 function loadCachedState(): LiveStoreSnapshot {
   const base = createEmptyState();
   try {
@@ -805,6 +844,7 @@ function loadCachedState(): LiveStoreSnapshot {
     base.instructorOverrides = normalizeInstructorOverrides(parsed.instructorOverrides);
     base.programAdmins = normalizeProgramAdminsConfig(parsed.programAdmins);
     base.auditLog = normalizeAuditLog(parsed.auditLog);
+    base.blockedDevicesFallback = normalizeBlockedDevicesFallback(parsed.blockedDevicesFallback);
   } catch {
     // ignore storage errors
   }
@@ -1008,6 +1048,7 @@ function applyCloudSnapshotToLiveStore(snap: CloudStoreSnapshot): void {
   const instructorOverrides = normalizeInstructorOverrides(accessCfg.instructorOverrides);
   const programAdmins = normalizeProgramAdminsConfig(accessCfg.programAdmins);
   const auditLog = normalizeAuditLog(accessCfg.auditLog);
+  const blockedDevicesFallback = normalizeBlockedDevicesFallback(accessCfg.blockedDevices);
 
   const polls: LivePoll[] = [];
   for (const [id, raw] of Object.entries(b.livePolls || {})) {
@@ -1145,6 +1186,7 @@ function applyCloudSnapshotToLiveStore(snap: CloudStoreSnapshot): void {
   const instrChanged = JSON.stringify(instructorOverrides) !== prevInstrSig;
   const programAdminsChanged = JSON.stringify(programAdmins) !== prevProgramAdminsSig;
 
+  const prevBlockedSig = JSON.stringify(state.blockedDevicesFallback);
   state = {
     banner,
     maintenance,
@@ -1163,6 +1205,7 @@ function applyCloudSnapshotToLiveStore(snap: CloudStoreSnapshot): void {
     instructorOverrides,
     programAdmins,
     auditLog,
+    blockedDevicesFallback,
   };
 
   try {
@@ -1183,6 +1226,9 @@ function applyCloudSnapshotToLiveStore(snap: CloudStoreSnapshot): void {
     if (formulaChanged) window.dispatchEvent(new CustomEvent('inonu-score-formula-changed'));
     if (instrChanged) window.dispatchEvent(new CustomEvent('inonu-instructor-overrides-changed'));
     if (programAdminsChanged) window.dispatchEvent(new CustomEvent('inonu-program-admins-changed'));
+    if (JSON.stringify(blockedDevicesFallback) !== prevBlockedSig) {
+      window.dispatchEvent(new CustomEvent('inonu-device-block-changed'));
+    }
   }
 }
 
@@ -2856,6 +2902,37 @@ export async function verifyProgramAdminPassword(
   }
   return { ok: false, pwdSig: '' };
 }
+
+export function getBlockedDeviceFallback(deviceId: string): BlockedDeviceFallback | null {
+  const clean = String(deviceId || '').trim().toLowerCase();
+  if (!clean) return null;
+  const item = state.blockedDevicesFallback[clean];
+  if (!item) return null;
+  if (item.untilMs > 0 && Date.now() >= item.untilMs) return null;
+  return item;
+}
+
+export async function saveBlockedDevicesFallback(
+  nextMap: Record<string, BlockedDeviceFallback>,
+): Promise<boolean> {
+  const normalized = normalizeBlockedDevicesFallback(nextMap);
+  const prev = state.blockedDevicesFallback;
+  state = { ...state, blockedDevicesFallback: normalized };
+  notify(false);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('inonu-device-block-changed'));
+  }
+  const ok = await saveCloudAccessConfigPatch({ blockedDevices: normalized });
+  if (!ok) {
+    state = { ...state, blockedDevicesFallback: prev };
+    notify(false);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('inonu-device-block-changed'));
+    }
+  }
+  return ok;
+}
+
 
 
 
