@@ -277,6 +277,8 @@ const VISITOR_UID_LS_KEY = 'inonu_visitor_uid_v1';
 const DEVICE_BLOCK_CACHE_LS_KEY = 'inonu_dev_block_cache_v1';
 let fallbackVisitorDeviceId = '';
 let cachedDeviceFp = '';
+let cachedHwKey = '';
+let cachedGpuChip = '';
 
 function getWebGlRendererLabel(): string {
   try {
@@ -332,6 +334,61 @@ export function getLocalDeviceFingerprint(): string {
     cachedDeviceFp =
       `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}${(h3 >>> 0).toString(16).padStart(8, '0')}`;
     return cachedDeviceFp;
+  } catch {
+    return '';
+  }
+}
+
+export function getLocalGpuChip(): string {
+  if (cachedGpuChip) return cachedGpuChip;
+  try {
+    const raw = getWebGlRendererLabel();
+    if (!raw) return '';
+    const cleaned = raw
+      .replace(/ANGLE\s*\(/gi, ' ')
+      .replace(/OpenGL\s*ES[^,)"]*/gi, ' ')
+      .replace(/Direct3D[^,)"]*/gi, ' ')
+      .replace(/\(TM\)|\(R\)/gi, ' ')
+      .replace(/Vulkan[^,)"]*/gi, ' ');
+    const m = cleaned.match(
+      /(Adreno[^,);]*|Mali[^,);]*|PowerVR[^,);]*|Immortalis[^,);]*|Xclipse[^,);]*|Apple\s*(?:GPU|M\d+[^,);]*)|Intel[^,);]*(?:Iris|UHD|HD|Arc)[^,);]*|NVIDIA[^,);]*|GeForce[^,);]*|Radeon[^,);]*)/i,
+    );
+    const token = (m ? m[1] : cleaned).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 24);
+    cachedGpuChip = /^[a-z0-9]{3,24}$/.test(token) ? token : '';
+    return cachedGpuChip;
+  } catch {
+    return '';
+  }
+}
+
+export function getLocalCrossBrowserHardwareKey(): string {
+  if (cachedHwKey) return cachedHwKey;
+  try {
+    if (typeof navigator === 'undefined') return '';
+    const w = typeof window !== 'undefined' ? Math.max(0, window.screen?.width || 0) : 0;
+    const h = typeof window !== 'undefined' ? Math.max(0, window.screen?.height || 0) : 0;
+    const sw = Math.min(w, h);
+    const sh = Math.max(w, h);
+    const dpr = typeof window !== 'undefined' ? Math.max(1, Number(window.devicePixelRatio || 1)) : 1;
+    // Physical pixel resolution rounded to 24px bucket stays identical across Chrome/Samsung Internet/Firefox/Safari even when browser zoom or Desktop Site mode differs
+    const physW = sw > 0 ? Math.round((sw * dpr) / 24) * 24 : 0;
+    const physH = sh > 0 ? Math.round((sh * dpr) / 24) * 24 : 0;
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+    const touch = (navigator.maxTouchPoints || 0) > 0 ? '1' : '0';
+    const baseLang = String(navigator.language || '').split('-')[0].toLowerCase();
+    const seed = `hwv1|${physW}x${physH}|${tz}|${touch}|${baseLang}`;
+    let h1 = 0x811c9dc5;
+    let h2 = 0x9e3779b9;
+    let h3 = 0x85ebca6b;
+    for (let i = 0; i < seed.length; i += 1) {
+      const ch = seed.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 0x01000193);
+      h2 = Math.imul(h2 ^ (ch + i), 0x85ebca6b);
+      h3 = Math.imul(h3 ^ (ch * 31 + i), 0xc2b2ae35);
+    }
+    cachedHwKey =
+      `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}${(h3 >>> 0).toString(16).padStart(8, '0')}`;
+    return cachedHwKey;
   } catch {
     return '';
   }
@@ -445,8 +502,14 @@ export async function cfStoreRequest<T = Record<string, unknown>>(
     (isWrite && !options?.admin)
   ) {
     const fp = getLocalDeviceFingerprint();
-    if (fp) {
-      url += `${url.includes('?') ? '&' : '?'}fp=${encodeURIComponent(fp)}`;
+    const hw = getLocalCrossBrowserHardwareKey();
+    const gpu = getLocalGpuChip();
+    const qs: string[] = [];
+    if (fp) qs.push(`fp=${encodeURIComponent(fp)}`);
+    if (hw) qs.push(`hw=${encodeURIComponent(hw)}`);
+    if (gpu) qs.push(`gpu=${encodeURIComponent(gpu)}`);
+    if (qs.length > 0) {
+      url += `${url.includes('?') ? '&' : '?'}${qs.join('&')}`;
     }
   }
   const headers: Record<string, string> = {};

@@ -191,6 +191,8 @@ const VALID_HEX64_RE = /^[a-f0-9]{64}$/;
 const VALID_DATE_ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
 const VALID_IP_RE = /^[0-9a-fA-F:., %]{3,64}$/;
 const VALID_FP_RE = /^[a-f0-9]{16,32}$/;
+const VALID_HW_RE = /^[a-f0-9]{16,32}$/;
+const VALID_GPU_RE = /^[a-z0-9]{3,24}$/;
 
 const ADMIN_WRITE_COLLECTIONS = new Set([
   'announcements',
@@ -212,7 +214,7 @@ function corsHeaders() {
   return {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, X-Admin-Secret, X-Device-Id, X-Device-Fp, Range',
+    'Access-Control-Allow-Headers': 'Content-Type, X-Admin-Secret, X-Device-Id, X-Device-Fp, X-Device-Hw, X-Device-Gpu, Range',
     'Access-Control-Expose-Headers': 'Content-Length, Content-Disposition, ETag',
   };
 }
@@ -472,7 +474,9 @@ async function writeStudyRoomsIndex(bucket, rooms) {
 
 async function parseJsonBody(request) {
   try {
-    const body = await request.json();
+    const raw = await request.text();
+    if (!raw) return null;
+    const body = JSON.parse(raw);
     if (!body || typeof body !== 'object') return null;
     return body;
   } catch {
@@ -542,12 +546,67 @@ function getRequestDeviceId(request, reqUrl) {
   return '';
 }
 
-function getRequestDeviceFp(request, reqUrl) {
+function getRequestDeviceFp(request, reqUrl, body = null) {
+  const fromBody = String(body?.deviceFp || body?.fp || '').trim().toLowerCase();
+  if (VALID_FP_RE.test(fromBody)) return fromBody;
   const fromHdr = String(request.headers.get('X-Device-Fp') || '').trim().toLowerCase();
   if (VALID_FP_RE.test(fromHdr)) return fromHdr;
   const fromQuery = String(reqUrl?.searchParams?.get('fp') || '').trim().toLowerCase();
   if (VALID_FP_RE.test(fromQuery)) return fromQuery;
   return '';
+}
+
+function getRequestHwKey(request, reqUrl, body = null) {
+  const fromBody = String(body?.hwKey || body?.hw || '').trim().toLowerCase();
+  if (VALID_HW_RE.test(fromBody)) return fromBody;
+  const fromHdr = String(request.headers.get('X-Device-Hw') || '').trim().toLowerCase();
+  if (VALID_HW_RE.test(fromHdr)) return fromHdr;
+  const fromQuery = String(reqUrl?.searchParams?.get('hw') || '').trim().toLowerCase();
+  if (VALID_HW_RE.test(fromQuery)) return fromQuery;
+  return '';
+}
+
+function getRequestGpuChip(request, reqUrl, body = null) {
+  const fromBody = String(body?.gpuChip || body?.gpu || '').trim().toLowerCase();
+  if (VALID_GPU_RE.test(fromBody)) return fromBody;
+  const fromHdr = String(request.headers.get('X-Device-Gpu') || '').trim().toLowerCase();
+  if (VALID_GPU_RE.test(fromHdr)) return fromHdr;
+  const fromQuery = String(reqUrl?.searchParams?.get('gpu') || '').trim().toLowerCase();
+  if (VALID_GPU_RE.test(fromQuery)) return fromQuery;
+  return '';
+}
+
+function expandIpv6Prefix48(ip) {
+  const clean = String(ip || '').split('%')[0].trim().toLowerCase();
+  if (!clean.includes(':')) return '';
+  const halves = clean.split('::');
+  if (halves.length > 2) return '';
+  const left = halves[0] ? halves[0].split(':').filter(Boolean) : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(':').filter(Boolean) : [];
+  const missing = 8 - (left.length + right.length);
+  if (missing < 0) return '';
+  const full = [...left, ...Array(missing).fill('0'), ...right].map((g) => g.padStart(4, '0'));
+  return full.slice(0, 3).join(':');
+}
+
+function isSameSubnet(ipA, ipB) {
+  if (!ipA || !ipB) return false;
+  if (ipA === ipB) return true;
+  if (ipA.includes('.') && ipB.includes('.') && !ipA.includes(':') && !ipB.includes(':')) {
+    const a = ipA.split('.');
+    const b = ipB.split('.');
+    return a.length === 4 && b.length === 4 && a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
+  }
+  if (ipA.includes(':') && ipB.includes(':')) {
+    const pA = expandIpv6Prefix48(ipA);
+    const pB = expandIpv6Prefix48(ipB);
+    return Boolean(pA && pB && pA === pB);
+  }
+  return false;
+}
+
+function isGenericMobileGpu(gpuChip) {
+  return !gpuChip || gpuChip === 'applegpu';
 }
 
 function pruneExpiredBlocks(raw, nowMs = Date.now()) {
@@ -598,7 +657,7 @@ async function writeBlockedDevices(bucket, data) {
   return payload;
 }
 
-function evaluateDeviceBlock(blockedStore, deviceId, clientIp, nowMs = Date.now(), deviceFp = '') {
+function evaluateDeviceBlock(blockedStore, deviceId, clientIp, nowMs = Date.now(), deviceFp = '', hwMeta = {}) {
   if (deviceId && blockedStore.devices[deviceId]) {
     const rule = blockedStore.devices[deviceId];
     const until = Number(rule.untilMs) || 0;
@@ -607,6 +666,7 @@ function evaluateDeviceBlock(blockedStore, deviceId, clientIp, nowMs = Date.now(
         blocked: true,
         scope: 'device',
         incognitoMatched: false,
+        matchReason: 'device_id',
         parentRule: null,
         blockInfo: {
           scope: 'device',
@@ -626,6 +686,7 @@ function evaluateDeviceBlock(blockedStore, deviceId, clientIp, nowMs = Date.now(
         blocked: true,
         scope: 'ip',
         incognitoMatched: false,
+        matchReason: 'ip',
         parentRule: null,
         blockInfo: {
           scope: 'ip',
@@ -637,19 +698,60 @@ function evaluateDeviceBlock(blockedStore, deviceId, clientIp, nowMs = Date.now(
       };
     }
   }
-  if (deviceFp && clientIp && VALID_FP_RE.test(deviceFp)) {
+
+  const hwKey = VALID_HW_RE.test(String(hwMeta?.hwKey || '')) ? String(hwMeta.hwKey) : '';
+  const gpuChip = VALID_GPU_RE.test(String(hwMeta?.gpuChip || '')) ? String(hwMeta.gpuChip) : '';
+  const city = String(hwMeta?.city || '').trim().toLowerCase();
+  const asn = String(hwMeta?.asn || '').trim();
+  const timezone = String(hwMeta?.timezone || '').trim();
+
+  if ((deviceFp || hwKey || gpuChip) && clientIp) {
     for (const rule of Object.values(blockedStore.devices || {})) {
       if (!rule || typeof rule !== 'object' || rule.incognitoGuard === false) continue;
       const until = Number(rule.untilMs) || 0;
       if (until > 0 && nowMs >= until) continue;
-      const ruleFp = String(rule.deviceFp || '').trim().toLowerCase();
-      if (!ruleFp || ruleFp !== deviceFp) continue;
+
       const knownIps = Array.isArray(rule.knownIps) ? rule.knownIps : [];
-      if (rule.lastIp === clientIp || knownIps.includes(clientIp)) {
+      const sameExactIp = Boolean(rule.lastIp === clientIp || knownIps.includes(clientIp));
+      const sameSubnet = Boolean((rule.lastIp && isSameSubnet(rule.lastIp, clientIp)) || knownIps.some((k) => isSameSubnet(k, clientIp)));
+      const ruleCity = String(rule.city || '').trim().toLowerCase();
+      const sameCity = Boolean(city && ruleCity && city === ruleCity);
+      const sameAsn = Boolean(asn && rule.asn && asn === rule.asn);
+      const sameTz = Boolean(timezone && rule.timezone && timezone === rule.timezone);
+
+      const ruleFp = String(rule.deviceFp || '').trim().toLowerCase();
+      const fpMatched = Boolean(deviceFp && VALID_FP_RE.test(deviceFp) && ruleFp && ruleFp === deviceFp);
+      if (fpMatched && (sameExactIp || (sameSubnet && (sameCity || sameAsn)))) {
         return {
           blocked: true,
           scope: 'device',
           incognitoMatched: true,
+          matchReason: 'incognito',
+          parentRule: rule,
+          blockInfo: {
+            scope: 'device',
+            deviceId: deviceId || String(rule.deviceId || ''),
+            reason: String(rule.reason || '').slice(0, 240),
+            untilMs: until,
+            blockedAtMs: Number(rule.blockedAtMs) || 0,
+          },
+        };
+      }
+
+      const ruleHw = String(rule.hwKey || '').trim().toLowerCase();
+      const ruleGpu = String(rule.gpuChip || '').trim().toLowerCase();
+      const hwMatched = Boolean(hwKey && ruleHw && hwKey === ruleHw);
+      const specificGpuMatched = Boolean(gpuChip && !isGenericMobileGpu(gpuChip) && ruleGpu && gpuChip === ruleGpu);
+
+      if (
+        (hwMatched && (sameExactIp || (sameSubnet && (sameCity || sameAsn || specificGpuMatched)) || (specificGpuMatched && sameAsn && sameCity))) ||
+        (specificGpuMatched && sameExactIp && rule.platform && rule.platform !== 'desktop' && (sameTz || !timezone || !rule.timezone))
+      ) {
+        return {
+          blocked: true,
+          scope: 'device',
+          incognitoMatched: true,
+          matchReason: 'cross_browser',
           parentRule: rule,
           blockInfo: {
             scope: 'device',
@@ -662,30 +764,38 @@ function evaluateDeviceBlock(blockedStore, deviceId, clientIp, nowMs = Date.now(
       }
     }
   }
-  return { blocked: false, scope: '', incognitoMatched: false, parentRule: null, blockInfo: null };
+  return { blocked: false, scope: '', incognitoMatched: false, matchReason: '', parentRule: null, blockInfo: null };
 }
 
-async function ensureIncognitoBlockRecorded(bucket, blockedStore, deviceId, blockMatch, clientIp, deviceFp) {
+async function ensureIncognitoBlockRecorded(bucket, blockedStore, deviceId, blockMatch, clientIp, deviceFp, hwMeta = {}) {
   if (!blockMatch?.incognitoMatched || !blockMatch?.parentRule) return;
   if (!VALID_HEX32_RE.test(deviceId) || blockedStore.devices[deviceId]) return;
   const parent = blockMatch.parentRule;
   const known = Array.from(
     new Set([clientIp, parent.lastIp, ...(Array.isArray(parent.knownIps) ? parent.knownIps : [])].filter((x) => VALID_IP_RE.test(String(x || '')))),
   ).slice(0, 8);
+  const tag = blockMatch.matchReason === 'cross_browser' ? 'Farklı Tarayıcı' : 'Gizli Sekme';
+  const baseLabel = String(parent.deviceLabel || 'Cihaz').replace(/\s*\((?:Gizli Sekme|Farklı Tarayıcı)\)$/i, '').trim() || 'Cihaz';
   blockedStore.devices[deviceId] = {
     deviceId,
-    parentDeviceId: String(parent.deviceId || ''),
-    deviceLabel: `${String(parent.deviceLabel || 'Cihaz')} (Gizli Sekme)`.slice(0, 120),
-    lastStudentName: '',
-    lastMaskedId: '',
+    parentDeviceId: String(parent.parentDeviceId || parent.deviceId || ''),
+    deviceLabel: `${baseLabel} (${tag})`.slice(0, 120),
+    lastStudentName: String(parent.lastStudentName || '').slice(0, 100),
+    lastMaskedId: String(parent.lastMaskedId || '').slice(0, 32),
     lastIp: clientIp || String(parent.lastIp || ''),
     knownIps: known,
     deviceFp: deviceFp || String(parent.deviceFp || ''),
+    hwKey: String(hwMeta?.hwKey || parent.hwKey || ''),
+    gpuChip: String(hwMeta?.gpuChip || parent.gpuChip || ''),
+    platform: String(hwMeta?.platform || parent.platform || ''),
+    city: String(hwMeta?.city || parent.city || ''),
+    asn: String(hwMeta?.asn || parent.asn || ''),
+    timezone: String(hwMeta?.timezone || parent.timezone || ''),
     incognitoGuard: true,
     reason: String(parent.reason || '').slice(0, 240),
     untilMs: Number(parent.untilMs) || 0,
     blockedAtMs: Date.now(),
-    blockedBy: String(parent.blockedBy || 'Otomatik Gizli Sekme Koruması').slice(0, 80),
+    blockedBy: String(parent.blockedBy || `Otomatik ${tag} Koruması`).slice(0, 80),
     linkedIp: '',
   };
   await writeBlockedDevices(bucket, blockedStore);
@@ -763,13 +873,16 @@ async function writePresenceSessions(bucket, sessionsMap, blockedDevicesMap = {}
 async function checkPublicWriteNotBlocked(request, env, reqUrl) {
   const deviceId = getRequestDeviceId(request, reqUrl);
   const deviceFp = getRequestDeviceFp(request, reqUrl);
+  const hwKey = getRequestHwKey(request, reqUrl);
+  const gpuChip = getRequestGpuChip(request, reqUrl);
   const net = getClientNetworkMeta(request);
   const blockedStore = await readBlockedDevices(env.MY_BUCKET);
-  const match = evaluateDeviceBlock(blockedStore, deviceId, net.ip, Date.now(), deviceFp);
+  const hwMeta = { hwKey, gpuChip, city: net.city, asn: net.asn, timezone: net.timezone };
+  const match = evaluateDeviceBlock(blockedStore, deviceId, net.ip, Date.now(), deviceFp, hwMeta);
   if (!match.blocked) return null;
   if (await verifySecret(request, env)) return null;
   if (match.incognitoMatched && deviceId) {
-    await ensureIncognitoBlockRecorded(env.MY_BUCKET, blockedStore, deviceId, match, net.ip, deviceFp).catch(() => {});
+    await ensureIncognitoBlockRecorded(env.MY_BUCKET, blockedStore, deviceId, match, net.ip, deviceFp, hwMeta).catch(() => {});
   }
   return jsonResponse({ ok: false, error: 'DEVICE_BLOCKED', blockInfo: match.blockInfo }, 403);
 }
@@ -780,6 +893,31 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
   const parts = subPath.split('/').filter(Boolean).map((p) => decodeURIComponent(p));
 
   // ==================== PRESENCE SESSIONS & DEVICE BLOCKING ====================
+  // POST /api/store/presence/leave -> Immediate disconnect beacon when user leaves or closes tab
+  if (method === 'POST' && parts.length === 2 && parts[0] === 'presence' && parts[1] === 'leave') {
+    const body = await parseJsonBody(request);
+    const deviceId = String(body?.deviceId || getRequestDeviceId(request, reqUrl) || '').trim().toLowerCase();
+    if (!VALID_HEX32_RE.test(deviceId)) {
+      return jsonResponse({ ok: false, error: 'INVALID_DEVICE_ID' }, 400);
+    }
+    const now = Date.now();
+    const [sessionStore, blockedStore] = await Promise.all([
+      readPresenceSessions(bucket),
+      readBlockedDevices(bucket),
+    ]);
+    const sessions = sessionStore.sessions || {};
+    if (sessions[deviceId]) {
+      sessions[deviceId] = {
+        ...sessions[deviceId],
+        isOnline: false,
+        offlineAtMs: now,
+        lastSeenAtMs: now,
+      };
+      await writePresenceSessions(bucket, sessions, blockedStore.devices);
+    }
+    return jsonResponse({ ok: true, offlineAtMs: now });
+  }
+
   // POST /api/store/presence/beat -> Record session heartbeat + capture real IP/geo/ISP + check block
   if (method === 'POST' && parts.length === 2 && parts[0] === 'presence' && parts[1] === 'beat') {
     const body = await parseJsonBody(request);
@@ -790,14 +928,18 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
     }
     const now = Date.now();
     const net = getClientNetworkMeta(request);
-    const bodyDeviceFp = String(body.deviceFp || getRequestDeviceFp(request, reqUrl) || '').trim().toLowerCase().slice(0, 32);
-    const deviceFp = VALID_FP_RE.test(bodyDeviceFp) ? bodyDeviceFp : '';
+    const deviceFp = getRequestDeviceFp(request, reqUrl, body);
+    const hwKey = getRequestHwKey(request, reqUrl, body);
+    const gpuChip = getRequestGpuChip(request, reqUrl, body);
+    const platform = body.platform === 'ios' ? 'ios' : body.platform === 'android' ? 'android' : 'desktop';
+    const hwMeta = { hwKey, gpuChip, platform, city: net.city, asn: net.asn, timezone: net.timezone };
+
     const blockedStore = await readBlockedDevices(bucket);
-    const blockMatch = evaluateDeviceBlock(blockedStore, deviceId, net.ip, now, deviceFp);
+    const blockMatch = evaluateDeviceBlock(blockedStore, deviceId, net.ip, now, deviceFp, hwMeta);
     const isCallerAdmin = blockMatch.blocked ? await verifySecret(request, env) : false;
     const isBlockedNow = blockMatch.blocked && !isCallerAdmin;
     if (isBlockedNow && blockMatch.incognitoMatched) {
-      await ensureIncognitoBlockRecorded(bucket, blockedStore, deviceId, blockMatch, net.ip, deviceFp).catch(() => {});
+      await ensureIncognitoBlockRecorded(bucket, blockedStore, deviceId, blockMatch, net.ip, deviceFp, hwMeta).catch(() => {});
     }
 
     const sessionStore = await readPresenceSessions(bucket);
@@ -823,7 +965,6 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
       ? String(body.mbu).toUpperCase()
       : '';
     const lab = body.lab === '1' || body.lab === '2' ? body.lab : '';
-    const platform = body.platform === 'ios' ? 'ios' : body.platform === 'android' ? 'android' : 'desktop';
     const deviceBrandModel = String(body.deviceBrandModel || '').trim().slice(0, 120);
     const osVersion = String(body.osVersion || '').trim().slice(0, 48);
     const browser = String(body.browser || '').trim().slice(0, 64);
@@ -880,7 +1021,8 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
 
     const nothingImportantChanged =
       prev &&
-      now - (Number(prev.lastSeenAtMs) || 0) < 45_000 &&
+      prev.isOnline !== false &&
+      now - (Number(prev.lastSeenAtMs) || 0) < 25_000 &&
       prev.lastIp === net.ip &&
       prev.geoLabel === nextGeoLabel &&
       prev.lat === nextLat &&
@@ -894,7 +1036,9 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
       prev.lab === lab &&
       prev.deviceBrandModel === deviceBrandModel &&
       prev.browser === browser &&
-      prev.deviceFp === deviceFp;
+      prev.deviceFp === deviceFp &&
+      prev.hwKey === hwKey &&
+      prev.gpuChip === gpuChip;
 
     if (!nothingImportantChanged) {
       sessions[deviceId] = {
@@ -917,6 +1061,10 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
         lang,
         tab,
         deviceFp: deviceFp || prev?.deviceFp || '',
+        hwKey: hwKey || prev?.hwKey || '',
+        gpuChip: gpuChip || prev?.gpuChip || '',
+        isOnline: true,
+        offlineAtMs: 0,
         lastIp: net.ip || prev?.lastIp || '',
         geoLabel: nextGeoLabel,
         region: net.region || prev?.region || '',
@@ -953,13 +1101,16 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
     }
     const deviceId = getRequestDeviceId(request, reqUrl);
     const deviceFp = getRequestDeviceFp(request, reqUrl);
+    const hwKey = getRequestHwKey(request, reqUrl);
+    const gpuChip = getRequestGpuChip(request, reqUrl);
     const net = getClientNetworkMeta(request);
     const blockedStore = await readBlockedDevices(bucket);
-    const blockMatch = evaluateDeviceBlock(blockedStore, deviceId, net.ip, Date.now(), deviceFp);
+    const hwMeta = { hwKey, gpuChip, city: net.city, asn: net.asn, timezone: net.timezone };
+    const blockMatch = evaluateDeviceBlock(blockedStore, deviceId, net.ip, Date.now(), deviceFp, hwMeta);
     const isCallerAdmin = blockMatch.blocked ? await verifySecret(request, env) : false;
     const isBlockedNow = blockMatch.blocked && !isCallerAdmin;
     if (isBlockedNow && blockMatch.incognitoMatched && deviceId) {
-      await ensureIncognitoBlockRecorded(bucket, blockedStore, deviceId, blockMatch, net.ip, deviceFp).catch(() => {});
+      await ensureIncognitoBlockRecorded(bucket, blockedStore, deviceId, blockMatch, net.ip, deviceFp, hwMeta).catch(() => {});
     }
     return jsonResponse({
       ok: true,
@@ -1025,6 +1176,14 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
       const targetSess = sessionStore.sessions?.[deviceId] || null;
       const rawFp = String(targetSess?.deviceFp || body.deviceFp || '').trim().toLowerCase();
       const targetFp = VALID_FP_RE.test(rawFp) ? rawFp : '';
+      const rawHw = String(targetSess?.hwKey || body.hwKey || '').trim().toLowerCase();
+      const targetHw = VALID_HW_RE.test(rawHw) ? rawHw : '';
+      const rawGpu = String(targetSess?.gpuChip || body.gpuChip || '').trim().toLowerCase();
+      const targetGpu = VALID_GPU_RE.test(rawGpu) ? rawGpu : '';
+      const targetPlatform = String(targetSess?.platform || '').trim().toLowerCase();
+      const targetCity = String(targetSess?.geoLabel || '').split(',')[0].trim();
+      const targetAsn = String(targetSess?.asn || '').trim();
+      const targetTz = String(targetSess?.timezone || '').trim();
       const knownIps = Array.from(
         new Set(
           [
@@ -1043,6 +1202,12 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
         lastIp: targetIp || String(targetSess?.lastIp || ''),
         knownIps,
         deviceFp: targetFp,
+        hwKey: targetHw,
+        gpuChip: targetGpu,
+        platform: targetPlatform,
+        city: targetCity,
+        asn: targetAsn,
+        timezone: targetTz,
         incognitoGuard,
         reason,
         untilMs,
@@ -1185,12 +1350,15 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
     }
     const deviceId = getRequestDeviceId(request, reqUrl);
     const deviceFp = getRequestDeviceFp(request, reqUrl);
-    const clientIp = getClientNetworkMeta(request).ip;
+    const hwKey = getRequestHwKey(request, reqUrl);
+    const gpuChip = getRequestGpuChip(request, reqUrl);
+    const net = getClientNetworkMeta(request);
     const blockedStore = await readBlockedDevices(bucket);
-    const blockMatch = evaluateDeviceBlock(blockedStore, deviceId, clientIp, Date.now(), deviceFp);
+    const hwMeta = { hwKey, gpuChip, city: net.city, asn: net.asn, timezone: net.timezone };
+    const blockMatch = evaluateDeviceBlock(blockedStore, deviceId, net.ip, Date.now(), deviceFp, hwMeta);
     if (blockMatch.blocked && !(await verifySecret(request, env))) {
       if (blockMatch.incognitoMatched && deviceId) {
-        await ensureIncognitoBlockRecorded(bucket, blockedStore, deviceId, blockMatch, clientIp, deviceFp).catch(() => {});
+        await ensureIncognitoBlockRecorded(bucket, blockedStore, deviceId, blockMatch, net.ip, deviceFp, hwMeta).catch(() => {});
       }
       return jsonResponse({
         ok: true,

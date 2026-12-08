@@ -1,6 +1,9 @@
 import {
+  CLOUDFLARE_STORE_BASE_URL,
   cfStoreRequest,
+  getLocalCrossBrowserHardwareKey,
   getLocalDeviceFingerprint,
+  getLocalGpuChip,
   getLocalVisitorDeviceId,
   refreshCloudSnapshot,
 } from '../firebaseSync.ts';
@@ -53,6 +56,10 @@ export interface AppVisitorDoc {
   lang: 'tr' | 'en';
   tab: 'daily' | 'weekly' | 'food' | 'info' | 'other';
   deviceFp: string;
+  hwKey: string;
+  gpuChip: string;
+  isOnline: boolean;
+  offlineAtMs: number;
   lastIp: string;
   geoLabel: string;
   region: string;
@@ -137,13 +144,15 @@ const VISITOR_VISITS_LS_KEY = 'inonu_visitor_visits_v1';
 const VISITOR_SESSION_COUNTED_KEY = 'inonu_visitor_session_counted_v1';
 const VISITOR_LAST_BEAT_LS_KEY = 'inonu_visitor_last_beat_v1';
 
-export const ACTIVE_PRESENCE_WINDOW_MS = 180_000; // 3 minutes
-const HEARTBEAT_INTERVAL_MS = 60_000; // 60 seconds while visible
-const MIN_BEAT_GAP_SAME_SIG_MS = 50_000;
-const MIN_BEAT_GAP_SIG_CHANGE_MS = 4_000;
-const ADMIN_POLL_INTERVAL_MS = 12_000;
+export const ACTIVE_PRESENCE_WINDOW_MS = 90_000; // 90 seconds fallback if close beacon wasn't delivered
+const HEARTBEAT_INTERVAL_MS = 30_000; // 30 seconds while visible
+const MIN_BEAT_GAP_SAME_SIG_MS = 25_000;
+const MIN_BEAT_GAP_SIG_CHANGE_MS = 3_000;
+const ADMIN_POLL_INTERVAL_MS = 5_000;
 
 let presenceInitialized = false;
+let currentPresenceOnline = true;
+let lastExitBeaconAtMs = 0;
 let cachedPersonHashInput = '';
 let cachedDerivedPersonKey = '';
 let cachedLastIdentitySig = '';
@@ -524,7 +533,66 @@ async function ensureAnalyticsStoreExists(forceCreate = false): Promise<boolean>
   return ensureRoomPromise;
 }
 
-export async function sendVisitorHeartbeat(forceSigChange = false): Promise<void> {
+export function sendVisitorLeaveBeacon(reason = 'leave'): void {
+  if (typeof window === 'undefined') return;
+  const now = Date.now();
+  if (!currentPresenceOnline && now - lastExitBeaconAtMs < 1_200) return;
+  currentPresenceOnline = false;
+  lastExitBeaconAtMs = now;
+  lastWriteAtMs = 0;
+  try {
+    localStorage.removeItem(VISITOR_LAST_BEAT_LS_KEY);
+  } catch {
+    // ignore storage errors
+  }
+
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  const visitorId = getLocalVisitorDeviceId();
+  if (!visitorId) return;
+
+  const fp = getLocalDeviceFingerprint();
+  const hw = getLocalCrossBrowserHardwareKey();
+  const gpu = getLocalGpuChip();
+  const qs = [`deviceId=${encodeURIComponent(visitorId)}`];
+  if (fp) qs.push(`fp=${encodeURIComponent(fp)}`);
+  if (hw) qs.push(`hw=${encodeURIComponent(hw)}`);
+  if (gpu) qs.push(`gpu=${encodeURIComponent(gpu)}`);
+
+  const url = `${CLOUDFLARE_STORE_BASE_URL}api/store/presence/leave?${qs.join('&')}`;
+  const bodyStr = JSON.stringify({
+    deviceId: visitorId,
+    fp,
+    hw,
+    gpu,
+    reason,
+    atMs: now,
+  });
+
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+      const blob = new Blob([bodyStr], { type: 'text/plain;charset=UTF-8' });
+      if (navigator.sendBeacon(url, blob)) {
+        return;
+      }
+    }
+  } catch {
+    // fallback to keepalive fetch
+  }
+
+  try {
+    void fetch(url, {
+      method: 'POST',
+      keepalive: true,
+      mode: 'cors',
+      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+      body: bodyStr,
+    }).catch(() => {});
+  } catch {
+    // ignore unload fetch errors
+  }
+}
+
+export async function sendVisitorHeartbeat(forceSigChange = false, forceOnlineReturn = false): Promise<void> {
   if (typeof window === 'undefined') return;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
@@ -536,6 +604,8 @@ export async function sendVisitorHeartbeat(forceSigChange = false): Promise<void
   const visitorId = getLocalVisitorDeviceId();
   const personKey = await derivePersonKey(visitorId, session?.hash || '');
   const dev = await detectDeviceDetails();
+  const hwKey = getLocalCrossBrowserHardwareKey();
+  const gpuChip = getLocalGpuChip();
 
   const rawProg = String(session?.prog || bridgeState?.lang || '').toLowerCase();
   const prog: '' | 'tr' | 'en' = rawProg === 'en' ? 'en' : rawProg === 'tr' ? 'tr' : '';
@@ -566,10 +636,11 @@ export async function sendVisitorHeartbeat(forceSigChange = false): Promise<void
   const latestTs = isFirstBeatInPage ? storedBeat.ts : Math.max(lastWriteAtMs, storedBeat.ts);
   const latestSig = isFirstBeatInPage ? storedBeat.sig : (lastWriteSig || storedBeat.sig);
   const elapsed = now - latestTs;
+  const bypassThrottle = identityChanged || forceOnlineReturn || !currentPresenceOnline;
 
-  if (!identityChanged) {
+  if (!bypassThrottle) {
     if (isFirstBeatInPage) {
-      if (latestSig === sig && elapsed < 8_000) return;
+      if (latestSig === sig && elapsed < 6_000) return;
     } else if (latestSig === sig && elapsed < MIN_BEAT_GAP_SAME_SIG_MS) {
       return;
     } else if (forceSigChange && latestSig !== sig && elapsed < MIN_BEAT_GAP_SIG_CHANGE_MS) {
@@ -588,6 +659,7 @@ export async function sendVisitorHeartbeat(forceSigChange = false): Promise<void
     debouncedBeatTimer = null;
   }
 
+  currentPresenceOnline = true;
   lastWriteAtMs = now;
   lastWriteSig = sig;
   writeCrossTabLastBeat(now, sig);
@@ -611,6 +683,9 @@ export async function sendVisitorHeartbeat(forceSigChange = false): Promise<void
     pwa: dev.pwa,
     screen: dev.screen,
     deviceFp: dev.deviceFp,
+    hwKey,
+    gpuChip,
+    isOnline: true,
     lang,
     tab,
     firstSeenAtMs: getFirstSeenAtMs(),
@@ -685,12 +760,12 @@ export function initPresenceAnalytics(): void {
 
   if (getBridge()) {
     window.setTimeout(() => {
-      void sendVisitorHeartbeat(false);
-    }, 250);
+      void sendVisitorHeartbeat(false, true);
+    }, 150);
   } else {
     window.setTimeout(() => {
-      void sendVisitorHeartbeat(false);
-    }, 1_100);
+      void sendVisitorHeartbeat(false, true);
+    }, 900);
   }
 
   if (heartbeatTimer !== null) window.clearInterval(heartbeatTimer);
@@ -701,8 +776,24 @@ export function initPresenceAnalytics(): void {
   }, HEARTBEAT_INTERVAL_MS);
 
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') {
-      void sendVisitorHeartbeat(false);
+    if (document.visibilityState === 'hidden') {
+      sendVisitorLeaveBeacon('hidden');
+    } else if (document.visibilityState === 'visible') {
+      void sendVisitorHeartbeat(false, true);
+    }
+  });
+
+  window.addEventListener('pagehide', () => {
+    sendVisitorLeaveBeacon('pagehide');
+  });
+
+  window.addEventListener('beforeunload', () => {
+    sendVisitorLeaveBeacon('beforeunload');
+  });
+
+  window.addEventListener('pageshow', () => {
+    if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+      void sendVisitorHeartbeat(false, true);
     }
   });
 
@@ -823,6 +914,10 @@ function normalizeMemberVisitor(raw: Record<string, unknown>): AppVisitorDoc | n
     lang,
     tab,
     deviceFp: String(raw.deviceFp || '').trim().slice(0, 32),
+    hwKey: String(raw.hwKey || '').trim().slice(0, 32),
+    gpuChip: String(raw.gpuChip || '').trim().slice(0, 32),
+    isOnline: raw.isOnline !== false,
+    offlineAtMs: Math.max(0, Math.floor(Number(raw.offlineAtMs) || 0)),
     lastIp: String(raw.lastIp || '').trim().slice(0, 64),
     geoLabel: String(raw.geoLabel || '').trim().slice(0, 120),
     region: String(raw.region || '').trim().slice(0, 60),
@@ -933,7 +1028,7 @@ function computeSummaryFromVisitors(
       todayDevices += 1;
       todayPeople.add(item.personKey);
     }
-    if (item.lastSeenAtMs >= activeCutoff) {
+    if (item.isOnline !== false && item.lastSeenAtMs >= activeCutoff) {
       activeDevices.push(item);
       activeByTab[item.tab] += 1;
       if (!activePeopleMap.has(item.personKey)) {
@@ -1036,7 +1131,7 @@ export async function refreshAdminAnalytics(force = false): Promise<VisitorAnaly
   }
 
   const now = Date.now();
-  if (!force && adminLastFetchAtMs > 0 && now - adminLastFetchAtMs < 6_000 && !adminError) {
+  if (!force && adminLastFetchAtMs > 0 && now - adminLastFetchAtMs < 3_000 && !adminError) {
     emitAdminSummary();
     return getCurrentSummaryWithStatus();
   }
@@ -1129,6 +1224,8 @@ export async function manageDeviceOrIpBlock(input: {
   action: 'block_device' | 'unblock_device' | 'block_ip' | 'unblock_ip';
   deviceId?: string;
   deviceFp?: string;
+  hwKey?: string;
+  gpuChip?: string;
   ip?: string;
   incognitoGuard?: boolean;
   alsoBlockIp?: boolean;
@@ -1263,7 +1360,7 @@ export async function fetchLiveActiveBadgeCount(): Promise<number> {
   const bridge = getBridge();
   if (!bridge?.isAdmin()) return 0;
   const now = Date.now();
-  if (now - badgeFetchLastAtMs < 20_000) {
+  if (now - badgeFetchLastAtMs < 8_000) {
     return lastBadgeCount;
   }
   badgeFetchLastAtMs = now;
@@ -1284,7 +1381,7 @@ export async function fetchLiveActiveBadgeCount(): Promise<number> {
     for (const s of adminRes.data.sessions) {
       if (!s || typeof s !== 'object') continue;
       const doc = normalizeMemberVisitor(s);
-      if (doc && doc.lastSeenAtMs >= activeCutoff) {
+      if (doc && doc.isOnline !== false && doc.lastSeenAtMs >= activeCutoff) {
         activePeople.add(doc.personKey);
       }
     }
@@ -1309,7 +1406,7 @@ export async function fetchLiveActiveBadgeCount(): Promise<number> {
       for (const m of res.data.members) {
         if (!m || typeof m !== 'object') continue;
         const doc = normalizeMemberVisitor(m);
-        if (doc && doc.lastSeenAtMs >= activeCutoff) {
+        if (doc && doc.isOnline !== false && doc.lastSeenAtMs >= activeCutoff) {
           activePeople.add(doc.personKey);
         }
       }

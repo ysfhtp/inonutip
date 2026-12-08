@@ -231,6 +231,9 @@ declare global {
       openForTopic?: (topic: string) => void;
       close: () => void;
     };
+    __INONU_ANALYTICS_MAP__?: {
+      close: () => void;
+    };
     __INONU_WIDGETS__?: {
       open: () => void;
       close: () => void;

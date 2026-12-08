@@ -2960,8 +2960,127 @@
   .maint-card,
   .admin-in-site-picker,
   .sr-cheer-pill,
-  .sr-emoji-burst {
+  .sr-emoji-burst,
+  .analytics-map-backdrop-in,
+  .analytics-map-backdrop-out,
+  .analytics-map-card-in,
+  .analytics-map-card-out {
     animation: none !important;
     transition: none !important;
   }
 }
+
+/* ==================== ANALYTICS MAP MODAL (THEME & LIQUID GLASS) ==================== */
+@keyframes analyticsMapBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes analyticsMapBackdropOut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes analyticsMapCardIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.84);
+  }
+  65% {
+    opacity: 1;
+    transform: translate3d(0, -2px, 0) scale(1.018);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes analyticsMapCardOut {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.88);
+  }
+}
+
+#adminAnalyticsMapModal {
+  background: rgba(8, 12, 22, 0.44);
+  -webkit-backdrop-filter: saturate(165%) blur(18px);
+  backdrop-filter: saturate(165%) blur(18px);
+  will-change: opacity;
+}
+
+.dark #adminAnalyticsMapModal {
+  background: rgba(0, 0, 0, 0.58);
+}
+
+#adminAnalyticsMapModal.analytics-map-backdrop-in {
+  animation: analyticsMapBackdropIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+#adminAnalyticsMapModal.analytics-map-backdrop-out {
+  animation: analyticsMapBackdropOut 0.2s cubic-bezier(0.4, 0, 1, 1) forwards;
+  pointer-events: none;
+}
+
+#adminAnalyticsMapModalCard {
+  background: var(--glass-sheet-bg);
+  border: 1px solid var(--glass-sheet-border);
+  box-shadow: 0 28px 64px -12px rgba(2, 6, 23, 0.42), var(--glass-sheet-shadow);
+  -webkit-backdrop-filter: var(--glass-sheet-filter);
+  backdrop-filter: var(--glass-sheet-filter);
+  transform-origin: center center;
+}
+
+#adminAnalyticsMapModalCard.analytics-map-card-in {
+  animation: analyticsMapCardIn 0.34s cubic-bezier(0.32, 0.72, 0, 1) forwards;
+  will-change: transform, opacity;
+}
+
+#adminAnalyticsMapModalCard.analytics-map-card-out {
+  animation: analyticsMapCardOut 0.2s cubic-bezier(0.4, 0, 1, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.analytics-accent-text {
+  color: var(--palette-accent-active-light, #2563eb);
+}
+.dark .analytics-accent-text {
+  color: var(--palette-accent-active-dark, #60a5fa);
+}
+
+.analytics-accent-chip {
+  background: color-mix(in oklab, var(--palette-accent, #2563eb) 14%, transparent);
+  color: var(--palette-accent-active-light, #2563eb);
+  border: 1px solid color-mix(in oklab, var(--palette-accent, #2563eb) 24%, transparent);
+}
+.dark .analytics-accent-chip {
+  background: color-mix(in oklab, var(--palette-accent-active-dark, #60a5fa) 18%, transparent);
+  color: var(--palette-accent-active-dark, #60a5fa);
+  border-color: color-mix(in oklab, var(--palette-accent-active-dark, #60a5fa) 28%, transparent);
+}
+
+.analytics-zoom-btn.is-active {
+  background: var(--palette-accent-gradient, linear-gradient(135deg, #2563eb 0%, #3b82f6 100%));
+  color: #ffffff !important;
+  border-color: transparent !important;
+  box-shadow: 0 4px 14px -2px var(--palette-accent-shadow, rgba(37, 99, 235, 0.35));
+}
+
+#analyticsMapFrameWrap {
+  background: var(--glass-sub-bg, rgba(255, 255, 255, 0.42));
+  border: 1px solid var(--glass-sub-border, rgba(60, 60, 67, 0.1));
+}
+
