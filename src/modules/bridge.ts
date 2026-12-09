@@ -190,6 +190,30 @@ export interface InonuBridge {
     todayRemainingCount?: number;
     todayTotalCount?: number;
   };
+  getActiveTab?: () => string;
+  isDailyOnToday?: () => boolean;
+  jumpDailyToToday?: () => void;
+  isWeeklyOnToday?: () => boolean;
+  jumpWeeklyToToday?: () => void;
+  isFoodOnToday?: () => boolean;
+  jumpFoodToToday?: () => void;
+  getAllNotes?: () => Array<{
+    key: string;
+    date: string;
+    slotNo: number;
+    text: string;
+    title: string;
+    time: string;
+    location: string;
+    instructor: string;
+    kurulNo: number;
+    dayName: string;
+    sortMs: number;
+  }>;
+  openLessonByDateSlot?: (date: string, slotNo: number) => void;
+  openNoteEditorByKey?: (date: string, slotNo: number) => void;
+  deleteNoteByKey?: (key: string) => boolean;
+  isAdminEditingExisting?: () => { ann: boolean; exam: boolean; mat: boolean };
 }
 
 export interface BridgeFoodDish {

@@ -3659,11 +3659,311 @@ button[aria-expanded="true"] .analytics-chevron {
   .pdf-arch-bulk-bar,
   .admin-bulk-popover,
   .admin-bulk-list-active > [data-bulk-id] > .admin-bulk-check-wrap,
-  .admin-bulk-check.is-checked {
+  .admin-bulk-check.is-checked,
+  .top-center-float-pill,
+  .modal-scroll-top-pill,
+  .admin-shortcut-picker,
+  .admin-draft-bar,
+  .ann-read-list {
     animation: none !important;
     transition: none !important;
   }
 }
+
+/* ==================== SITE-WIDE PALETTE ACCENT GUARANTEE ==================== */
+#btnAdminBackToHub {
+  color: var(--palette-accent-active-light, var(--palette-accent, #2563eb));
+}
+.dark #btnAdminBackToHub {
+  color: var(--palette-accent-active-dark, #60a5fa);
+}
+.palette-check {
+  background: var(--palette-accent, #2563eb) !important;
+}
+
+/* ==================== ADMIN STATUS FILTER CHIPS (AKTIF / SURESI DOLAN) ==================== */
+.admin-status-filter-row {
+  margin-top: -2px;
+}
+.admin-status-chip {
+  padding: 0.25rem 0.68rem;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #475569;
+  background: var(--glass-sub-bg);
+  border: 1px solid var(--glass-sub-border);
+  transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease, transform 0.16s ease;
+}
+.dark .admin-status-chip {
+  color: #cbd5e1;
+}
+.admin-status-chip.is-active {
+  background: color-mix(in oklab, var(--palette-accent, #2563eb) 16%, transparent);
+  border-color: color-mix(in oklab, var(--palette-accent, #2563eb) 36%, transparent);
+  color: var(--palette-accent-active-light, #2563eb);
+  font-weight: 700;
+}
+.dark .admin-status-chip.is-active {
+  background: color-mix(in oklab, var(--palette-accent-active-dark, #60a5fa) 20%, transparent);
+  border-color: color-mix(in oklab, var(--palette-accent-active-dark, #60a5fa) 38%, transparent);
+  color: var(--palette-accent-active-dark, #60a5fa);
+}
+
+/* ==================== ADMIN CUSTOM QUICK SHORTCUTS PICKER ==================== */
+@keyframes uxSlideFadeIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+.admin-shortcut-picker {
+  animation: uxSlideFadeIn 0.24s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)) both;
+}
+.admin-shortcut-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.35rem 0.68rem;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #334155;
+  background: var(--glass-sub-bg);
+  border: 1px solid var(--glass-sub-border);
+  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+}
+.dark .admin-shortcut-chip {
+  color: #e2e8f0;
+}
+.admin-shortcut-chip.is-selected {
+  background: color-mix(in oklab, var(--palette-accent, #2563eb) 18%, transparent);
+  border-color: color-mix(in oklab, var(--palette-accent, #2563eb) 42%, transparent);
+  color: var(--palette-accent-active-light, #2563eb);
+  font-weight: 700;
+}
+.dark .admin-shortcut-chip.is-selected {
+  background: color-mix(in oklab, var(--palette-accent-active-dark, #60a5fa) 22%, transparent);
+  border-color: color-mix(in oklab, var(--palette-accent-active-dark, #60a5fa) 44%, transparent);
+  color: var(--palette-accent-active-dark, #60a5fa);
+}
+
+/* ==================== ADMIN FORM DRAFT BAR ==================== */
+.admin-draft-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.42rem 0.72rem;
+  border-radius: 0.9rem;
+  background: color-mix(in oklab, var(--palette-accent, #2563eb) 12%, transparent);
+  border: 1px solid color-mix(in oklab, var(--palette-accent, #2563eb) 26%, transparent);
+  color: var(--palette-accent-active-light, #2563eb);
+  animation: uxSlideFadeIn 0.22s ease both;
+}
+.dark .admin-draft-bar {
+  background: color-mix(in oklab, var(--palette-accent-active-dark, #60a5fa) 16%, transparent);
+  border-color: color-mix(in oklab, var(--palette-accent-active-dark, #60a5fa) 30%, transparent);
+  color: var(--palette-accent-active-dark, #60a5fa);
+}
+.admin-draft-clear-btn {
+  padding: 0.18rem 0.55rem;
+  border-radius: 9999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: rgba(15, 23, 42, 0.08);
+  color: inherit;
+}
+.dark .admin-draft-clear-btn {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+/* ==================== OKUNAN DUYURULAR TEK BARDA GRUP & ANİMASYONLAR ==================== */
+.ann-read-toggle .ann-read-chevron {
+  transition: transform 0.32s cubic-bezier(0.32, 0.72, 0, 1);
+}
+.ann-read-toggle.is-open .ann-read-chevron {
+  transform: rotate(180deg);
+}
+.ann-read-toggle.ann-read-pulse {
+  animation: annReadTogglePulse 0.42s cubic-bezier(0.32, 0.72, 0, 1);
+}
+@keyframes annReadTogglePulse {
+  0% {
+    transform: scale(1);
+  }
+  38% {
+    transform: scale(1.025) translateY(1px);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.ann-read-accordion {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transform: translateY(-6px);
+  pointer-events: none;
+  transition:
+    grid-template-rows 0.34s cubic-bezier(0.32, 0.72, 0, 1),
+    opacity 0.26s cubic-bezier(0.32, 0.72, 0, 1),
+    transform 0.32s cubic-bezier(0.32, 0.72, 0, 1),
+    margin-top 0.32s cubic-bezier(0.32, 0.72, 0, 1);
+  margin-top: 0 !important;
+}
+.ann-read-accordion.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+  margin-top: 0.5rem !important;
+}
+.ann-read-accordion-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+.ann-read-accordion.is-open .ann-read-item-stagger {
+  animation: annReadItemCascade 0.32s cubic-bezier(0.32, 0.72, 0, 1) both;
+  animation-delay: var(--ann-read-delay, 0ms);
+}
+@keyframes annReadItemCascade {
+  0% {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.975);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.ann-card-exit-down {
+  pointer-events: none !important;
+  animation: annCardSlideToRead 0.28s cubic-bezier(0.32, 0.72, 0, 1) forwards !important;
+  transform-origin: center bottom;
+}
+@keyframes annCardSlideToRead {
+  0% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(22px) scale(0.92);
+  }
+}
+
+.ann-card-exit-up {
+  pointer-events: none !important;
+  animation: annCardSlideToUnread 0.25s cubic-bezier(0.32, 0.72, 0, 1) forwards !important;
+  transform-origin: center top;
+}
+@keyframes annCardSlideToUnread {
+  0% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-18px) scale(0.94);
+  }
+}
+
+.ann-card-enter-up {
+  animation: annCardRestoredIn 0.32s cubic-bezier(0.32, 0.72, 0, 1) both !important;
+}
+@keyframes annCardRestoredIn {
+  0% {
+    opacity: 0;
+    transform: translateY(16px) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* ==================== TOP-CENTER FLOATING PILLS ("BUGÜNE DÖN" & "EN ÜSTE ÇIK" OKU) ==================== */
+.top-center-float-stack {
+  position: fixed;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 38;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  pointer-events: none;
+  max-width: calc(100vw - 1.5rem);
+}
+.top-center-float-pill,
+.modal-scroll-top-pill {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.38rem;
+  padding: 0.4rem 0.82rem;
+  border-radius: 9999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--palette-accent-active-light, #2563eb);
+  background: var(--glass-chrome-bg);
+  -webkit-backdrop-filter: var(--glass-chrome-filter);
+  backdrop-filter: var(--glass-chrome-filter);
+  border: 1px solid var(--glass-chrome-border);
+  box-shadow: 0 10px 26px -10px rgba(15, 23, 42, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    opacity 0.22s ease,
+    transform 0.28s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)),
+    background-color 0.18s ease;
+  white-space: nowrap;
+}
+.dark .top-center-float-pill,
+.dark .modal-scroll-top-pill {
+  color: var(--palette-accent-active-dark, #60a5fa);
+  box-shadow: 0 12px 30px -10px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+.top-center-scroll-pill,
+.modal-scroll-top-pill {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  color: #0f172a;
+}
+.dark .top-center-scroll-pill,
+.dark .modal-scroll-top-pill {
+  color: #f1f5f9;
+}
+.top-center-float-pill.is-hidden {
+  opacity: 0;
+  pointer-events: none;
+  transform: translate3d(0, -10px, 0) scale(0.9);
+  position: absolute;
+}
+.modal-scroll-top-pill {
+  position: fixed;
+  top: 76px;
+  left: 50%;
+  transform: translate3d(-50%, 0, 0) scale(1);
+  z-index: 98;
+}
+.modal-scroll-top-pill.is-hidden {
+  opacity: 0;
+  pointer-events: none;
+  transform: translate3d(-50%, -10px, 0) scale(0.9);
+}
+
 
 
 

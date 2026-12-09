@@ -238,15 +238,39 @@ body[data-active-tab="food"] .ios-ambient-bg {
 /* ==================== VIBRANT iOS RENK PALETLERI & AMBIENT AURALAR ==================== */
 :root,
 :root[data-palette="medical-blue"] {
+  --color-blue-50: #eff6ff;
+  --color-blue-100: #dbeafe;
   --color-blue-200: #bfdbfe;
   --color-blue-300: #93c5fd;
   --color-blue-400: #60a5fa;
   --color-blue-500: #3b82f6;
   --color-blue-600: #2563eb;
   --color-blue-700: #1d4ed8;
+  --color-blue-800: #1e40af;
+  --color-blue-900: #1e3a8a;
+  --color-blue-950: #172554;
+  --color-indigo-50: #eff6ff;
+  --color-indigo-100: #dbeafe;
+  --color-indigo-200: #bfdbfe;
+  --color-indigo-300: #93c5fd;
   --color-indigo-400: #60a5fa;
   --color-indigo-500: #3b82f6;
   --color-indigo-600: #2563eb;
+  --color-indigo-700: #1d4ed8;
+  --color-indigo-800: #1e40af;
+  --color-indigo-900: #1e3a8a;
+  --color-indigo-950: #172554;
+  --color-sky-50: #f0f9ff;
+  --color-sky-100: #e0f2fe;
+  --color-sky-200: #bae6fd;
+  --color-sky-300: #7dd3fc;
+  --color-sky-400: #38bdf8;
+  --color-sky-500: #0ea5e9;
+  --color-sky-600: #0284c7;
+  --color-sky-700: #0369a1;
+  --color-sky-800: #075985;
+  --color-sky-900: #0c4a6e;
+  --color-sky-950: #082f49;
   --palette-accent: #2563eb;
   --palette-accent-vivid: #1d4ed8;
   --palette-accent-gradient: linear-gradient(135deg, #2563eb 0%, #3b82f6 100%);
@@ -276,15 +300,39 @@ body[data-active-tab="food"] .ios-ambient-bg {
 }
 
 :root[data-palette="surgical-navy"] {
+  --color-blue-50: #eff6ff;
+  --color-blue-100: #dbeafe;
   --color-blue-200: #bfdbfe;
   --color-blue-300: #93c5fd;
   --color-blue-400: #60a5fa;
   --color-blue-500: #3b82f6;
   --color-blue-600: #1d4ed8;
   --color-blue-700: #1e40af;
+  --color-blue-800: #1e3a8a;
+  --color-blue-900: #172554;
+  --color-blue-950: #0f172a;
+  --color-indigo-50: #eef2ff;
+  --color-indigo-100: #e0e7ff;
+  --color-indigo-200: #c7d2fe;
+  --color-indigo-300: #93c5fd;
   --color-indigo-400: #60a5fa;
   --color-indigo-500: #3b82f6;
   --color-indigo-600: #1d4ed8;
+  --color-indigo-700: #1e40af;
+  --color-indigo-800: #1e3a8a;
+  --color-indigo-900: #172554;
+  --color-indigo-950: #0f172a;
+  --color-sky-50: #f0f9ff;
+  --color-sky-100: #e0f2fe;
+  --color-sky-200: #bae6fd;
+  --color-sky-300: #7dd3fc;
+  --color-sky-400: #38bdf8;
+  --color-sky-500: #0ea5e9;
+  --color-sky-600: #0284c7;
+  --color-sky-700: #0369a1;
+  --color-sky-800: #075985;
+  --color-sky-900: #0c4a6e;
+  --color-sky-950: #082f49;
   --palette-accent: #1d4ed8;
   --palette-accent-vivid: #1e40af;
   --palette-accent-gradient: linear-gradient(135deg, #1e40af 0%, #2563eb 55%, #3b82f6 100%);
@@ -314,15 +362,39 @@ body[data-active-tab="food"] .ios-ambient-bg {
 }
 
 :root[data-palette="biochem-mint"] {
+  --color-blue-50: #f0fdfa;
+  --color-blue-100: #ccfbf1;
   --color-blue-200: #99f6e4;
   --color-blue-300: #5eead4;
   --color-blue-400: #2dd4bf;
   --color-blue-500: #14b8a6;
   --color-blue-600: #0d9488;
   --color-blue-700: #0f766e;
+  --color-blue-800: #115e59;
+  --color-blue-900: #134e4a;
+  --color-blue-950: #042f2e;
+  --color-indigo-50: #ecfdf5;
+  --color-indigo-100: #d1fae5;
+  --color-indigo-200: #a7f3d0;
+  --color-indigo-300: #6ee7b7;
   --color-indigo-400: #34d399;
   --color-indigo-500: #10b981;
   --color-indigo-600: #059669;
+  --color-indigo-700: #047857;
+  --color-indigo-800: #065f46;
+  --color-indigo-900: #064e3b;
+  --color-indigo-950: #022c22;
+  --color-sky-50: #f0fdfa;
+  --color-sky-100: #ccfbf1;
+  --color-sky-200: #99f6e4;
+  --color-sky-300: #5eead4;
+  --color-sky-400: #2dd4bf;
+  --color-sky-500: #14b8a6;
+  --color-sky-600: #0d9488;
+  --color-sky-700: #0f766e;
+  --color-sky-800: #115e59;
+  --color-sky-900: #134e4a;
+  --color-sky-950: #042f2e;
   --palette-accent: #0d9488;
   --palette-accent-vivid: #059669;
   --palette-accent-gradient: linear-gradient(135deg, #0d9488 0%, #10b981 100%);
@@ -339,28 +411,52 @@ body[data-active-tab="food"] .ios-ambient-bg {
   --amb-daily-bottom-b: 52, 211, 153;
   --amb-weekly-top-a: 5, 150, 105;
   --amb-weekly-top-b: 52, 211, 153;
-  --amb-weekly-bottom-a: 8, 145, 178;
-  --amb-weekly-bottom-b: 34, 211, 238;
+  --amb-weekly-bottom-a: 13, 148, 136;
+  --amb-weekly-bottom-b: 45, 212, 191;
   --amb-search-top-a: 20, 184, 166;
   --amb-search-top-b: 45, 212, 191;
-  --amb-search-bottom-a: 14, 165, 233;
-  --amb-search-bottom-b: 56, 189, 248;
-  --amb-info-top-a: 79, 70, 229;
-  --amb-info-top-b: 129, 140, 248;
-  --amb-info-bottom-a: 13, 148, 136;
+  --amb-search-bottom-a: 16, 185, 129;
+  --amb-search-bottom-b: 52, 211, 153;
+  --amb-info-top-a: 13, 148, 136;
+  --amb-info-top-b: 52, 211, 153;
+  --amb-info-bottom-a: 5, 150, 105;
   --amb-info-bottom-b: 45, 212, 191;
 }
 
 :root[data-palette="anatomy-crimson"] {
+  --color-blue-50: #fff1f2;
+  --color-blue-100: #ffe4e6;
   --color-blue-200: #fecdd3;
   --color-blue-300: #fda4af;
   --color-blue-400: #fb7185;
   --color-blue-500: #f43f5e;
   --color-blue-600: #e11d48;
   --color-blue-700: #be123c;
+  --color-blue-800: #9f1239;
+  --color-blue-900: #881337;
+  --color-blue-950: #4c0519;
+  --color-indigo-50: #fff1f2;
+  --color-indigo-100: #ffe4e6;
+  --color-indigo-200: #fecdd3;
+  --color-indigo-300: #fda4af;
   --color-indigo-400: #fb7185;
   --color-indigo-500: #f43f5e;
   --color-indigo-600: #be123c;
+  --color-indigo-700: #9f1239;
+  --color-indigo-800: #881337;
+  --color-indigo-900: #701a35;
+  --color-indigo-950: #4c0519;
+  --color-sky-50: #fff1f2;
+  --color-sky-100: #ffe4e6;
+  --color-sky-200: #fecdd3;
+  --color-sky-300: #fda4af;
+  --color-sky-400: #fb7185;
+  --color-sky-500: #f43f5e;
+  --color-sky-600: #e11d48;
+  --color-sky-700: #be123c;
+  --color-sky-800: #9f1239;
+  --color-sky-900: #881337;
+  --color-sky-950: #4c0519;
   --palette-accent: #e11d48;
   --palette-accent-vivid: #be123c;
   --palette-accent-gradient: linear-gradient(135deg, #be123c 0%, #e11d48 55%, #f43f5e 100%);
@@ -377,16 +473,51 @@ body[data-active-tab="food"] .ios-ambient-bg {
   --amb-daily-bottom-b: 244, 63, 94;
   --amb-weekly-top-a: 219, 39, 119;
   --amb-weekly-top-b: 244, 114, 182;
-  --amb-weekly-bottom-a: 147, 51, 234;
-  --amb-weekly-bottom-b: 192, 132, 252;
-  --amb-search-top-a: 192, 38, 211;
-  --amb-search-top-b: 232, 121, 249;
+  --amb-weekly-bottom-a: 190, 18, 60;
+  --amb-weekly-bottom-b: 251, 113, 133;
+  --amb-search-top-a: 190, 24, 93;
+  --amb-search-top-b: 244, 114, 182;
   --amb-search-bottom-a: 225, 29, 72;
   --amb-search-bottom-b: 251, 113, 133;
-  --amb-info-top-a: 99, 70, 229;
-  --amb-info-top-b: 139, 92, 246;
-  --amb-info-bottom-a: 190, 24, 93;
+  --amb-info-top-a: 190, 18, 60;
+  --amb-info-top-b: 251, 113, 133;
+  --amb-info-bottom-a: 159, 18, 57;
   --amb-info-bottom-b: 244, 63, 94;
+}
+
+/* ==================== DUYURU KARTI ACİLİYET TONLARI ==================== */
+/* Duyuru kartı aciliyetine göre buzlu cam arka plan tonu */
+.ann-card-urgent {
+  background: linear-gradient(135deg, rgba(244, 63, 94, 0.15) 0%, rgba(255, 241, 242, 0.56) 100%) !important;
+  border-color: rgba(244, 63, 94, 0.36) !important;
+  box-shadow: 0 8px 24px -10px rgba(225, 29, 72, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.55) !important;
+}
+.dark .ann-card-urgent {
+  background: linear-gradient(135deg, rgba(225, 29, 72, 0.24) 0%, rgba(36, 10, 18, 0.56) 100%) !important;
+  border-color: rgba(251, 113, 133, 0.34) !important;
+  box-shadow: 0 10px 28px -10px rgba(225, 29, 72, 0.34), inset 0 1px 0 rgba(255, 190, 200, 0.16) !important;
+}
+
+.ann-card-warn {
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.16) 0%, rgba(255, 251, 235, 0.56) 100%) !important;
+  border-color: rgba(245, 158, 11, 0.36) !important;
+  box-shadow: 0 8px 24px -10px rgba(217, 119, 6, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.55) !important;
+}
+.dark .ann-card-warn {
+  background: linear-gradient(135deg, rgba(217, 119, 6, 0.22) 0%, rgba(34, 22, 6, 0.56) 100%) !important;
+  border-color: rgba(251, 191, 36, 0.32) !important;
+  box-shadow: 0 10px 28px -10px rgba(217, 119, 6, 0.28), inset 0 1px 0 rgba(254, 240, 138, 0.14) !important;
+}
+
+.ann-card-info {
+  background: linear-gradient(135deg, color-mix(in oklab, var(--palette-accent, #2563eb) 13%, transparent) 0%, rgba(255, 255, 255, 0.54) 100%) !important;
+  border-color: color-mix(in oklab, var(--palette-accent, #2563eb) 28%, transparent) !important;
+  box-shadow: 0 8px 24px -12px var(--palette-accent-shadow, rgba(37, 99, 235, 0.18)), inset 0 1px 0 rgba(255, 255, 255, 0.55) !important;
+}
+.dark .ann-card-info {
+  background: linear-gradient(135deg, color-mix(in oklab, var(--palette-accent-active-dark, #60a5fa) 18%, transparent) 0%, rgba(18, 22, 32, 0.54) 100%) !important;
+  border-color: color-mix(in oklab, var(--palette-accent-active-dark, #60a5fa) 28%, transparent) !important;
+  box-shadow: 0 10px 28px -12px var(--palette-accent-shadow, rgba(37, 99, 235, 0.26)), inset 0 1px 0 rgba(255, 255, 255, 0.12) !important;
 }
 
 /* Tab colors: Her tema ve sekme için özgün ambiyans renkleri, tüm sekmelerde dengeli ve rafine eliptik ışık alanı */

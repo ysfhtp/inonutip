@@ -152,11 +152,62 @@ function hidePageHudImmediate(): void {
   if (hud) hud.classList.remove('is-visible');
 }
 
+const PDF_RESUME_STORAGE_KEY = 'inonu_pdf_resume_pages_v1';
+
+function getPdfResumeKey(opts: PdfViewerOpenOptions | null): string {
+  if (!opts) return '';
+  const raw = String(opts.materialId || opts.url || opts.fileName || opts.title || '').trim();
+  return raw ? raw.slice(0, 180) : '';
+}
+
+function readPdfResumeMap(): Record<string, { page: number; ts: number }> {
+  try {
+    const raw = localStorage.getItem(PDF_RESUME_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function getSavedPdfPage(opts: PdfViewerOpenOptions | null): number {
+  const key = getPdfResumeKey(opts);
+  if (!key) return 1;
+  const entry = readPdfResumeMap()[key];
+  const pg = Number(entry?.page || 1);
+  return Number.isFinite(pg) && pg >= 1 ? Math.floor(pg) : 1;
+}
+
+function savePdfPageProgress(opts: PdfViewerOpenOptions | null, pageNum: number): void {
+  const key = getPdfResumeKey(opts);
+  if (!key || !Number.isFinite(pageNum) || pageNum < 1) return;
+  try {
+    const map = readPdfResumeMap();
+    if (pageNum <= 1) {
+      delete map[key];
+    } else {
+      map[key] = { page: Math.floor(pageNum), ts: Date.now() };
+      const keys = Object.keys(map);
+      if (keys.length > 75) {
+        keys
+          .sort((a, b) => (map[a]?.ts || 0) - (map[b]?.ts || 0))
+          .slice(0, keys.length - 60)
+          .forEach((k) => delete map[k]);
+      }
+    }
+    localStorage.setItem(PDF_RESUME_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore quota errors
+  }
+}
+
 function showPageHud(pageNum: number, total: number, holdMs = 3400): void {
   const hud = document.getElementById('pdfViewerPageHud');
   if (!hud || total <= 0) return;
   const clamped = Math.max(1, Math.min(total, pageNum));
   currentVisiblePage = clamped;
+  savePdfPageProgress(currentOpts, clamped);
   hud.innerHTML = `<span>${clamped} / ${total}</span><span class="pdf-hud-caret" aria-hidden="true">▾</span>`;
   hud.classList.add('is-visible');
   if (pageHudHideTimer) {
@@ -266,6 +317,9 @@ function detectAndShowCurrentPage(holdMs = 3000): void {
 
 function closePdfViewer(): void {
   if (!modalOpen) return;
+  if (currentVisiblePage > 1 && totalRenderedPages > 1) {
+    savePdfPageProgress(currentOpts, currentVisiblePage);
+  }
   modalOpen = false;
   isPinching = false;
   totalRenderedPages = 0;
@@ -362,6 +416,11 @@ async function renderAllPages(
     });
   };
 
+  const resumeTargetPage = !preserveScroll
+    ? Math.min(total, Math.max(1, getSavedPdfPage(currentOpts)))
+    : 1;
+  let resumedDone = false;
+
   for (let p = 1; p <= total; p += 1) {
     if (!modalOpen || gen !== renderGeneration) return;
     const page = await doc.getPage(p);
@@ -397,8 +456,15 @@ async function renderAllPages(
     wrap.appendChild(pageTag);
     innerEl.appendChild(wrap);
 
-    if (p === 1 && !preserveScroll) {
+    if (p === 1 && !preserveScroll && resumeTargetPage <= 1) {
       showPageHud(1, total, 3400);
+    }
+
+    if (resumeTargetPage > 1 && p === resumeTargetPage && !resumedDone) {
+      resumedDone = true;
+      pagesEl.scrollTop = Math.max(0, wrap.offsetTop - 10);
+      showPageHud(resumeTargetPage, total, 3600);
+      pagesEl.dispatchEvent(new Event('scroll'));
     }
 
     const ctx = canvas.getContext('2d');

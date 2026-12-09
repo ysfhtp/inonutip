@@ -9,6 +9,7 @@ import { initAdminPowerSuiteRuntime } from './adminPowerSuite.ts';
 import { initCommitteeScores } from './committeeScores.ts';
 import { initAdminBiometricAndLock } from './adminBiometricAndLock.ts';
 import { initAdminCommandPalette } from './adminCommandPalette.ts';
+import { initUxEnhancements } from './uxEnhancements.ts';
 
 export function initModularMenus(): void {
   initLiveStore();
@@ -20,6 +21,7 @@ export function initModularMenus(): void {
     initAdminPowerSuiteRuntime();
     initAdminBiometricAndLock();
     initAdminCommandPalette();
+    initUxEnhancements();
     initCommitteeScores();
     initLazyModules();
     scheduleDeferredEnhancements();

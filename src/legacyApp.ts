@@ -7515,19 +7515,55 @@ export function initInonuApp() {
       return;
     }
 
+    delete document.documentElement.dataset.annMood;
+
     if (!Array.isArray(visibleAnns) || visibleAnns.length === 0) {
       container.classList.add('hidden');
       return;
     }
     container.classList.remove('hidden');
-    visibleAnns.forEach((ann, idx) => {
+
+    const READ_ANN_STORAGE_KEY = 'inonu_read_ann_ids_v1';
+    const loadReadAnnMap = (): Record<string, string> => {
+      try {
+        const raw = localStorage.getItem(READ_ANN_STORAGE_KEY);
+        if (!raw) return {};
+        const parsed = JSON.parse(raw);
+        return parsed && typeof parsed === 'object' ? parsed : {};
+      } catch {
+        return {};
+      }
+    };
+    const saveReadAnnMap = (map: Record<string, string>) => {
+      try {
+        localStorage.setItem(READ_ANN_STORAGE_KEY, JSON.stringify(map));
+      } catch {
+        // ignore
+      }
+    };
+    const getAnnReadStamp = (a: any) =>
+      String(a.updatedAtMs || a.createdAtMs || `${a.title || ''}|${a.message || ''}`).slice(0, 120);
+
+    const readMap = loadReadAnnMap();
+    const unreadAnns: any[] = [];
+    const readAnns: any[] = [];
+    visibleAnns.forEach((ann) => {
+      const id = String(ann.id || '');
+      if (id && readMap[id] === getAnnReadStamp(ann)) {
+        readAnns.push(ann);
+      } else {
+        unreadAnns.push(ann);
+      }
+    });
+
+    const buildAnnCard = (ann: any, idx: number, isRead: boolean) => {
       const tone = ann.tone === 'urgent' ? 'urgent' : ann.tone === 'warn' ? 'warn' : 'info';
       const badgeCls =
         tone === 'urgent'
-          ? 'bg-rose-500/15 text-rose-600 dark:text-rose-300'
+          ? 'bg-rose-500/20 text-rose-700 dark:text-rose-200 border border-rose-500/30'
           : tone === 'warn'
-            ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-            : 'bg-blue-500/15 text-blue-600 dark:text-blue-400';
+            ? 'bg-amber-500/20 text-amber-800 dark:text-amber-200 border border-amber-500/30'
+            : 'bg-blue-500/18 text-blue-700 dark:text-blue-300 border border-blue-500/25';
       const badgeLabel =
         tone === 'urgent' ? loc.adminAnnBadgeUrgent : tone === 'warn' ? loc.adminAnnBadgeWarn : loc.adminAnnBadgeInfo;
 
@@ -7542,27 +7578,146 @@ export function initInonuApp() {
         ? `<span class="px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 shrink-0">${escapeHtml(scopeChips.join(' · '))}</span>`
         : '';
 
+      const justRestoredId = container.dataset.justRestoredAnnId || '';
+      const isJustRestored = !isRead && justRestoredId && String(ann.id || '') === justRestoredId;
       const card = document.createElement('div');
       card.dataset.annId = String(ann.id || '');
-      card.className = `ios-glass ${suppressEntryStagger ? '' : 'ios-stagger-item '}rounded-2xl px-3.5 py-3 space-y-1`;
-      if (!suppressEntryStagger) {
+      card.dataset.annTone = tone;
+      card.className = `ios-glass ann-card-${tone} ${isJustRestored ? 'ann-card-enter-up ' : !isRead && !suppressEntryStagger ? 'ios-stagger-item ' : isRead ? 'ann-read-item-stagger ' : ''}rounded-2xl px-3.5 py-3 space-y-1 transition-all duration-300`;
+      if (!isRead && !suppressEntryStagger && !isJustRestored) {
         card.style.setProperty('--stagger-delay', `${Math.min(idx, 4) * 35}ms`);
+      } else if (isRead) {
+        card.style.setProperty('--ann-read-delay', `${Math.min(idx, 5) * 35}ms`);
       }
+      const newBadgeHtml = !isRead
+        ? `<span class="ann-new-badge">${isEn ? 'NEW' : 'YENİ'}</span>`
+        : '';
+      const markReadBtnHtml = ann.id
+        ? `<div class="ann-controls"><button type="button" data-ann-mark-read="${escapeHtml(String(ann.id))}" class="ann-ctrl-btn ann-btn-read ios-press ${isRead ? 'is-active' : ''}" aria-label="${isRead ? (isEn ? 'Mark unread' : 'Okunmadı yap') : (isEn ? 'Mark as read' : 'Okundu olarak işaretle')}" title="${isRead ? (isEn ? 'Mark unread' : 'Okunmadı yap') : (isEn ? 'Mark as read' : 'Okundu olarak işaretle')}"><svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg></button></div>`
+        : '';
       card.innerHTML = `
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-1.5 min-w-0 flex-wrap">
+            ${newBadgeHtml}
             <span class="px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${badgeCls}">${escapeHtml(badgeLabel)}</span>
             ${scopeBadgeHtml}
             <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">${escapeHtml(ann.title)}</h4>
           </div>
+          ${markReadBtnHtml}
         </div>
-        <p class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line">${escapeHtml(ann.message)}</p>
+        <p class="text-xs text-slate-700 dark:text-slate-200/95 leading-relaxed whitespace-pre-line">${escapeHtml(ann.message)}</p>
       `;
+      const markBtn = card.querySelector<HTMLButtonElement>('[data-ann-mark-read]');
+      if (markBtn) {
+        const stopTouch = (ev: Event) => ev.stopPropagation();
+        markBtn.addEventListener('touchstart', stopTouch, { passive: true });
+        markBtn.addEventListener('mousedown', stopTouch);
+        markBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (card.dataset.animatingRead === '1') return;
+          card.dataset.animatingRead = '1';
+          triggerHaptic('light');
+          const key = String(ann.id);
+          if (isRead) {
+            markBtn.classList.remove('is-active');
+            card.classList.add('ann-card-exit-up');
+            container.dataset.justRestoredAnnId = key;
+            window.setTimeout(() => {
+              const nextMap = loadReadAnnMap();
+              delete nextMap[key];
+              saveReadAnnMap(nextMap);
+              runWithStaggerSuppressed(() => renderDailyAnnouncements());
+            }, 220);
+          } else {
+            markBtn.classList.add('is-active');
+            card.classList.add('ann-card-exit-down');
+            container.dataset.justMovedToRead = '1';
+            window.setTimeout(() => {
+              const nextMap = loadReadAnnMap();
+              nextMap[key] = getAnnReadStamp(ann);
+              saveReadAnnMap(nextMap);
+              runWithStaggerSuppressed(() => renderDailyAnnouncements());
+            }, 240);
+          }
+        });
+      }
       if (session && (session.isAdmin || canAccessAdminTab('announcements'))) {
         bindAdminLongPress(card, () => openAdminAnnQuickModal(ann));
       }
-      container.appendChild(card);
+      return card;
+    };
+
+    unreadAnns.forEach((ann, idx) => {
+      container.appendChild(buildAnnCard(ann, idx, false));
     });
+    delete container.dataset.justRestoredAnnId;
+
+    if (readAnns.length > 0) {
+      const wasExpanded = container.dataset.readAnnsOpen === '1';
+      const shouldPulse = container.dataset.justMovedToRead === '1';
+      delete container.dataset.justMovedToRead;
+
+      const groupWrap = document.createElement('div');
+      groupWrap.className = 'ann-read-group';
+
+      const toggleBtn = document.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.className = `ios-press ios-glass ann-read-toggle w-full rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-left transition ${wasExpanded ? 'is-open ' : ''}${shouldPulse ? 'ann-read-pulse' : ''}`;
+      toggleBtn.setAttribute('aria-expanded', wasExpanded ? 'true' : 'false');
+      const countLabel = isEn
+        ? `Read Announcements (${readAnns.length})`
+        : `Okunan Duyurular (${readAnns.length})`;
+      toggleBtn.innerHTML = `
+        <span class="flex items-center gap-2 min-w-0">
+          <span class="w-6 h-6 rounded-full ios-pill-control flex items-center justify-center text-slate-600 dark:text-slate-300 shrink-0">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/>
+            </svg>
+          </span>
+          <span class="text-xs font-bold text-slate-700 dark:text-slate-200 truncate">${escapeHtml(countLabel)}</span>
+        </span>
+        <svg class="ann-read-chevron w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/>
+        </svg>
+      `;
+
+      const accordionWrap = document.createElement('div');
+      accordionWrap.className = `ann-read-accordion ${wasExpanded ? 'is-open' : ''}`;
+
+      const accordionInner = document.createElement('div');
+      accordionInner.className = 'ann-read-accordion-inner';
+
+      const listWrap = document.createElement('div');
+      listWrap.className = 'ann-read-list space-y-2 pt-0.5';
+      readAnns.forEach((ann, idx) => {
+        listWrap.appendChild(buildAnnCard(ann, idx, true));
+      });
+
+      accordionInner.appendChild(listWrap);
+      accordionWrap.appendChild(accordionInner);
+
+      toggleBtn.addEventListener('click', () => {
+        const nextOpen = !accordionWrap.classList.contains('is-open');
+        container.dataset.readAnnsOpen = nextOpen ? '1' : '0';
+        if (nextOpen) {
+          listWrap.querySelectorAll<HTMLElement>('.ann-read-item-stagger').forEach((el) => {
+            el.style.animation = 'none';
+            void el.offsetWidth;
+            el.style.animation = '';
+          });
+        }
+        accordionWrap.classList.toggle('is-open', nextOpen);
+        toggleBtn.classList.toggle('is-open', nextOpen);
+        toggleBtn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+        triggerHaptic('selection');
+      });
+
+      groupWrap.appendChild(toggleBtn);
+      groupWrap.appendChild(accordionWrap);
+      container.appendChild(groupWrap);
+    } else {
+      delete container.dataset.justMovedToRead;
+    }
   }
 
   async function refreshDailyAnnouncements(force = false) {
@@ -9264,9 +9419,11 @@ export function initInonuApp() {
     annExpiresAtMs: 0,
     annPublishAtMs: 0,
     annListFilter: '',
+    annStatusFilter: 'all',
     cancelProg: 'tr',
     cancelDate: '',
     cancelListFilterProg: '',
+    cancelStatusFilter: 'all',
     cancelledLessons: [],
     lastCancelAnimKey: '',
     lastCancelAnimType: '',
@@ -11990,15 +12147,29 @@ export function initInonuApp() {
     listEl.innerHTML = '';
 
     const activeFilter = adminState.annListFilter || '';
+    const statusFilter = adminState.annStatusFilter || 'all';
     syncAdminSegmentedControl('adminAnnListFilterChips', 'adminAnnListFilterIndicator', 'data-ann-list-filter', activeFilter, animateSeg);
+    document.querySelectorAll<HTMLButtonElement>('[data-ann-status-filter]').forEach((b) => {
+      b.classList.toggle('is-active', (b.getAttribute('data-ann-status-filter') || 'all') === statusFilter);
+    });
 
+    const nowMs = Date.now();
     const filteredAnns = (adminState.announcements || []).filter((ann) => {
-      if (!activeFilter) return true;
-      return !ann.targetProg || ann.targetProg === activeFilter;
+      if (activeFilter && ann.targetProg && ann.targetProg !== activeFilter) return false;
+      const isExpired = !ann.active || (Number(ann.expiresAtMs) > 0 && Number(ann.expiresAtMs) <= nowMs);
+      if (statusFilter === 'active' && isExpired) return false;
+      if (statusFilter === 'expired' && !isExpired) return false;
+      return true;
     });
 
     if (!filteredAnns || filteredAnns.length === 0) {
-      listEl.innerHTML = `<div class="ios-pill-control rounded-2xl p-5 text-center text-xs text-slate-500 dark:text-slate-400 admin-card-reveal">${escapeHtml(loc.adminAnnEmpty)}</div>`;
+      const emptyMsg =
+        statusFilter === 'expired'
+          ? (state.lang === 'en' ? 'No expired announcements.' : 'Süresi dolan duyuru yok.')
+          : statusFilter === 'active'
+            ? (state.lang === 'en' ? 'No active announcements.' : 'Aktif duyuru bulunmuyor.')
+            : loc.adminAnnEmpty;
+      listEl.innerHTML = `<div class="ios-pill-control rounded-2xl p-5 text-center text-xs text-slate-500 dark:text-slate-400 admin-card-reveal">${escapeHtml(emptyMsg)}</div>`;
       restoreAncestorScrollTops(savedScrolls);
       return;
     }
@@ -12747,12 +12918,28 @@ export function initInonuApp() {
     const savedScrolls = captureAncestorScrollTops(listEl);
     const isEn = state.lang === 'en';
     const filterProg = adminState.cancelListFilterProg || '';
+    const cancelStatus = adminState.cancelStatusFilter || 'all';
     syncAdminSegmentedControl('adminCancelledListFilterChips', 'adminCancelledListFilterIndicator', 'data-cancel-list-filter', filterProg, animateSeg);
+    document.querySelectorAll<HTMLButtonElement>('[data-cancel-status-filter]').forEach((b) => {
+      b.classList.toggle('is-active', (b.getAttribute('data-cancel-status-filter') || 'all') === cancelStatus);
+    });
 
     const source = Array.isArray(adminState.cancelledLessons) && adminState.cancelledLessons.length > 0
       ? adminState.cancelledLessons
       : (cancelledLessonsList || []);
-    const filtered = source.filter((item) => !filterProg || item.targetProg === filterProg);
+    const todayDate = getTodayDateObj();
+    const todayStartMs = new Date(todayDate.getFullYear(), todayDate.getMonth(), todayDate.getDate()).getTime();
+    const filtered = source.filter((item) => {
+      if (filterProg && item.targetProg !== filterProg) return false;
+      if (cancelStatus !== 'all') {
+        const dt = parseDMY(item.date);
+        const itemMs = dt ? new Date(dt.getFullYear(), dt.getMonth(), dt.getDate()).getTime() : todayStartMs;
+        const isPast = itemMs < todayStartMs;
+        if (cancelStatus === 'active' && isPast) return false;
+        if (cancelStatus === 'expired' && !isPast) return false;
+      }
+      return true;
+    });
 
     if (badgeEl) {
       badgeEl.textContent = String(filtered.length);
@@ -12761,7 +12948,13 @@ export function initInonuApp() {
 
     listEl.innerHTML = '';
     if (filtered.length === 0) {
-      listEl.innerHTML = `<div class="ios-pill-control rounded-2xl p-5 text-center text-xs text-slate-500 dark:text-slate-400 admin-card-reveal">${isEn ? 'No cancelled lessons.' : 'İptal edilmiş ders bulunmuyor.'}</div>`;
+      const emptyTxt =
+        cancelStatus === 'expired'
+          ? (isEn ? 'No past cancellations.' : 'Geçmiş ders iptali bulunmuyor.')
+          : cancelStatus === 'active'
+            ? (isEn ? 'No upcoming/current cancellations.' : 'Güncel ders iptali bulunmuyor.')
+            : (isEn ? 'No cancelled lessons.' : 'İptal edilmiş ders bulunmuyor.');
+      listEl.innerHTML = `<div class="ios-pill-control rounded-2xl p-5 text-center text-xs text-slate-500 dark:text-slate-400 admin-card-reveal">${emptyTxt}</div>`;
       restoreAncestorScrollTops(savedScrolls);
       return;
     }
@@ -15881,6 +16074,13 @@ export function initInonuApp() {
       });
     });
 
+    document.querySelectorAll('[data-ann-status-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        adminState.annStatusFilter = btn.getAttribute('data-ann-status-filter') || 'all';
+        renderAdminAnnouncementsList(false);
+      });
+    });
+
     document.querySelectorAll('[data-cancel-prog]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const nextProg = btn.getAttribute('data-cancel-prog') === 'en' ? 'en' : 'tr';
@@ -15920,6 +16120,13 @@ export function initInonuApp() {
       btn.addEventListener('click', () => {
         adminState.cancelListFilterProg = btn.getAttribute('data-cancel-list-filter') || '';
         renderAdminCancelledList(true);
+      });
+    });
+
+    document.querySelectorAll('[data-cancel-status-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        adminState.cancelStatusFilter = btn.getAttribute('data-cancel-status-filter') || 'all';
+        renderAdminCancelledList(false);
       });
     });
 
@@ -18450,6 +18657,131 @@ export function initInonuApp() {
           todayTotalCount,
         };
       },
+      getActiveTab: () => String(state.activeTab || 'daily'),
+      isDailyOnToday: () => {
+        const best = getBestDefaultDate();
+        return Boolean(best && state.selectedDate === best);
+      },
+      jumpDailyToToday: () => {
+        const best = getBestDefaultDate();
+        if (!best) return;
+        state.selectedDate = best;
+        if (state.activeTab !== 'daily') {
+          setActiveTab('daily', true);
+        } else {
+          renderDailyView();
+        }
+        window.dispatchEvent(new CustomEvent('inonu-ui-sync'));
+      },
+      isWeeklyOnToday: () => {
+        const days = getScheduleDays();
+        const best = getBestDefaultDate();
+        const bestDay = days.find((d) => d.date === best);
+        if (!bestDay) return true;
+        const bestKey = `${bestDay.kurulNo}-${bestDay.haftaNo}`;
+        return state.weeklyFilterKurul === 'all'
+          ? state.weeklySelectedWeekKey === bestKey
+          : state.weeklySelectedWeekKey === bestKey;
+      },
+      jumpWeeklyToToday: () => {
+        const days = getScheduleDays();
+        const best = getBestDefaultDate();
+        const bestDay = days.find((d) => d.date === best);
+        if (!bestDay) return;
+        state.weeklyFilterKurul = 'all';
+        state.weeklySelectedWeekKey = `${bestDay.kurulNo}-${bestDay.haftaNo}`;
+        if (state.activeTab !== 'weekly') {
+          setActiveTab('weekly', true);
+        } else {
+          renderWeeklyView();
+        }
+        window.dispatchEvent(new CustomEvent('inonu-ui-sync'));
+      },
+      isFoodOnToday: () => {
+        const todayIso = formatISODate(getTodayDateObj());
+        const curIso = state.foodDateISO || todayIso;
+        return curIso === todayIso;
+      },
+      jumpFoodToToday: () => {
+        const todayIso = formatISODate(getTodayDateObj());
+        state.foodDateISO = todayIso;
+        if (state.activeTab !== 'food') {
+          setActiveTab('food', true);
+        } else {
+          void renderFoodView(false);
+        }
+        window.dispatchEvent(new CustomEvent('inonu-ui-sync'));
+      },
+      getAllNotes: () => {
+        const notesObj = state.notes || {};
+        const days = getScheduleDays();
+        const otherDays = state.lang === 'en' ? SCHEDULE_DAYS_TR : SCHEDULE_DAYS_EN;
+        const entries: any[] = [];
+        for (const [key, rawVal] of Object.entries(notesObj)) {
+          const text = String(rawVal || '').trim();
+          if (!text) continue;
+          const idx = key.lastIndexOf('_');
+          if (idx <= 0) continue;
+          const date = key.slice(0, idx);
+          const slotNo = Number(key.slice(idx + 1));
+          const day = days.find((d: any) => d.date === date) || otherDays.find((d: any) => d.date === date) || null;
+          const slot = day && Array.isArray(day.slots) ? day.slots.find((s: any) => Number(s.slotNo) === slotNo) : null;
+          const dt = parseDMY(date);
+          entries.push({
+            key,
+            date,
+            slotNo,
+            text,
+            title: slot?.title || `${slotNo}. Ders`,
+            time: slot?.time || '',
+            location: slot?.location || '',
+            instructor: slot?.instructor || '',
+            kurulNo: day?.kurulNo || 0,
+            dayName: day?.dayName || '',
+            sortMs: dt ? dt.getTime() : 0,
+          });
+        }
+        entries.sort((a, b) => (b.sortMs - a.sortMs) || (a.slotNo - b.slotNo));
+        return entries;
+      },
+      openLessonByDateSlot: (date: string, slotNo: number) => {
+        if (!date) return;
+        state.selectedDate = date;
+        setActiveTab('daily', true);
+        renderDailyView();
+        setTimeout(() => {
+          const card = document.querySelector(`[data-slot-key="${date}_${slotNo}"]`) as HTMLElement | null;
+          if (card) {
+            card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            card.classList.add('ring-2', 'ring-blue-500/60');
+            setTimeout(() => card.classList.remove('ring-2', 'ring-blue-500/60'), 1400);
+          }
+        }, 220);
+      },
+      openNoteEditorByKey: (date: string, slotNo: number) => {
+        const days = getScheduleDays();
+        const day = days.find((d: any) => d.date === date);
+        const slot = day && Array.isArray(day.slots) ? day.slots.find((s: any) => Number(s.slotNo) === Number(slotNo)) : null;
+        if (slot) {
+          openNoteModal(slot, null);
+        } else {
+          openNoteModal({ date, slotNo, title: `${slotNo}. Ders`, time: '' }, null);
+        }
+      },
+      deleteNoteByKey: (key: string) => {
+        if (!key || !state.notes || !Object.prototype.hasOwnProperty.call(state.notes, key)) return false;
+        delete state.notes[key];
+        saveStore('notes', state.notes);
+        if (state.activeTab === 'daily') renderDailyView();
+        if (state.activeTab === 'weekly') renderWeeklyView();
+        window.dispatchEvent(new CustomEvent('inonu-ui-sync'));
+        return true;
+      },
+      isAdminEditingExisting: () => ({
+        ann: Boolean(adminState.editingAnnId),
+        exam: Boolean(adminState.editingExamId),
+        mat: Boolean(adminState.editingMatId),
+      }),
     };
     window.addEventListener('inonu-schedule-extras-changed', () => {
       lastDailyRenderSig = '';

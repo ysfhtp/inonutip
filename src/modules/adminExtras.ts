@@ -238,6 +238,11 @@ export function initAdminExtras(): void {
           </div>
           <button id="btnAdminPollsExportCsv" type="button" class="ios-press px-2.5 py-1 rounded-full ios-pill-control text-[10.5px] font-semibold text-blue-600 dark:text-blue-400">CSV İndir</button>
         </div>
+        <div id="adminPollsStatusFilterChips" class="admin-status-filter-row flex items-center gap-1.5 flex-wrap px-0.5">
+          <button type="button" data-poll-status-filter="all" class="admin-status-chip is-active ios-press">Tümü</button>
+          <button type="button" data-poll-status-filter="active" class="admin-status-chip ios-press">Aktif</button>
+          <button type="button" data-poll-status-filter="expired" class="admin-status-chip ios-press">Kapalı</button>
+        </div>
         <div id="adminPollsList" class="space-y-2"></div>
       </div>
     </div>
@@ -319,6 +324,11 @@ export function initAdminExtras(): void {
         <div class="flex items-center justify-between gap-2 px-1">
           <h4 class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Kayıtlı Değişiklikler</h4>
           <button id="btnBulkOvToggle" type="button" class="admin-bulk-toggle-btn ios-press px-2.5 py-0.5 rounded-full ios-pill-control text-[10.5px] font-bold transition">Seç</button>
+        </div>
+        <div id="adminOvStatusFilterChips" class="admin-status-filter-row flex items-center gap-1.5 flex-wrap px-0.5">
+          <button type="button" data-ov-status-filter="all" class="admin-status-chip is-active ios-press">Tümü</button>
+          <button type="button" data-ov-status-filter="active" class="admin-status-chip ios-press">Aktif</button>
+          <button type="button" data-ov-status-filter="expired" class="admin-status-chip ios-press">Süresi Dolan</button>
         </div>
         <div id="adminOverridesList" class="space-y-2"></div>
       </div>
@@ -1276,6 +1286,24 @@ export function initAdminExtras(): void {
     window.dispatchEvent(new CustomEvent('inonu-export-csv', { detail: { kind: 'polls' } }));
   });
 
+  document.querySelectorAll<HTMLButtonElement>('[data-poll-status-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const list = document.getElementById('adminPollsList');
+      if (list) list.dataset.statusFilter = btn.dataset.pollStatusFilter || 'all';
+      getBridge()?.triggerHaptic('selection');
+      renderAdminLists();
+    });
+  });
+
+  document.querySelectorAll<HTMLButtonElement>('[data-ov-status-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const list = document.getElementById('adminOverridesList');
+      if (list) list.dataset.statusFilter = btn.dataset.ovStatusFilter || 'all';
+      getBridge()?.triggerHaptic('selection');
+      renderAdminLists();
+    });
+  });
+
   // ==================== OVERRIDE FORM ====================
   document.getElementById('adminOverrideForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1478,10 +1506,25 @@ export function initAdminExtras(): void {
     // Polls list
     const pollsList = document.getElementById('adminPollsList');
     if (pollsList) {
-      if (snap.polls.length === 0) {
-        pollsList.innerHTML = `<div class="ios-pill-control rounded-2xl p-4 text-center text-xs text-slate-500 dark:text-slate-400">Henüz anket yok.</div>`;
+      const pollFilter = pollsList.dataset.statusFilter || 'all';
+      document.querySelectorAll<HTMLButtonElement>('[data-poll-status-filter]').forEach((b) => {
+        b.classList.toggle('is-active', (b.dataset.pollStatusFilter || 'all') === pollFilter);
+      });
+      const filteredPolls = snap.polls.filter((p) => {
+        if (pollFilter === 'active') return Boolean(p.active);
+        if (pollFilter === 'expired') return !p.active;
+        return true;
+      });
+      if (filteredPolls.length === 0) {
+        const emptyTxt =
+          pollFilter === 'active'
+            ? 'Aktif anket bulunmuyor.'
+            : pollFilter === 'expired'
+              ? 'Kapalı anket bulunmuyor.'
+              : 'Henüz anket yok.';
+        pollsList.innerHTML = `<div class="ios-pill-control rounded-2xl p-4 text-center text-xs text-slate-500 dark:text-slate-400">${emptyTxt}</div>`;
       } else {
-        pollsList.innerHTML = snap.polls
+        pollsList.innerHTML = filteredPolls
           .map((p, idx) => {
             const total = p.counts.reduce((a, b) => a + b, 0);
             const delay = Math.min(idx * 42, 300);
@@ -1517,10 +1560,26 @@ export function initAdminExtras(): void {
     // Overrides list
     const ovList = document.getElementById('adminOverridesList');
     if (ovList) {
-      if (snap.overrides.length === 0) {
-        ovList.innerHTML = `<div class="ios-pill-control rounded-2xl p-4 text-center text-xs text-slate-500 dark:text-slate-400">Aktif ders değişikliği yok.</div>`;
+      const ovFilter = ovList.dataset.statusFilter || 'all';
+      document.querySelectorAll<HTMLButtonElement>('[data-ov-status-filter]').forEach((b) => {
+        b.classList.toggle('is-active', (b.dataset.ovStatusFilter || 'all') === ovFilter);
+      });
+      const filteredOverrides = snap.overrides.filter((o) => {
+        const st = getOverrideRuntimeStatus(o);
+        if (ovFilter === 'active') return st !== 'expired';
+        if (ovFilter === 'expired') return st === 'expired';
+        return true;
+      });
+      if (filteredOverrides.length === 0) {
+        const emptyTxt =
+          ovFilter === 'expired'
+            ? 'Süresi dolan ders değişikliği yok.'
+            : ovFilter === 'active'
+              ? 'Aktif ders değişikliği yok.'
+              : 'Kayıtlı ders değişikliği yok.';
+        ovList.innerHTML = `<div class="ios-pill-control rounded-2xl p-4 text-center text-xs text-slate-500 dark:text-slate-400">${emptyTxt}</div>`;
       } else {
-        ovList.innerHTML = snap.overrides
+        ovList.innerHTML = filteredOverrides
           .map((o, idx) => {
             const oStatus = getOverrideRuntimeStatus(o);
             const schedTag =

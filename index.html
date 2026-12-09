@@ -358,6 +358,25 @@
         </div>
       </div>
 
+      <!-- 3c. Tüm Ders PDF'leri -->
+      <div id="settingsAllPdfsRow" class="pt-2 border-t border-slate-200/60 dark:border-slate-800/80 flex items-center justify-between gap-2.5">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span class="w-8 h-8 rounded-2xl ios-pill-control flex items-center justify-center text-blue-600 dark:text-blue-400 shrink-0">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path>
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 13h6M9 17h4"></path>
+            </svg>
+          </span>
+          <div class="min-w-0">
+            <p id="lblSettingsAllPdfs" class="text-xs font-bold text-slate-900 dark:text-white truncate">Tüm Ders PDF'leri</p>
+            <p id="settingsAllPdfsCount" class="text-[10.5px] text-slate-500 dark:text-slate-400 tabular-nums truncate">Tüm ders notları ve PDF arşivi</p>
+          </div>
+        </div>
+        <button id="btnOpenAllPdfsFromSettings" type="button" class="ios-press min-h-[40px] px-3.5 py-2 rounded-2xl ios-pill-control text-xs font-semibold text-blue-600 dark:text-blue-400 shrink-0 transition">
+          Aç
+        </button>
+      </div>
+
       <!-- 4. Çevrimdışı PDF Önbelleği -->
       <div id="settingsPdfCacheRow" class="pt-2 border-t border-slate-200/60 dark:border-slate-800/80 flex items-center justify-between gap-2.5">
         <div class="flex items-center gap-2.5 min-w-0">
@@ -1343,6 +1362,11 @@
                 <button type="button" data-ann-list-filter="en" class="px-2.5 py-1 rounded-full font-medium text-slate-600 dark:text-slate-300 transition-colors">EN</button>
               </div>
             </div>
+            <div id="adminAnnStatusFilterChips" class="admin-status-filter-row flex items-center gap-1.5 flex-wrap px-0.5">
+              <button type="button" data-ann-status-filter="all" class="admin-status-chip is-active ios-press">Tümü</button>
+              <button type="button" data-ann-status-filter="active" class="admin-status-chip ios-press">Aktif</button>
+              <button type="button" data-ann-status-filter="expired" class="admin-status-chip ios-press">Süresi Dolan</button>
+            </div>
             <div id="adminAnnouncementsList" class="space-y-2"></div>
           </div>
         </div>
@@ -1423,6 +1447,11 @@
                 <button type="button" data-cancel-list-filter="tr" class="px-2.5 py-1 rounded-full font-medium text-slate-600 dark:text-slate-300 transition-colors">TR</button>
                 <button type="button" data-cancel-list-filter="en" class="px-2.5 py-1 rounded-full font-medium text-slate-600 dark:text-slate-300 transition-colors">EN</button>
               </div>
+            </div>
+            <div id="adminCancelStatusFilterChips" class="admin-status-filter-row flex items-center gap-1.5 flex-wrap px-0.5">
+              <button type="button" data-cancel-status-filter="all" class="admin-status-chip is-active ios-press">Tümü</button>
+              <button type="button" data-cancel-status-filter="active" class="admin-status-chip ios-press">Güncel</button>
+              <button type="button" data-cancel-status-filter="expired" class="admin-status-chip ios-press">Geçmiş</button>
             </div>
             <div id="adminCancelledList" class="space-y-2"></div>
           </div>
