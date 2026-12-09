@@ -1171,9 +1171,8 @@
                 </span>
                 <div class="min-w-0 flex-1">
                   <span id="lblHubSiteSettings" class="block text-sm font-bold text-slate-900 dark:text-white leading-tight">Site Ayarları</span>
-                  <span id="subHubSiteSettings" class="block text-[11.5px] text-slate-500 dark:text-slate-400 truncate mt-0.5">Bakım modu, site kilidi, güvenlik ve yayın</span>
+                  <span id="subHubSiteSettings" class="block text-[11.5px] text-slate-500 dark:text-slate-400 truncate mt-0.5">Bakım modu, site kilidi, şifre ve yayın</span>
                 </div>
-                <span id="badgeHubSecurityAlert" class="hidden px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-600 text-white tabular-nums shrink-0 security-badge-pulse">1 Uyarı</span>
                 <span id="statusHubMaintenance" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-500/12 text-slate-500 dark:text-slate-300 shrink-0">Kapalı</span>
                 <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
               </button>
@@ -1866,29 +1865,6 @@
                 <button id="btnAdminSaveNewPwd" type="submit" class="ios-press min-h-[42px] w-full sm:w-auto px-4 py-2 rounded-2xl bg-amber-500/18 hover:bg-amber-500/28 text-amber-700 dark:text-amber-300 text-xs font-bold shrink-0 transition">Şifreyi Kaydet</button>
               </div>
             </form>
-
-            <!-- Şüpheli Giriş & Hatalı Deneme Günlüğü -->
-            <div id="adminSecurityLogCard" class="admin-glass-section p-3.5 sm:p-4 space-y-3">
-              <div class="flex items-start justify-between gap-2 flex-wrap">
-                <div class="flex items-start gap-2.5 min-w-0">
-                  <span class="w-8 h-8 rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0 mt-0.5">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
-                  </span>
-                  <div class="min-w-0">
-                    <div class="flex items-center gap-2 flex-wrap">
-                      <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">Şüpheli Giriş &amp; Hatalı Deneme Günlüğü</h4>
-                      <span id="badgeAdminSecurityLogCount" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 shrink-0">Temiz</span>
-                    </div>
-                    <p class="text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-snug mt-0.5">Ana yönetici veya program admin hesabına yapılan hatalı şifre denemeleri tarih, saat, cihaz ve tarayıcı bilgisiyle kaydedilir.</p>
-                  </div>
-                </div>
-                <div class="flex items-center gap-1.5 shrink-0">
-                  <button id="btnAdminSecurityMarkRead" type="button" class="hidden ios-press px-2.5 py-1 rounded-full ios-pill-control text-[10.5px] font-bold text-blue-600 dark:text-blue-400 transition">Okundu</button>
-                  <button id="btnAdminSecurityClearLog" type="button" class="hidden ios-press px-2.5 py-1 rounded-full bg-rose-500/12 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 text-[10.5px] font-bold transition">Temizle</button>
-                </div>
-              </div>
-              <div id="adminSecurityLogList" class="space-y-2 max-h-72 overflow-y-auto overscroll-contain pr-0.5"></div>
-            </div>
           </div>
 
           <!-- BÖLÜM 3: YEDEKLEME & YAYIN -->

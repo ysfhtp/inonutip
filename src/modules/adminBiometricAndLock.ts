@@ -568,20 +568,12 @@ export function openSecurityLogFromAlert(): void {
   bridge.triggerHaptic('selection');
   const modalEl = document.getElementById('adminModal');
   if (!modalEl || modalEl.classList.contains('hidden')) {
-    bridge.openAdminModal('site-settings');
+    bridge.openAdminModal('extras-analytics');
   } else {
-    bridge.switchAdminTab('site-settings', true);
+    bridge.switchAdminTab('extras-analytics', true);
   }
+  window.dispatchEvent(new CustomEvent('inonu-open-analytics-suspicious'));
   markFailedAdminLogsAsSeen();
-  window.setTimeout(() => {
-    const card = document.getElementById('adminSecurityLogCard');
-    if (card) {
-      card.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      card.classList.remove('security-log-flash');
-      void card.offsetWidth;
-      card.classList.add('security-log-flash');
-    }
-  }, 240);
 }
 
 // ==================== CLICK-TO-REVEAL MASKED STUDENT NUMBERS ====================
@@ -704,105 +696,6 @@ export function syncSecurityAlertBannersAndLog(): void {
       }
     }
   }
-
-  // 3) Red Alert Badge on Hub "Site Ayarları" row (#badgeHubSecurityAlert)
-  const hubRowBadge = document.getElementById('badgeHubSecurityAlert');
-  if (hubRowBadge) {
-    const showBadge = isSuperAdmin && unreadCount > 0;
-    hubRowBadge.classList.toggle('hidden', !showBadge);
-    if (showBadge) {
-      hubRowBadge.textContent = isEn ? `${unreadCount} Alert` : `${unreadCount} Uyarı`;
-    }
-  }
-
-  // 4) Security Log Card inside Site Settings -> BÖLÜM 2: GÜVENLİK (#adminSecurityLogCard)
-  const logCard = document.getElementById('adminSecurityLogCard');
-  if (!logCard) return;
-  logCard.classList.toggle('hidden', !isSuperAdmin);
-  if (!isSuperAdmin) return;
-
-  const badgeEl = document.getElementById('badgeAdminSecurityLogCount');
-  const markReadBtn = document.getElementById('btnAdminSecurityMarkRead');
-  const clearBtn = document.getElementById('btnAdminSecurityClearLog');
-  const listEl = document.getElementById('adminSecurityLogList');
-
-  if (badgeEl) {
-    if (unreadCount > 0) {
-      badgeEl.textContent = isEn ? `${unreadCount} New Warning` : `${unreadCount} Yeni Uyarı`;
-      badgeEl.className =
-        'px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-600 text-white tabular-nums shrink-0 security-badge-pulse';
-    } else if (allLogs.length > 0) {
-      badgeEl.textContent = isEn ? `${allLogs.length} Record` : `${allLogs.length} Kayıt`;
-      badgeEl.className =
-        'px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-300 tabular-nums shrink-0';
-    } else {
-      badgeEl.textContent = isEn ? 'Clean' : 'Temiz';
-      badgeEl.className =
-        'px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 shrink-0';
-    }
-  }
-
-  if (markReadBtn) markReadBtn.classList.toggle('hidden', unreadCount === 0);
-  if (clearBtn) clearBtn.classList.toggle('hidden', allLogs.length === 0);
-
-  if (!listEl) return;
-  if (allLogs.length === 0) {
-    listEl.innerHTML = `<div class="ios-pill-control rounded-2xl px-3.5 py-3 text-center text-[11px] font-medium text-slate-500 dark:text-slate-400">${
-      isEn
-        ? 'No failed admin or program-admin login attempts recorded.'
-        : 'Henüz yönetici veya program admin hesabına hatalı şifre denemesi kaydedilmedi.'
-    }</div>`;
-    return;
-  }
-
-  listEl.innerHTML = allLogs
-    .slice(0, 25)
-    .map((entry) => {
-      const isUnread = entry.ts > seenAt;
-      const isProg = entry.role === 'program_admin';
-      const rolePill = isProg
-        ? `<span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-violet-500/15 text-violet-700 dark:text-violet-300 shrink-0">Program Admin</span>`
-        : `<span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-300 shrink-0">Ana Yönetici</span>`;
-      const sourceLabel =
-        entry.source === 'cloud'
-          ? isEn
-            ? 'Remote / Cloud'
-            : 'Bulut Kaydı'
-          : isEn
-            ? 'Login Screen'
-            : 'Giriş Ekranı';
-      const idHtml = entry.idLast4
-        ? renderRevealableStudentIdHtml({
-            maskedText: `•••••••${entry.idLast4}`,
-            last4: entry.idLast4,
-            className: 'font-mono text-[10.5px] font-bold text-slate-700 dark:text-slate-200 tabular-nums',
-          })
-        : '';
-      return `
-        <div class="rounded-2xl px-3 py-2.5 border transition ${
-          isUnread
-            ? 'bg-rose-500/10 border-rose-500/35'
-            : 'ios-pill-control border-slate-200/50 dark:border-slate-800/70'
-        } space-y-1">
-          <div class="flex items-center justify-between gap-2 flex-wrap">
-            <div class="flex items-center gap-1.5 flex-wrap min-w-0">
-              ${isUnread ? '<span class="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0"></span>' : ''}
-              ${rolePill}
-              ${idHtml}
-              <span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-semibold bg-slate-500/10 text-slate-600 dark:text-slate-300">${escapeHtml(sourceLabel)}</span>
-            </div>
-            <span class="text-[10px] font-mono text-slate-500 dark:text-slate-400 tabular-nums shrink-0">${escapeHtml(formatLogDateTime(entry.ts))}</span>
-          </div>
-          <div class="flex items-center gap-x-2.5 gap-y-0.5 flex-wrap text-[10.5px] text-slate-600 dark:text-slate-300">
-            <span>Cihaz: <strong class="text-slate-800 dark:text-slate-100">${escapeHtml(entry.deviceType)}</strong></span>
-            <span>Tarayıcı: <strong class="text-slate-800 dark:text-slate-100">${escapeHtml(entry.browser)}</strong></span>
-            ${entry.ip ? `<span class="font-mono text-[10px] text-slate-500 dark:text-slate-400">IP: ${escapeHtml(entry.ip)}</span>` : ''}
-            ${entry.geoLabel ? `<span class="text-[10px] text-slate-500 dark:text-slate-400">${escapeHtml(entry.geoLabel)}</span>` : ''}
-          </div>
-        </div>
-      `;
-    })
-    .join('');
 }
 
 // ==================== TICKER & INITIALIZATION ====================
@@ -852,25 +745,11 @@ export function initAdminBiometricAndLock(): void {
     openSecurityLogFromAlert();
   });
 
-  // Security Log controls (Mark read / Clear)
-  document.getElementById('btnAdminSecurityMarkRead')?.addEventListener('click', () => {
-    markFailedAdminLogsAsSeen();
-    getBridge()?.triggerHaptic('selection');
-    const isEn = getLang() === 'en';
-    getBridge()?.showToast(isEn ? 'Security alerts marked as read.' : 'Uyarılar okundu olarak işaretlendi.');
-  });
-
-  document.getElementById('btnAdminSecurityClearLog')?.addEventListener('click', async () => {
-    await clearAllFailedAdminLogs();
-    getBridge()?.triggerHaptic('selection');
-    const isEn = getLang() === 'en';
-    getBridge()?.showToast(isEn ? 'Failed login log cleared.' : 'Hatalı giriş günlüğü temizlendi.');
-  });
-
-  // Refresh cloud suspicious logs when Site Settings tab is opened
+  // Refresh cloud suspicious logs when Active Sessions tab is opened
   window.addEventListener('inonu-admin-tab-changed', (ev: Event) => {
     const detail = (ev as CustomEvent<{ tabKey?: string }>).detail;
-    if (detail?.tabKey === 'site-settings' && getBridge()?.isAdmin()) {
+    if (detail?.tabKey === 'extras-analytics' && getBridge()?.isAdmin()) {
+      markFailedAdminLogsAsSeen();
       void refreshCloudFailedAdminLogs(false);
     }
   });

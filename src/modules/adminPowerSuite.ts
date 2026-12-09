@@ -2273,6 +2273,13 @@ export function initAdminPowerSuiteUI(): void {
     if (latestAnalyticsSummary) renderAnalyticsPane(latestAnalyticsSummary);
   });
 
+  window.addEventListener('inonu-open-analytics-suspicious', () => {
+    analyticsOnlySuspicious = true;
+    analyticsOnlyLoggedIn = false;
+    analyticsVisibleLimit = 30;
+    if (latestAnalyticsSummary) renderAnalyticsPane(latestAnalyticsSummary);
+  });
+
   document.getElementById('btnAnalyticsLoadMore')?.addEventListener('click', () => {
     analyticsVisibleLimit += 30;
     getBridge()?.triggerHaptic('selection');
