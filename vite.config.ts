@@ -278,17 +278,17 @@ function universalBrowserCompatPlugin(): Plugin {
             'if(typeof Promise.withResolvers!=="function"){Promise.withResolvers=function(){var a,b,c=new Promise(function(r,j){a=r;b=j;});return{promise:c,resolve:a,reject:b};};}' +
             'if(typeof Object.hasOwn!=="function"){Object.hasOwn=function(o,p){return Object.prototype.hasOwnProperty.call(o,p);};}\n';
           const result = await esbuild.transform(workerPolyfill + sourceText, {
-            target: ['es2018', 'chrome64', 'safari12'],
+            target: ['chrome64', 'safari12'],
             format: 'esm',
             minify: true,
             legalComments: 'none',
           });
           item.source = result.code;
         } else if (item.type === 'chunk' && /\.(m?js)$/.test(fileName)) {
-          // Ensure every JS chunk (including vendor deps) is lowered to ES2018 (Chrome 64+ / Safari 12+)
-          // so Smart TV browsers (Samsung Tizen, LG webOS, older Android TV) never hit SyntaxError on ?. or ??
+          // Ensure every JS chunk (including vendor deps) is lowered to Chrome 64+ / Safari 12+
+          // (preserving import.meta.url while compiling out ?. / ?? / ES2020+ syntax for Smart TVs)
           const result = await esbuild.transform(item.code, {
-            target: ['es2018', 'chrome64', 'safari12'],
+            target: ['chrome64', 'safari12'],
             format: 'esm',
             minify: true,
             legalComments: 'none',
@@ -518,7 +518,7 @@ export default defineConfig(() => {
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
     },
     build: {
-      target: ['es2018', 'chrome64', 'safari12'],
+      target: ['chrome64', 'safari12'],
       cssTarget: ['chrome64', 'safari12'],
       rollupOptions: {
         output: {
