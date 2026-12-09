@@ -10,6 +10,7 @@ button:not(.nav-tab-btn), a, summary, [role="button"] {
 html {
   background-color: var(--palette-page-bg, #f4f7fd);
   min-height: 100%;
+  overflow-x: hidden;
   overflow-x: clip;
   scrollbar-gutter: stable;
   -webkit-text-size-adjust: 100%;
@@ -32,6 +33,7 @@ body {
   min-height: -webkit-fill-available;
   min-height: 100dvh;
   width: 100%;
+  overflow-x: hidden;
   overflow-x: clip;
   overscroll-behavior-y: contain;
 }
@@ -68,6 +70,7 @@ html.site-locked-locked #appNav {
 main {
   position: relative;
   z-index: 1;
+  overflow-x: hidden;
   overflow-x: clip;
 }
 main > section,
@@ -76,6 +79,7 @@ main > section,
 #searchResultsContainer {
   min-width: 0;
   max-width: 100%;
+  overflow-x: hidden;
   overflow-x: clip;
 }
 #appHeader {
@@ -4412,6 +4416,70 @@ html, body {
   }
 }
 
+/* ==================== SMART TV & LEGACY BROWSER COMPATIBILITY ==================== */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root,
+  :root[data-glass-density="ultra"],
+  :root[data-glass-density="frosted"] {
+    --glass-card-bg: rgba(255, 255, 255, 0.94);
+    --glass-chrome-bg: rgba(255, 255, 255, 0.97);
+    --glass-header-bg: rgba(246, 249, 255, 0.97);
+    --glass-sheet-bg: rgba(255, 255, 255, 0.98);
+    --glass-backdrop-bg: rgba(15, 23, 42, 0.68);
+    --glass-pill-bg: rgba(241, 245, 249, 0.95);
+    --glass-sub-bg: rgba(248, 250, 252, 0.92);
+  }
+  html.dark,
+  html.dark[data-glass-density="ultra"],
+  html.dark[data-glass-density="frosted"] {
+    --glass-card-bg: rgba(15, 18, 28, 0.94);
+    --glass-chrome-bg: rgba(13, 16, 25, 0.97);
+    --glass-header-bg: rgba(11, 14, 22, 0.97);
+    --glass-sheet-bg: rgba(14, 17, 26, 0.98);
+    --glass-backdrop-bg: rgba(2, 4, 10, 0.78);
+    --glass-pill-bg: rgba(255, 255, 255, 0.11);
+    --glass-sub-bg: rgba(255, 255, 255, 0.08);
+  }
+}
 
+/* Clear D-pad / keyboard focus outline for Smart TV remotes */
+button:focus,
+a:focus,
+[role="button"]:focus,
+summary:focus {
+  outline: 2px solid var(--palette-accent, #2563eb);
+  outline-offset: 2px;
+}
+button:focus:not(:focus-visible),
+a:focus:not(:focus-visible),
+[role="button"]:focus:not(:focus-visible),
+summary:focus:not(:focus-visible) {
+  outline: none;
+}
+button:focus-visible,
+a:focus-visible,
+[role="button"]:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--palette-accent, #2563eb);
+  outline-offset: 2px;
+}
+html.dark button:focus,
+html.dark a:focus,
+html.dark [role="button"]:focus,
+html.dark summary:focus {
+  outline-color: var(--palette-accent-active-dark, #60a5fa);
+}
+html.dark button:focus-visible,
+html.dark a:focus-visible,
+html.dark [role="button"]:focus-visible,
+html.dark summary:focus-visible {
+  outline-color: var(--palette-accent-active-dark, #60a5fa);
+}
 
-
+/* Comfortable Smart TV / large widescreen layout */
+@media (min-width: 1280px) {
+  #appHeader > div,
+  #appMain {
+    max-width: 48rem;
+  }
+}

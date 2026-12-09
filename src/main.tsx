@@ -1,3 +1,4 @@
+import './polyfills.ts';
 import {createRoot} from 'react-dom/client';
 import {registerSW} from 'virtual:pwa-register';
 import {initErrorMonitor} from './modules/errorMonitor.ts';

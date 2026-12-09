@@ -421,6 +421,49 @@ async function detectDeviceDetails(): Promise<{
     };
   }
 
+  const isSmartTv =
+    /SMART-?TV|SmartTV|Tizen|Web0S|webOS|NetCast|BRAVIA|Android TV|GoogleTV|AFT[A-Z0-9]|CrKey|Vewd|Vestel|Hisense|Philips|OLED|QLED|AppleTV|Xbox|PlayStation/i.test(
+      ua,
+    );
+  if (isSmartTv) {
+    let tvModel = 'Smart TV';
+    let tvOs = '';
+    if (/Tizen/i.test(ua)) {
+      tvModel = 'Samsung Smart TV';
+      const tVer = ua.match(/Tizen\s+([\d.]+)/i)?.[1];
+      tvOs = tVer ? `Tizen ${tVer}` : 'Tizen';
+    } else if (/Web0S|webOS|NetCast/i.test(ua)) {
+      tvModel = 'LG Smart TV';
+      tvOs = 'webOS';
+    } else if (/BRAVIA/i.test(ua)) {
+      tvModel = 'Sony Bravia TV';
+      tvOs = /Android/i.test(ua) ? 'Android TV' : '';
+    } else if (/Vestel/i.test(ua)) {
+      tvModel = 'Vestel Smart TV';
+    } else if (/Philips/i.test(ua)) {
+      tvModel = 'Philips Smart TV';
+    } else if (/Hisense/i.test(ua)) {
+      tvModel = 'Hisense Smart TV';
+    } else if (/Android/i.test(ua) || /GoogleTV/i.test(ua)) {
+      tvModel = 'Android TV';
+      const aVer = ua.match(/Android\s+([\d.]+)/i)?.[1];
+      tvOs = aVer ? `Android TV ${aVer}` : 'Android TV';
+    } else if (/AFT[A-Z0-9]/i.test(ua)) {
+      tvModel = 'Amazon Fire TV';
+    } else if (/AppleTV/i.test(ua)) {
+      tvModel = 'Apple TV';
+    }
+    return {
+      platform: 'desktop',
+      deviceBrandModel: tvModel,
+      osVersion: tvOs,
+      browser,
+      pwa,
+      screen,
+      deviceFp: unifiedFp,
+    };
+  }
+
   let desktopLabel = 'Masaüstü Bilgisayar';
   let osVersion = '';
   if (/Windows NT 10\.0/i.test(ua)) {
