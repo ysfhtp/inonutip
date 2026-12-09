@@ -188,7 +188,7 @@ export function handleFirestoreError(
 
 export interface CloudStoreBundle {
   config: {
-    access: (Record<string, unknown> & { requireStudentLogin?: boolean; updatedAtMs?: number }) | null;
+    access: (Record<string, unknown> & { requireStudentLogin?: boolean; requireLoginForPdf?: boolean; updatedAtMs?: number }) | null;
     emergencyBanner: Record<string, unknown> | null;
     maintenance: Record<string, unknown> | null;
   };
@@ -809,13 +809,14 @@ export async function testConnection(): Promise<boolean> {
 // ==================== SITE ACCESS CONFIG ====================
 
 export function subscribeFirebaseSiteAccess(
-  onChange: (settings: { requireStudentLogin: boolean; updatedAtMs: number }) => void,
+  onChange: (settings: { requireStudentLogin: boolean; requireLoginForPdf: boolean; updatedAtMs: number }) => void,
 ): Unsubscribe {
   return subscribeCloudSnapshot((snap) => {
     const access = snap.bundle.config.access;
     if (!access) return;
     onChange({
       requireStudentLogin: Boolean(access.requireStudentLogin),
+      requireLoginForPdf: access.requireLoginForPdf !== false,
       updatedAtMs: Number(access.updatedAtMs) || 0,
     });
   });
@@ -824,12 +825,16 @@ export function subscribeFirebaseSiteAccess(
 export async function saveFirebaseSiteAccess(
   requireStudentLogin: boolean,
   updatedAtMs: number,
+  requireLoginForPdf?: boolean,
 ): Promise<boolean> {
   const existing = (cachedSnapshot?.bundle?.config?.access || {}) as Record<string, unknown>;
   const prevAccess = cachedSnapshot?.bundle?.config?.access ? { ...existing } : null;
-  const payload: Record<string, unknown> & { requireStudentLogin: boolean; updatedAtMs: number } = {
+  const resolvedPdfReq =
+    requireLoginForPdf !== undefined ? Boolean(requireLoginForPdf) : existing.requireLoginForPdf !== false;
+  const payload: Record<string, unknown> & { requireStudentLogin: boolean; requireLoginForPdf: boolean; updatedAtMs: number } = {
     ...existing,
     requireStudentLogin: Boolean(requireStudentLogin),
+    requireLoginForPdf: resolvedPdfReq,
     updatedAtMs: Number(updatedAtMs) || Date.now(),
   };
   mutateCachedCloudSnapshot((draft) => {

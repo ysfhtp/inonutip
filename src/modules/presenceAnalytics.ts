@@ -103,6 +103,19 @@ export interface BlockedIpRule {
   blockedBy: string;
 }
 
+export type RemoteCommandType = 'logout' | 'reload' | 'alert';
+
+export interface RemoteDeviceCommand {
+  id: string;
+  deviceId: string;
+  type: RemoteCommandType;
+  title: string;
+  message: string;
+  issuedBy: string;
+  issuedAtMs: number;
+  expiresAtMs: number;
+}
+
 export interface VisitorAnalyticsSummary {
   fetchedAtMs: number;
   activeWindowMs: number;
@@ -128,6 +141,7 @@ export interface VisitorAnalyticsSummary {
   allVisitors: AppVisitorDoc[];
   blockedDevices: BlockedDeviceRule[];
   blockedIps: BlockedIpRule[];
+  pendingCommands: RemoteDeviceCommand[];
   workerPresenceSupported: boolean;
   currentDeviceId: string;
   loading: boolean;
@@ -143,9 +157,11 @@ const VISITOR_FIRST_SEEN_LS_KEY = 'inonu_visitor_first_seen_v1';
 const VISITOR_VISITS_LS_KEY = 'inonu_visitor_visits_v1';
 const VISITOR_SESSION_COUNTED_KEY = 'inonu_visitor_session_counted_v1';
 const VISITOR_LAST_BEAT_LS_KEY = 'inonu_visitor_last_beat_v1';
+const HANDLED_REMOTE_CMDS_LS_KEY = 'inonu_handled_remote_cmds_v1';
 
 export const ACTIVE_PRESENCE_WINDOW_MS = 90_000; // 90 seconds fallback if close beacon wasn't delivered
 const HEARTBEAT_INTERVAL_MS = 30_000; // 30 seconds while visible
+const COMMAND_POLL_INTERVAL_MS = 3_200; // <= 5s remote kill-switch & block check while visible
 const MIN_BEAT_GAP_SAME_SIG_MS = 25_000;
 const MIN_BEAT_GAP_SIG_CHANGE_MS = 3_000;
 const ADMIN_POLL_INTERVAL_MS = 5_000;
@@ -157,6 +173,9 @@ let cachedPersonHashInput = '';
 let cachedDerivedPersonKey = '';
 let cachedLastIdentitySig = '';
 let heartbeatTimer: number | null = null;
+let commandPollTimer: number | null = null;
+let commandPollInFlight = false;
+const handledRemoteCmdIds = new Set<string>();
 let debouncedBeatTimer: number | null = null;
 let lastWriteAtMs = 0;
 let lastWriteSig = '';
@@ -202,6 +221,7 @@ function createEmptySummary(): VisitorAnalyticsSummary {
     allVisitors: [],
     blockedDevices: [],
     blockedIps: [],
+    pendingCommands: [],
     workerPresenceSupported: true,
     currentDeviceId: getCurrentVisitorDeviceId(),
     loading: false,
@@ -694,7 +714,7 @@ export async function sendVisitorHeartbeat(forceSigChange = false, forceOnlineRe
   };
 
   if (workerPresenceSupported) {
-    const res = await cfStoreRequest('presence/beat', {
+    const res = await cfStoreRequest<{ remoteCommand?: unknown }>('presence/beat', {
       method: 'POST',
       body: payload,
       admin: Boolean(session?.isAdmin),
@@ -703,6 +723,9 @@ export async function sendVisitorHeartbeat(forceSigChange = false, forceOnlineRe
     });
     if (res.ok) {
       workerPresenceSupported = true;
+      if (res.data?.remoteCommand) {
+        void handleIncomingRemoteCommand(res.data.remoteCommand);
+      }
       return;
     }
     if (res.status !== 404) {
@@ -735,12 +758,200 @@ export async function sendVisitorHeartbeat(forceSigChange = false, forceOnlineRe
   }
 }
 
+function escapeCmdHtml(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function hasHandledRemoteCommand(cmdId: string): boolean {
+  if (!cmdId) return true;
+  if (handledRemoteCmdIds.has(cmdId)) return true;
+  try {
+    const raw = localStorage.getItem(HANDLED_REMOTE_CMDS_LS_KEY);
+    if (!raw) return false;
+    const arr = JSON.parse(raw) as unknown;
+    if (Array.isArray(arr) && arr.includes(cmdId)) {
+      handledRemoteCmdIds.add(cmdId);
+      return true;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return false;
+}
+
+function markRemoteCommandHandled(cmdId: string): void {
+  if (!cmdId) return;
+  handledRemoteCmdIds.add(cmdId);
+  try {
+    const raw = localStorage.getItem(HANDLED_REMOTE_CMDS_LS_KEY);
+    const arr = Array.isArray(raw ? JSON.parse(raw) : null) ? (JSON.parse(raw!) as string[]) : [];
+    const next = [cmdId, ...arr.filter((x) => typeof x === 'string' && x !== cmdId)].slice(0, 30);
+    localStorage.setItem(HANDLED_REMOTE_CMDS_LS_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function sendRemoteCommandAck(deviceId: string, commandId: string): void {
+  const qs = `d=${encodeURIComponent(deviceId)}`;
+  const url = `${CLOUDFLARE_STORE_BASE_URL}api/store/presence/command-ack?${qs}`;
+  const bodyStr = JSON.stringify({ deviceId, commandId });
+  try {
+    void fetch(url, {
+      method: 'POST',
+      keepalive: true,
+      mode: 'cors',
+      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+      body: bodyStr,
+    }).catch(() => {});
+  } catch {
+    // ignore
+  }
+}
+
+function showRemoteAdminAlertModal(title: string, message: string, issuedBy: string): void {
+  if (typeof document === 'undefined') return;
+  const existing = document.getElementById('remoteAdminAlertOverlay');
+  if (existing) existing.remove();
+
+  const bridge = getBridge();
+  const isEn = bridge?.getState()?.lang === 'en';
+  const safeTitle = escapeCmdHtml(title || (isEn ? 'Administrator Notice' : 'Yönetici Duyurusu'));
+  const safeMessage = escapeCmdHtml(message || (isEn ? 'Please pay attention to this notice.' : 'Lütfen bu uyarıyı dikkate alın.'));
+  const safeIssuer = escapeCmdHtml(issuedBy || (isEn ? 'Administrator' : 'Yönetici'));
+
+  const overlay = document.createElement('div');
+  overlay.id = 'remoteAdminAlertOverlay';
+  overlay.setAttribute('role', 'alertdialog');
+  overlay.setAttribute('aria-modal', 'true');
+  overlay.setAttribute('aria-labelledby', 'remoteAdminAlertTitle');
+
+  overlay.innerHTML = `
+    <div id="remoteAdminAlertCard" class="w-full max-w-sm rounded-3xl p-5 space-y-4">
+      <div class="flex items-start gap-3">
+        <span class="w-10 h-10 rounded-2xl bg-amber-500/18 border border-amber-500/30 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"/>
+          </svg>
+        </span>
+        <div class="min-w-0 flex-1">
+          <span class="block text-[10px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">${isEn ? 'Live Admin Alert' : 'Anlık Yönetici Uyarısı'} · ${safeIssuer}</span>
+          <h3 id="remoteAdminAlertTitle" class="text-base font-extrabold text-slate-900 dark:text-white leading-snug mt-0.5">${safeTitle}</h3>
+        </div>
+      </div>
+      <p class="text-sm font-medium text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-wrap">${safeMessage}</p>
+      <div class="flex justify-end pt-1">
+        <button id="btnRemoteAdminAlertAck" type="button" class="ios-press px-5 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-sm transition">${isEn ? 'Understood' : 'Anlaşıldı'}</button>
+      </div>
+    </div>
+  `;
+
+  const closeAlert = () => {
+    overlay.classList.add('is-closing');
+    window.removeEventListener('keydown', onKeyDown);
+    window.setTimeout(() => {
+      overlay.remove();
+    }, 210);
+  };
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') closeAlert();
+  };
+
+  document.body.appendChild(overlay);
+  window.addEventListener('keydown', onKeyDown);
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) closeAlert();
+  });
+  const ackBtn = document.getElementById('btnRemoteAdminAlertAck');
+  ackBtn?.addEventListener('click', closeAlert);
+  window.setTimeout(() => ackBtn?.focus(), 60);
+  bridge?.triggerHaptic('warning');
+}
+
+function normalizeRemoteCommand(raw: unknown): RemoteDeviceCommand | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const id = String(r.id || '').trim().slice(0, 64);
+  const deviceId = String(r.deviceId || '').trim().toLowerCase();
+  const type: RemoteCommandType | '' =
+    r.type === 'logout' ? 'logout' : r.type === 'reload' ? 'reload' : r.type === 'alert' ? 'alert' : '';
+  if (!id || !type || !/^[a-f0-9]{32}$/.test(deviceId)) return null;
+  const expiresAtMs = Math.max(0, Math.floor(Number(r.expiresAtMs) || 0));
+  if (expiresAtMs > 0 && Date.now() >= expiresAtMs) return null;
+  return {
+    id,
+    deviceId,
+    type,
+    title: String(r.title || '').trim().slice(0, 100),
+    message: String(r.message || '').trim().slice(0, 400),
+    issuedBy: String(r.issuedBy || 'Yönetici').trim().slice(0, 80),
+    issuedAtMs: Math.max(0, Math.floor(Number(r.issuedAtMs) || 0)),
+    expiresAtMs,
+  };
+}
+
+async function handleIncomingRemoteCommand(rawCmd: unknown): Promise<void> {
+  const cmd = normalizeRemoteCommand(rawCmd);
+  if (!cmd) return;
+  const myDeviceId = getLocalVisitorDeviceId();
+  if (cmd.deviceId !== myDeviceId) return;
+
+  if (hasHandledRemoteCommand(cmd.id)) {
+    sendRemoteCommandAck(myDeviceId, cmd.id);
+    return;
+  }
+
+  markRemoteCommandHandled(cmd.id);
+  sendRemoteCommandAck(myDeviceId, cmd.id);
+
+  const bridge = getBridge();
+  const isEn = bridge?.getState()?.lang === 'en';
+
+  if (cmd.type === 'logout') {
+    const customMsg =
+      cmd.message ||
+      (isEn ? 'Your session was ended remotely by the administrator.' : 'Oturumunuz yönetici tarafından uzaktan sonlandırıldı.');
+    bridge?.triggerHaptic('warning');
+    if (typeof bridge?.logoutSession === 'function') {
+      bridge.logoutSession(customMsg);
+    } else {
+      try {
+        localStorage.removeItem('inonu_tip_d1_ios_v3_authSession');
+      } catch {}
+      bridge?.showToast(customMsg);
+      window.setTimeout(() => window.location.reload(), 450);
+    }
+    return;
+  }
+
+  if (cmd.type === 'reload') {
+    bridge?.triggerHaptic('warning');
+    bridge?.showToast(
+      cmd.message || (isEn ? 'Refreshing app per administrator...' : 'Yönetici komutuyla sayfa yenileniyor...'),
+    );
+    window.setTimeout(() => {
+      window.location.reload();
+    }, 450);
+    return;
+  }
+
+  if (cmd.type === 'alert') {
+    showRemoteAdminAlertModal(cmd.title, cmd.message, cmd.issuedBy);
+  }
+}
+
 export async function checkDeviceBlockStatusNow(): Promise<boolean> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return Boolean(getBlockedDeviceFallback(getLocalVisitorDeviceId()));
   }
   const session = getBridge()?.getSession();
-  const res = await cfStoreRequest<{ blocked?: boolean }>('presence/status', {
+  const res = await cfStoreRequest<{ blocked?: boolean; remoteCommand?: unknown }>('presence/status', {
     method: 'GET',
     admin: Boolean(session?.isAdmin),
     timeoutMs: 7_000,
@@ -748,10 +959,41 @@ export async function checkDeviceBlockStatusNow(): Promise<boolean> {
   });
   if (res.ok && res.data) {
     workerPresenceSupported = true;
+    if (res.data.remoteCommand) {
+      void handleIncomingRemoteCommand(res.data.remoteCommand);
+    }
     return Boolean(res.data.blocked);
   }
   await refreshCloudSnapshot().catch(() => null);
   return Boolean(getBlockedDeviceFallback(getLocalVisitorDeviceId()));
+}
+
+async function pollStatusAndRemoteCommands(): Promise<void> {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  if (document.visibilityState !== 'visible') return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  if (commandPollInFlight || !workerPresenceSupported) return;
+
+  commandPollInFlight = true;
+  try {
+    const session = getBridge()?.getSession();
+    const res = await cfStoreRequest<{ blocked?: boolean; remoteCommand?: unknown }>('presence/status', {
+      method: 'GET',
+      admin: Boolean(session?.isAdmin),
+      timeoutMs: 5_000,
+      silentNotFound: true,
+    });
+    if (res.ok && res.data) {
+      workerPresenceSupported = true;
+      if (res.data.remoteCommand) {
+        await handleIncomingRemoteCommand(res.data.remoteCommand);
+      }
+    } else if (res.status === 404) {
+      workerPresenceSupported = false;
+    }
+  } finally {
+    commandPollInFlight = false;
+  }
 }
 
 export function initPresenceAnalytics(): void {
@@ -774,6 +1016,13 @@ export function initPresenceAnalytics(): void {
       void sendVisitorHeartbeat(false);
     }
   }, HEARTBEAT_INTERVAL_MS);
+
+  if (commandPollTimer !== null) window.clearInterval(commandPollTimer);
+  commandPollTimer = window.setInterval(() => {
+    if (document.visibilityState === 'visible') {
+      void pollStatusAndRemoteCommands();
+    }
+  }, COMMAND_POLL_INTERVAL_MS);
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
@@ -992,10 +1241,22 @@ function normalizeBlockedIpList(raw: unknown): BlockedIpRule[] {
   return out;
 }
 
+function normalizePendingCommandList(raw: unknown): RemoteDeviceCommand[] {
+  if (!Array.isArray(raw)) return [];
+  const out: RemoteDeviceCommand[] = [];
+  for (const item of raw) {
+    const normalized = normalizeRemoteCommand(item);
+    if (normalized) out.push(normalized);
+  }
+  out.sort((a, b) => b.issuedAtMs - a.issuedAtMs);
+  return out;
+}
+
 function computeSummaryFromVisitors(
   allDocs: AppVisitorDoc[],
   blockedDevices: BlockedDeviceRule[],
   blockedIps: BlockedIpRule[],
+  pendingCommands: RemoteDeviceCommand[] = [],
   nowMs = Date.now(),
 ): VisitorAnalyticsSummary {
   const activeCutoff = nowMs - ACTIVE_PRESENCE_WINDOW_MS;
@@ -1103,6 +1364,7 @@ function computeSummaryFromVisitors(
     allVisitors: sorted,
     blockedDevices,
     blockedIps,
+    pendingCommands,
     workerPresenceSupported,
     currentDeviceId: getLocalVisitorDeviceId(),
     loading: adminLoading,
@@ -1146,6 +1408,7 @@ export async function refreshAdminAnalytics(force = false): Promise<VisitorAnaly
       sessions?: Record<string, unknown>[];
       blockedDevices?: Record<string, unknown>[];
       blockedIps?: Record<string, unknown>[];
+      pendingCommands?: Record<string, unknown>[];
       serverTimeMs?: number;
     }>('presence/admin', {
       method: 'GET',
@@ -1164,10 +1427,12 @@ export async function refreshAdminAnalytics(force = false): Promise<VisitorAnaly
       }
       const bDevices = normalizeBlockedDeviceList(adminRes.data.blockedDevices);
       const bIps = normalizeBlockedIpList(adminRes.data.blockedIps);
+      const pCmds = normalizePendingCommandList(adminRes.data.pendingCommands);
       lastSummary = computeSummaryFromVisitors(
         sessions,
         bDevices,
         bIps,
+        pCmds,
         Number(adminRes.data.serverTimeMs) || Date.now(),
       );
       adminLastFetchAtMs = Date.now();
@@ -1198,7 +1463,7 @@ export async function refreshAdminAnalytics(force = false): Promise<VisitorAnaly
           ...x,
           linkedIp: '',
         }));
-        lastSummary = computeSummaryFromVisitors(list, bDevices, [], Date.now());
+        lastSummary = computeSummaryFromVisitors(list, bDevices, [], [], Date.now());
         adminLastFetchAtMs = Date.now();
         adminError = null;
         lastBadgeCount = lastSummary.activePeopleNow;
@@ -1307,6 +1572,55 @@ export async function manageDeviceOrIpBlock(input: {
   }
 
   return { ok: false, error: res.data?.error || 'Engelleme işlemi tamamlanamadı.' };
+}
+
+export async function sendRemoteDeviceCommand(input: {
+  deviceId: string;
+  type: RemoteCommandType;
+  title?: string;
+  message?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const bridge = getBridge();
+  if (!bridge?.isAdmin()) {
+    return { ok: false, error: 'Bu işlem için Yönetici yetkisi gerekiyor.' };
+  }
+  const cleanId = String(input.deviceId || '').trim().toLowerCase();
+  if (!/^[a-f0-9]{32}$/.test(cleanId)) {
+    return { ok: false, error: 'Geçersiz cihaz kimliği.' };
+  }
+  const myDeviceId = getLocalVisitorDeviceId();
+  if (cleanId === myDeviceId && (input.type === 'logout' || input.type === 'reload')) {
+    return { ok: false, error: 'Kendi kullandığınız cihaza bu komutu gönderemezsiniz.' };
+  }
+  const actorName = bridge.getSession()?.name || 'Yönetici';
+  const res = await cfStoreRequest<{ ok?: boolean; error?: string }>('presence/command', {
+    method: 'POST',
+    body: {
+      deviceId: cleanId,
+      type: input.type,
+      title: input.title || '',
+      message: input.message || '',
+      actorName,
+    },
+    admin: true,
+    timeoutMs: 8_000,
+    silentNotFound: true,
+  });
+  if (res.ok) {
+    workerPresenceSupported = true;
+    await refreshAdminAnalytics(true);
+    return { ok: true };
+  }
+  if (res.data?.error === 'SELF_COMMAND_PREVENTED') {
+    return { ok: false, error: 'Kendi aktif cihazınıza bu komutu gönderemezsiniz.' };
+  }
+  if (res.status === 404) {
+    return { ok: false, error: 'Canlı müdahale için güncellenmiş Cloudflare Worker kodunu yayınlayın.' };
+  }
+  if (res.status === 401) {
+    return { ok: false, error: 'Yönetici doğrulaması başarısız.' };
+  }
+  return { ok: false, error: res.data?.error || 'Uzaktan komut gönderilemedi.' };
 }
 
 export async function deleteSessionHistoryItem(deviceId: string): Promise<{ ok: boolean; error?: string }> {

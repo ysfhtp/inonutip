@@ -7765,6 +7765,7 @@ export function initInonuApp() {
   let authPendingRole = 'admin';
   let authPendingProgs: string[] = [];
   let siteRequireStudentLogin = loadStore('siteRequireLoginCache', false) === true;
+  let siteRequireLoginForPdf = loadStore('siteRequireLoginForPdfCache', true) !== false;
   let siteAccessUpdatedAtMs = Number(loadStore('siteAccessUpdatedAtMs', 0)) || 0;
   let siteAccessSettingsUnsub = null;
   let authGateOpenedByLock = false;
@@ -8144,6 +8145,46 @@ export function initInonuApp() {
     if (typeof syncAdminHubSummary === 'function') syncAdminHubSummary();
   }
 
+  function syncAdminPdfAccessUI() {
+    const loc = I18N[state.lang];
+    const pdfLocked = Boolean(siteRequireLoginForPdf);
+    const titleEl = document.getElementById('lblAdminPdfAccessTitle');
+    const descEl = document.getElementById('lblAdminPdfAccessDesc');
+    const badgeEl = document.getElementById('adminPdfAccessStatusBadge');
+    const iconWrap = document.getElementById('adminPdfAccessIconWrap');
+    const iconPublic = document.getElementById('iconPdfAccessPublic');
+    const iconLocked = document.getElementById('iconPdfAccessLocked');
+    const toggleBtn = document.getElementById('btnTogglePdfRequireLogin');
+    const knobEl = document.getElementById('pdfAccessSwitchKnob');
+
+    if (titleEl) titleEl.textContent = loc.adminPdfAccessTitle;
+    if (descEl) descEl.textContent = pdfLocked ? loc.adminPdfAccessDescLocked : loc.adminPdfAccessDescPublic;
+    if (badgeEl) {
+      badgeEl.textContent = pdfLocked ? loc.adminPdfAccessBadgeLocked : loc.adminPdfAccessBadgePublic;
+      badgeEl.className = pdfLocked
+        ? 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 shrink-0'
+        : 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 shrink-0';
+    }
+    if (iconWrap) {
+      iconWrap.className = pdfLocked
+        ? 'w-9 h-9 rounded-2xl vibrant-icon-badge vibrant-tone-amber shrink-0 transition'
+        : 'w-9 h-9 rounded-2xl vibrant-icon-badge vibrant-tone-emerald shrink-0 transition';
+    }
+    if (iconPublic) iconPublic.classList.toggle('hidden', pdfLocked);
+    if (iconLocked) iconLocked.classList.toggle('hidden', !pdfLocked);
+    if (toggleBtn) {
+      toggleBtn.setAttribute('aria-checked', pdfLocked ? 'true' : 'false');
+      toggleBtn.className = pdfLocked
+        ? 'ios-press relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full vibrant-cta-amber p-0.5 transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-amber-500/40'
+        : 'ios-press relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full bg-slate-300 dark:bg-slate-700 p-0.5 transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-blue-500/40';
+    }
+    if (knobEl) {
+      knobEl.className = pdfLocked
+        ? 'pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow-md transition-transform duration-200 translate-x-5'
+        : 'pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow-md transition-transform duration-200 translate-x-0';
+    }
+  }
+
   function syncSiteAccessGateUI() {
     const wasLocked = document.documentElement.classList.contains('site-locked-locked');
     const locked = isSiteLoginLocked();
@@ -8200,17 +8241,26 @@ export function initInonuApp() {
   function applySiteAccessSettings(settings) {
     if (!settings || typeof settings !== 'object') return;
     const nextVal = Boolean(settings.requireStudentLogin);
+    const nextPdfVal = settings.requireLoginForPdf !== false;
     const nextTs = Number(settings.updatedAtMs) || 0;
     if (nextTs === 0 && siteAccessUpdatedAtMs > 0) return;
     if (siteAccessUpdatedAtMs > 0 && nextTs > 0 && nextTs < siteAccessUpdatedAtMs) return;
-    const stateChanged = siteRequireStudentLogin !== nextVal || nextTs > siteAccessUpdatedAtMs;
+    const stateChanged =
+      siteRequireStudentLogin !== nextVal ||
+      siteRequireLoginForPdf !== nextPdfVal ||
+      nextTs > siteAccessUpdatedAtMs;
     siteRequireStudentLogin = nextVal;
+    siteRequireLoginForPdf = nextPdfVal;
     if (nextTs > 0) {
       siteAccessUpdatedAtMs = nextTs;
       if (stateChanged) saveStore('siteAccessUpdatedAtMs', nextTs);
     }
-    if (stateChanged) saveStore('siteRequireLoginCache', nextVal);
+    if (stateChanged) {
+      saveStore('siteRequireLoginCache', nextVal);
+      saveStore('siteRequireLoginForPdfCache', nextPdfVal);
+    }
     syncAdminSiteAccessUI();
+    syncAdminPdfAccessUI();
     syncSiteAccessGateUI();
   }
 
@@ -8316,6 +8366,7 @@ export function initInonuApp() {
     closeGroupModal();
     closeNoteModal();
     closeLessonPdfsModal();
+    try { (window as any).__INONU_PDF_VIEWER__?.close?.(); } catch {}
     state.myMbuGroup = '';
     state.myLabGroup = '';
     state.otherGroupMode = 'dim';
@@ -8814,8 +8865,19 @@ export function initInonuApp() {
     schedulePdfDownloadBannerAutoHide(6500);
   }
 
+  function ensureStudentLoggedInForPdf() {
+    if (!siteRequireLoginForPdf) return true;
+    const session = getActiveAuthSession();
+    if (session) return true;
+    triggerHaptic('warning');
+    showToast(I18N[state.lang].pdfLoginRequiredToast);
+    openAuthModal(false);
+    return false;
+  }
+
   async function openOrDownloadLessonMaterial(material) {
     if (!material) return;
+    if (!ensureStudentLoggedInForPdf()) return;
     let mat = material;
 
     if (!mat.pdfData && mat.hasInlinePdfData && mat.id) {
@@ -9029,6 +9091,7 @@ export function initInonuApp() {
 
   async function previewLessonMaterial(material) {
     if (!material) return;
+    if (!ensureStudentLoggedInForPdf()) return;
     const viewer = (window as any).__INONU_PDF_VIEWER__;
     if (!viewer || typeof viewer.open !== 'function') {
       return openOrDownloadLessonMaterial(material);
@@ -9287,7 +9350,12 @@ export function initInonuApp() {
         applyLoadedExamCountdownsList([...managedExamsList.filter((x) => x.id !== saved.id), saved]);
       } else if (item.undoType === 'site_lock' && typeof item.undoData?.prevVal === 'boolean') {
         if (typeof api.saveSiteAccessSettings === 'function') {
-          const saved = await api.saveSiteAccessSettings(item.undoData.prevVal, secArg);
+          const saved = await api.saveSiteAccessSettings(item.undoData.prevVal, secArg, siteRequireLoginForPdf);
+          if (saved && typeof saved === 'object') applySiteAccessSettings(saved);
+        }
+      } else if (item.undoType === 'pdf_lock' && typeof item.undoData?.prevVal === 'boolean') {
+        if (typeof api.saveSiteAccessSettings === 'function') {
+          const saved = await api.saveSiteAccessSettings(siteRequireStudentLogin, secArg, item.undoData.prevVal);
           if (saved && typeof saved === 'object') applySiteAccessSettings(saved);
         }
       }
@@ -9776,6 +9844,7 @@ export function initInonuApp() {
     syncAdminAnnFormUI(false);
     syncAdminExamDateDisplay();
     syncAdminSiteAccessUI();
+    syncAdminPdfAccessUI();
     syncAdminHubLanguageUI();
     syncAdminHubSummary();
     void syncAdminDataJsonUI();
@@ -15926,7 +15995,11 @@ export function initInonuApp() {
       const toggleBtn = document.getElementById('btnToggleSiteRequireLogin');
       if (toggleBtn) toggleBtn.disabled = true;
       try {
-        const saved = await api.saveSiteAccessSettings(siteRequireStudentLogin, secret === 'active' ? undefined : secret);
+        const saved = await api.saveSiteAccessSettings(
+          siteRequireStudentLogin,
+          secret === 'active' ? undefined : secret,
+          siteRequireLoginForPdf,
+        );
         if (saved && typeof saved === 'object') {
           applySiteAccessSettings(saved);
         }
@@ -15956,6 +16029,61 @@ export function initInonuApp() {
     if (btnToggleSiteRequireLogin) {
       btnToggleSiteRequireLogin.addEventListener('click', () => {
         void setAdminSiteRequireLoginMode(!siteRequireStudentLogin);
+      });
+    }
+
+    async function setAdminPdfRequireLoginMode(nextVal) {
+      const loc = I18N[state.lang];
+      const api = window.__INONU_AUTH__;
+      const secret = ensureAdminSecretReady();
+      if (!api || !secret || typeof api.saveSiteAccessSettings !== 'function') return;
+
+      const prevVal = siteRequireLoginForPdf;
+      const prevTs = siteAccessUpdatedAtMs;
+      const nowTs = Math.max(Date.now(), prevTs + 1);
+      siteRequireLoginForPdf = Boolean(nextVal);
+      siteAccessUpdatedAtMs = nowTs;
+      saveStore('siteRequireLoginForPdfCache', siteRequireLoginForPdf);
+      saveStore('siteAccessUpdatedAtMs', siteAccessUpdatedAtMs);
+      syncAdminPdfAccessUI();
+      showToast(siteRequireLoginForPdf ? loc.adminPdfAccessToastLocked : loc.adminPdfAccessToastPublic);
+
+      const toggleBtn = document.getElementById('btnTogglePdfRequireLogin');
+      if (toggleBtn) toggleBtn.disabled = true;
+      try {
+        const saved = await api.saveSiteAccessSettings(
+          siteRequireStudentLogin,
+          secret === 'active' ? undefined : secret,
+          siteRequireLoginForPdf,
+        );
+        if (saved && typeof saved === 'object') {
+          applySiteAccessSettings(saved);
+        }
+        pushAdminHistory({
+          label: siteRequireLoginForPdf
+            ? (state.lang === 'en' ? 'PDF download locked (login required)' : 'PDF indirme kilidi açıldı (giriş zorunlu)')
+            : (state.lang === 'en' ? 'PDF download unlocked (public access)' : 'PDF indirme kilidi kapatıldı (herkese açık)'),
+          undoType: 'pdf_lock',
+          undoData: { prevVal }
+        });
+        void queueAutoPushDataJsonToGitHub(true);
+      } catch (err) {
+        siteRequireLoginForPdf = prevVal;
+        siteAccessUpdatedAtMs = prevTs;
+        saveStore('siteRequireLoginForPdfCache', prevVal);
+        saveStore('siteAccessUpdatedAtMs', prevTs);
+        syncAdminPdfAccessUI();
+        console.warn('PDF access toggle save error:', err);
+        showToast(loc.adminSaveErrorToast);
+      } finally {
+        if (toggleBtn) toggleBtn.disabled = false;
+      }
+    }
+
+    const btnTogglePdfRequireLogin = document.getElementById('btnTogglePdfRequireLogin');
+    if (btnTogglePdfRequireLogin) {
+      btnTogglePdfRequireLogin.addEventListener('click', () => {
+        void setAdminPdfRequireLoginMode(!siteRequireLoginForPdf);
       });
     }
 
@@ -16252,6 +16380,7 @@ export function initInonuApp() {
     switchTab(restoredTab, false, true);
     updateAuthSessionSummary();
     syncAdminSiteAccessUI();
+    syncAdminPdfAccessUI();
     syncSiteAccessGateUI();
     syncActiveStudentCloudPrefs();
     refreshDailyAnnouncements(true);
@@ -16558,7 +16687,7 @@ export function initInonuApp() {
         };
       },
       openAuthModal: () => openAuthModal(false),
-      logoutSession: () => signOutStudent(),
+      logoutSession: (customToastMsg?: string) => signOutStudent(customToastMsg),
       loginWithStudentId: async (studentId: string, adminPassword?: string) => {
         const api = window.__INONU_AUTH__;
         if (!api) return { ok: false, error: 'Auth hazır değil.' };

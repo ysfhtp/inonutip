@@ -108,7 +108,7 @@ export interface InonuBridge {
     };
   } | null;
   openAuthModal: () => void;
-  logoutSession?: () => void;
+  logoutSession?: (customToastMsg?: string) => void;
   loginWithStudentId: (studentId: string, adminPassword?: string) => Promise<{ ok: boolean; needAdminPassword?: boolean; error?: string }>;
   isAdmin: () => boolean;
   isProgramAdmin?: () => boolean;

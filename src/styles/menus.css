@@ -3084,3 +3084,41 @@
   border: 1px solid var(--glass-sub-border, rgba(60, 60, 67, 0.1));
 }
 
+/* ==================== REMOTE ADMIN INTERVENTION ALERT MODAL ==================== */
+#remoteAdminAlertOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(8, 12, 22, 0.48);
+  -webkit-backdrop-filter: saturate(165%) blur(18px);
+  backdrop-filter: saturate(165%) blur(18px);
+  animation: analyticsMapBackdropIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.dark #remoteAdminAlertOverlay {
+  background: rgba(0, 0, 0, 0.62);
+}
+
+#remoteAdminAlertOverlay.is-closing {
+  animation: analyticsMapBackdropOut 0.2s cubic-bezier(0.4, 0, 1, 1) forwards;
+  pointer-events: none;
+}
+
+#remoteAdminAlertCard {
+  background: var(--glass-sheet-bg);
+  border: 1px solid var(--glass-sheet-border);
+  box-shadow: 0 28px 64px -12px rgba(2, 6, 23, 0.45), var(--glass-sheet-shadow);
+  -webkit-backdrop-filter: var(--glass-sheet-filter);
+  backdrop-filter: var(--glass-sheet-filter);
+  transform-origin: center center;
+  animation: analyticsMapCardIn 0.34s cubic-bezier(0.32, 0.72, 0, 1) forwards;
+}
+
+#remoteAdminAlertOverlay.is-closing #remoteAdminAlertCard {
+  animation: analyticsMapCardOut 0.2s cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+

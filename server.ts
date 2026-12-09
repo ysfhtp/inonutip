@@ -168,6 +168,7 @@ function getSqliteDb(): DatabaseSync {
   } satisfies AdminSecurityConfig);
   ensureConfigRow('access', {
     requireStudentLogin: false,
+    requireLoginForPdf: true,
     updatedAtMs: 0,
   } satisfies SiteAccessConfig);
 
@@ -368,6 +369,7 @@ async function buildServerDataJsonSnapshot() {
     ? await getAccessConfigPg()
     : getConfigJsonSqlite<SiteAccessConfig>('access') || {
         requireStudentLogin: false,
+        requireLoginForPdf: true,
         updatedAtMs: 0,
       };
 
@@ -567,6 +569,7 @@ async function buildServerDataJsonSnapshot() {
     },
     access: {
       requireStudentLogin: Boolean(accessCfg.requireStudentLogin),
+      requireLoginForPdf: accessCfg.requireLoginForPdf !== false,
       updatedAtMs: Number(accessCfg.updatedAtMs) || 0,
     },
     ...(includeSecurity
@@ -622,12 +625,13 @@ function seedSqliteFromPublicDataJsonIfNeeded(): void {
     const customCount = Number((sdb.prepare('SELECT COUNT(*) as c FROM custom_students').get() as { c?: number })?.c || 0);
     const dirCount = Number((sdb.prepare('SELECT COUNT(*) as c FROM admin_student_directory').get() as { c?: number })?.c || 0);
 
-    const remoteAccess = parsed.access as { requireStudentLogin?: boolean; updatedAtMs?: number } | undefined;
+    const remoteAccess = parsed.access as { requireStudentLogin?: boolean; requireLoginForPdf?: boolean; updatedAtMs?: number } | undefined;
     if (remoteAccess && typeof remoteAccess === 'object') {
       const rTs = Number(remoteAccess.updatedAtMs) || 0;
       if (rTs > curAccessTs) {
         setConfigJsonSqlite('access', {
           requireStudentLogin: Boolean(remoteAccess.requireStudentLogin),
+          requireLoginForPdf: remoteAccess.requireLoginForPdf !== false,
           updatedAtMs: rTs,
         });
       }
@@ -1015,11 +1019,13 @@ async function startServer() {
         ? await getAccessConfigPg()
         : getConfigJsonSqlite<SiteAccessConfig>('access') || {
             requireStudentLogin: false,
+            requireLoginForPdf: true,
             updatedAtMs: 0,
           };
       res.json({
         ok: true,
         requireStudentLogin: Boolean(cfg.requireStudentLogin),
+        requireLoginForPdf: cfg.requireLoginForPdf !== false,
         updatedAtMs: Number(cfg.updatedAtMs) || 0,
       });
     } catch {
@@ -1033,26 +1039,30 @@ async function startServer() {
         res.status(403).json({ ok: false, error: 'ADMIN_AUTH_FAILED' });
         return;
       }
-      const body = (req.body || {}) as { requireStudentLogin?: unknown; updatedAtMs?: unknown };
+      const body = (req.body || {}) as { requireStudentLogin?: unknown; requireLoginForPdf?: unknown; updatedAtMs?: unknown };
       const requireStudentLogin = Boolean(body.requireStudentLogin);
       const clientTs = Number(body.updatedAtMs) || 0;
       const prevCfg = isCloudSqlConfigured
         ? await getAccessConfigPg()
         : getConfigJsonSqlite<SiteAccessConfig>('access');
+      const requireLoginForPdf =
+        body.requireLoginForPdf !== undefined
+          ? Boolean(body.requireLoginForPdf)
+          : prevCfg?.requireLoginForPdf !== false;
       const prevTs = Number(prevCfg?.updatedAtMs) || 0;
       const updatedAtMs =
         clientTs > 1_700_000_000_000
           ? Math.max(clientTs, prevTs + 1)
           : Math.max(Date.now(), prevTs + 1);
-      const nextCfg: SiteAccessConfig = { requireStudentLogin, updatedAtMs };
+      const nextCfg: SiteAccessConfig = { requireStudentLogin, requireLoginForPdf, updatedAtMs };
       if (isCloudSqlConfigured) {
         await setConfigJsonPg('access', nextCfg, updatedAtMs);
       } else {
         setConfigJsonSqlite('access', nextCfg);
       }
-      broadcastEvent('access', { requireStudentLogin, updatedAtMs });
+      broadcastEvent('access', { requireStudentLogin, requireLoginForPdf, updatedAtMs });
       void writePublicDataJsonSnapshot();
-      res.json({ ok: true, requireStudentLogin, updatedAtMs });
+      res.json({ ok: true, requireStudentLogin, requireLoginForPdf, updatedAtMs });
     } catch {
       res.status(500).json({ ok: false, error: 'DATABASE_ERROR' });
     }

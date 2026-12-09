@@ -19,6 +19,7 @@ export interface AdminSecurityConfig {
 
 export interface SiteAccessConfig {
   requireStudentLogin: boolean;
+  requireLoginForPdf?: boolean;
   updatedAtMs: number;
 }
 
@@ -102,6 +103,7 @@ export async function ensureDefaultConfigsPg(): Promise<void> {
             key: 'access',
             value: JSON.stringify({
               requireStudentLogin: false,
+              requireLoginForPdf: true,
               updatedAtMs: 0,
             } satisfies SiteAccessConfig),
             updatedAt: 0,
@@ -147,6 +149,7 @@ export async function getAccessConfigPg(): Promise<SiteAccessConfig> {
   }
   return {
     requireStudentLogin: Boolean(cfg?.requireStudentLogin),
+    requireLoginForPdf: cfg?.requireLoginForPdf !== false,
     updatedAtMs: Number(cfg?.updatedAtMs) || 0,
   };
 }

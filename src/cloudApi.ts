@@ -134,6 +134,7 @@ export interface AdminStudentListItem {
 
 export interface SiteAccessSettings {
   requireStudentLogin: boolean;
+  requireLoginForPdf: boolean;
   updatedAtMs: number;
 }
 
@@ -930,17 +931,19 @@ export async function syncStaticStoreFromDataJson(force = false): Promise<boolea
     // 1. Access lock setting
     if (remote.access && typeof remote.access === 'object') {
       const remoteReq = remote.access.requireStudentLogin === true;
+      const remotePdfReq = (remote.access as { requireLoginForPdf?: boolean }).requireLoginForPdf !== false;
       const remoteAccessTs = Number(remote.access.updatedAtMs) || 0;
-      const remoteAccessSig = `${remoteReq}:${remoteAccessTs}`;
+      const remoteAccessSig = `${remoteReq}:${remotePdfReq}:${remoteAccessTs}`;
       nextSigs.access = remoteAccessSig;
 
       const localAccess = readStaticJson<Partial<SiteAccessSettings>>('access', {});
       const localAccessTs = Number(localAccess.updatedAtMs) || 0;
       const localReq = localAccess.requireStudentLogin === true;
+      const localPdfReq = localAccess.requireLoginForPdf !== false;
       const remoteChangedSinceLastSync = prevSigs.access !== remoteAccessSig;
       const canOverwriteByTs =
         remoteAccessTs > localAccessTs ||
-        (remoteAccessTs === localAccessTs && localReq !== remoteReq) ||
+        (remoteAccessTs === localAccessTs && (localReq !== remoteReq || localPdfReq !== remotePdfReq)) ||
         (localAccessTs === 0 && remoteAccessTs === 0);
 
       if (
@@ -949,9 +952,10 @@ export async function syncStaticStoreFromDataJson(force = false): Promise<boolea
       ) {
         const nextAccess: SiteAccessSettings = {
           requireStudentLogin: remoteReq,
+          requireLoginForPdf: remotePdfReq,
           updatedAtMs: remoteAccessTs,
         };
-        if (localReq !== remoteReq || localAccessTs !== remoteAccessTs || force) {
+        if (localReq !== remoteReq || localPdfReq !== remotePdfReq || localAccessTs !== remoteAccessTs || force) {
           writeStaticJson('access', nextAccess);
           emitLocalTopic('access', nextAccess);
         }
@@ -1610,14 +1614,20 @@ export async function loadSiteAccessSettings(): Promise<SiteAccessSettings> {
   if (await isApiBackendOnline()) {
     const savedLocal = readStaticJson<Partial<SiteAccessSettings>>('access', {});
     let bestRequire = savedLocal.requireStudentLogin === true;
+    let bestPdfRequire = savedLocal.requireLoginForPdf !== false;
     let bestTs = Number(savedLocal.updatedAtMs) || 0;
     try {
       const resp = await fetch('/api/access', { cache: 'no-store' });
       if (resp.ok) {
-        const apiJson = (await resp.json()) as { requireStudentLogin?: boolean; updatedAtMs?: number };
+        const apiJson = (await resp.json()) as {
+          requireStudentLogin?: boolean;
+          requireLoginForPdf?: boolean;
+          updatedAtMs?: number;
+        };
         const apiTs = Number(apiJson.updatedAtMs) || 0;
         if (apiTs >= bestTs) {
           bestRequire = apiJson.requireStudentLogin === true;
+          bestPdfRequire = apiJson.requireLoginForPdf !== false;
           bestTs = apiTs;
         }
       }
@@ -1626,6 +1636,7 @@ export async function loadSiteAccessSettings(): Promise<SiteAccessSettings> {
     }
     const result: SiteAccessSettings = {
       requireStudentLogin: bestRequire,
+      requireLoginForPdf: bestPdfRequire,
       updatedAtMs: bestTs,
     };
     writeStaticJson('access', result);
@@ -1636,6 +1647,7 @@ export async function loadSiteAccessSettings(): Promise<SiteAccessSettings> {
   const savedLocal = readStaticJson<Partial<SiteAccessSettings>>('access', {});
   return {
     requireStudentLogin: savedLocal.requireStudentLogin === true,
+    requireLoginForPdf: savedLocal.requireLoginForPdf !== false,
     updatedAtMs: Number(savedLocal.updatedAtMs) || 0,
   };
 }
@@ -1646,9 +1658,10 @@ export function subscribeSiteAccessSettings(onChange: (settings: SiteAccessSetti
   unsubs.push(
     addSseListener('access', (data) => {
       if (data && typeof data === 'object' && 'requireStudentLogin' in data) {
-        const obj = data as { requireStudentLogin?: boolean; updatedAtMs?: number };
-        const updated = {
+        const obj = data as { requireStudentLogin?: boolean; requireLoginForPdf?: boolean; updatedAtMs?: number };
+        const updated: SiteAccessSettings = {
           requireStudentLogin: obj.requireStudentLogin === true,
+          requireLoginForPdf: obj.requireLoginForPdf !== false,
           updatedAtMs: Number(obj.updatedAtMs) || Date.now(),
         };
         writeStaticJson('access', updated);
@@ -1677,17 +1690,21 @@ export function subscribeSiteAccessSettings(onChange: (settings: SiteAccessSetti
 export async function saveSiteAccessSettings(
   requireStudentLogin: boolean,
   adminSecret?: string,
+  requireLoginForPdf?: boolean,
 ): Promise<SiteAccessSettings> {
   const prevLocal = readStaticJson<Partial<SiteAccessSettings>>('access', {});
   const prevKnownTs = Number(prevLocal.updatedAtMs) || 0;
   const now = Math.max(Date.now(), prevKnownTs + 1);
   const targetLocked = Boolean(requireStudentLogin);
+  const targetPdfLocked =
+    requireLoginForPdf !== undefined ? Boolean(requireLoginForPdf) : prevLocal.requireLoginForPdf !== false;
   const next: SiteAccessSettings = {
     requireStudentLogin: targetLocked,
+    requireLoginForPdf: targetPdfLocked,
     updatedAtMs: now,
   };
 
-  void saveFirebaseSiteAccess(targetLocked, now);
+  void saveFirebaseSiteAccess(targetLocked, now, targetPdfLocked);
 
   if (await isApiBackendOnline()) {
     const secret = resolveAdminWriteSecret(adminSecret);
@@ -1699,6 +1716,7 @@ export async function saveSiteAccessSettings(
       },
       body: JSON.stringify({
         requireStudentLogin: targetLocked,
+        requireLoginForPdf: targetPdfLocked,
         updatedAtMs: now,
       }),
     });
@@ -1707,9 +1725,11 @@ export async function saveSiteAccessSettings(
     }
     const json = (await resp.json().catch(() => ({}))) as {
       requireStudentLogin?: boolean;
+      requireLoginForPdf?: boolean;
       updatedAtMs?: number;
     };
     next.requireStudentLogin = json?.requireStudentLogin === true;
+    next.requireLoginForPdf = json?.requireLoginForPdf !== false;
     next.updatedAtMs = Math.max(Number(json?.updatedAtMs) || now, now);
   }
 
@@ -5231,6 +5251,7 @@ export async function exportSiteDataJsonObject(githubSourceOverride?: GithubSour
 
   const access = readStaticJson<SiteAccessSettings>('access', {
     requireStudentLogin: false,
+    requireLoginForPdf: true,
     updatedAtMs: 0,
   });
   const savedSecurity = readStaticJson<Partial<StaticAdminSecurityConfig> | null>('security', null);

@@ -612,8 +612,10 @@ function isGenericMobileGpu(gpuChip) {
 function pruneExpiredBlocks(raw, nowMs = Date.now()) {
   const devices = {};
   const ips = {};
+  const commands = {};
   const rawDevs = raw?.devices && typeof raw.devices === 'object' ? raw.devices : {};
   const rawIps = raw?.ips && typeof raw.ips === 'object' ? raw.ips : {};
+  const rawCmds = raw?.commands && typeof raw.commands === 'object' ? raw.commands : {};
   for (const [k, rule] of Object.entries(rawDevs)) {
     if (!rule || typeof rule !== 'object' || !VALID_HEX32_RE.test(k)) continue;
     const until = Number(rule.untilMs) || 0;
@@ -626,19 +628,26 @@ function pruneExpiredBlocks(raw, nowMs = Date.now()) {
     if (until > 0 && nowMs >= until) continue;
     ips[k] = rule;
   }
+  for (const [k, cmd] of Object.entries(rawCmds)) {
+    if (!cmd || typeof cmd !== 'object' || !VALID_HEX32_RE.test(k)) continue;
+    const exp = Number(cmd.expiresAtMs) || 0;
+    if (exp > 0 && nowMs >= exp) continue;
+    commands[k] = cmd;
+  }
   return {
     devices,
     ips,
+    commands,
     updatedAtMs: Number(raw?.updatedAtMs) || 0,
   };
 }
 
 async function readBlockedDevices(bucket, force = false) {
   const now = Date.now();
-  if (!force && cachedBlockedStore && now - cachedBlockedStoreAtMs < 5_000) {
+  if (!force && cachedBlockedStore && now - cachedBlockedStoreAtMs < 1_000) {
     return pruneExpiredBlocks(cachedBlockedStore, now);
   }
-  const raw = await readJsonKey(bucket, DB_BLOCKED_DEVICES_KEY, { devices: {}, ips: {}, updatedAtMs: 0 });
+  const raw = await readJsonKey(bucket, DB_BLOCKED_DEVICES_KEY, { devices: {}, ips: {}, commands: {}, updatedAtMs: 0 });
   const normalized = pruneExpiredBlocks(raw, now);
   cachedBlockedStore = normalized;
   cachedBlockedStoreAtMs = now;
@@ -1086,15 +1095,17 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
       await writePresenceSessions(bucket, sessions, blockedStore.devices);
     }
 
+    const pendingCmd = !isBlockedNow && deviceId && blockedStore.commands ? blockedStore.commands[deviceId] || null : null;
     return jsonResponse({
       ok: true,
       blocked: isBlockedNow,
       blockInfo: isBlockedNow ? blockMatch.blockInfo : null,
+      remoteCommand: pendingCmd,
       serverTimeMs: now,
     });
   }
 
-  // GET /api/store/presence/status -> Lightweight block status check for current device/IP
+  // GET /api/store/presence/status -> Lightweight block + remote command check for current device/IP
   if ((method === 'GET' || method === 'HEAD') && parts.length === 2 && parts[0] === 'presence' && parts[1] === 'status') {
     if (method === 'HEAD') {
       return new Response(null, { status: 200, headers: { 'Cache-Control': 'no-store', ...corsHeaders() } });
@@ -1112,15 +1123,17 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
     if (isBlockedNow && blockMatch.incognitoMatched && deviceId) {
       await ensureIncognitoBlockRecorded(bucket, blockedStore, deviceId, blockMatch, net.ip, deviceFp, hwMeta).catch(() => {});
     }
+    const pendingCmd = !isBlockedNow && deviceId && blockedStore.commands ? blockedStore.commands[deviceId] || null : null;
     return jsonResponse({
       ok: true,
       blocked: isBlockedNow,
       blockInfo: isBlockedNow ? blockMatch.blockInfo : null,
+      remoteCommand: pendingCmd,
       serverTimeMs: Date.now(),
     });
   }
 
-  // GET /api/store/presence/admin -> Admin-only detailed active + historical sessions + blocked rules
+  // GET /api/store/presence/admin -> Admin-only detailed active + historical sessions + blocked rules + pending commands
   if (method === 'GET' && parts.length === 2 && parts[0] === 'presence' && parts[1] === 'admin') {
     if (!(await verifySecret(request, env))) {
       return jsonResponse({ ok: false, error: 'UNAUTHORIZED' }, 401);
@@ -1137,8 +1150,66 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
       sessions,
       blockedDevices: Object.values(blockedStore.devices || {}),
       blockedIps: Object.values(blockedStore.ips || {}),
+      pendingCommands: Object.values(blockedStore.commands || {}),
       serverTimeMs: Date.now(),
     });
+  }
+
+  // POST /api/store/presence/command -> Admin-only queue live remote command (logout / reload / alert) for a single device
+  if (method === 'POST' && parts.length === 2 && parts[0] === 'presence' && parts[1] === 'command') {
+    if (!(await verifySecret(request, env))) {
+      return jsonResponse({ ok: false, error: 'UNAUTHORIZED' }, 401);
+    }
+    const body = await parseJsonBody(request);
+    if (!body) return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
+    const deviceId = String(body.deviceId || '').trim().toLowerCase();
+    if (!VALID_HEX32_RE.test(deviceId)) {
+      return jsonResponse({ ok: false, error: 'INVALID_DEVICE_ID' }, 400);
+    }
+    const type = body.type === 'logout' ? 'logout' : body.type === 'reload' ? 'reload' : body.type === 'alert' ? 'alert' : '';
+    if (!type) {
+      return jsonResponse({ ok: false, error: 'INVALID_COMMAND_TYPE' }, 400);
+    }
+    const callerDeviceId = getRequestDeviceId(request, reqUrl);
+    if (callerDeviceId && deviceId === callerDeviceId && (type === 'logout' || type === 'reload')) {
+      return jsonResponse({ ok: false, error: 'SELF_COMMAND_PREVENTED' }, 400);
+    }
+    const now = Date.now();
+    const blockedStore = await readBlockedDevices(bucket, true);
+    const cmdObj = {
+      id: `${now.toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+      deviceId,
+      type,
+      title: String(body.title || '').trim().slice(0, 100),
+      message: String(body.message || '').trim().slice(0, 400),
+      issuedBy: String(body.actorName || 'Yönetici').trim().slice(0, 80),
+      issuedAtMs: now,
+      expiresAtMs: now + 180_000,
+    };
+    blockedStore.commands = blockedStore.commands || {};
+    blockedStore.commands[deviceId] = cmdObj;
+    const saved = await writeBlockedDevices(bucket, blockedStore);
+    return jsonResponse({
+      ok: true,
+      command: cmdObj,
+      pendingCommands: Object.values(saved.commands || {}),
+    });
+  }
+
+  // POST /api/store/presence/command-ack -> Device acknowledges executed remote command so it won't fire twice
+  if (method === 'POST' && parts.length === 2 && parts[0] === 'presence' && parts[1] === 'command-ack') {
+    const body = await parseJsonBody(request);
+    const deviceId = String(body?.deviceId || getRequestDeviceId(request, reqUrl) || '').trim().toLowerCase();
+    const commandId = String(body?.commandId || '').trim().slice(0, 64);
+    if (!VALID_HEX32_RE.test(deviceId) || !commandId) {
+      return jsonResponse({ ok: false, error: 'INVALID_ACK' }, 400);
+    }
+    const blockedStore = await readBlockedDevices(bucket, true);
+    if (blockedStore.commands && blockedStore.commands[deviceId]?.id === commandId) {
+      delete blockedStore.commands[deviceId];
+      await writeBlockedDevices(bucket, blockedStore);
+    }
+    return jsonResponse({ ok: true });
   }
 
   // POST /api/store/presence/block -> Admin-only block/unblock device or IP

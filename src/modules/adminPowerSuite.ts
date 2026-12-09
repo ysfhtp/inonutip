@@ -23,9 +23,12 @@ import {
   fetchLiveActiveBadgeCount,
   manageDeviceOrIpBlock,
   refreshAdminAnalytics,
+  sendRemoteDeviceCommand,
   startAdminAnalyticsMonitor,
   stopAdminAnalyticsMonitor,
   type AppVisitorDoc,
+  type RemoteCommandType,
+  type RemoteDeviceCommand,
   type VisitorAnalyticsSummary,
 } from './presenceAnalytics.ts';
 import { disposeGoogleLocationMap, renderGoogleLocationMap } from './googleMapsViewer.ts';
@@ -536,6 +539,38 @@ export function initAdminPowerSuiteUI(): void {
         <div id="adminAnalyticsFilterRow" class="flex items-center gap-1.5">
           <input id="inpAnalyticsSessionSearch" type="search" autocomplete="off" placeholder="İsim, okul no, telefon, IP veya konum ara..." class="flex-1 min-w-0 ios-pill-control rounded-2xl px-3.5 py-2 text-xs font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40" />
           <button id="btnAnalyticsOnlyStudents" type="button" class="ios-press px-3 py-2 rounded-2xl ios-pill-control text-[11px] font-bold text-slate-600 dark:text-slate-300 shrink-0 transition">Giriş Yapanlar</button>
+        </div>
+
+        <!-- Inline Live Remote Intervention Composer (<=5s Kill-Switch) -->
+        <div id="adminAnalyticsCommandSheet" class="hidden admin-glass-section p-3.5 space-y-3 border border-amber-500/35">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <span class="text-[10.5px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">Canlı Uzaktan Müdahale (≤ 5 sn)</span>
+              <p id="lblAnalyticsCommandTarget" class="text-xs font-bold text-slate-900 dark:text-white truncate mt-0.5"></p>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">Seçili çevrimiçi cihaza en geç 5 saniye içinde uygulanacak anlık komut gönderir.</p>
+            </div>
+            <button id="btnAnalyticsCommandCancel" type="button" class="text-xs font-semibold text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 shrink-0">Kapat</button>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <button id="btnAnalyticsCmdLogout" type="button" class="ios-press px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs font-bold flex items-center justify-center gap-1.5 transition">
+              <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
+              <span>Oturumu Düşür</span>
+            </button>
+            <button id="btnAnalyticsCmdReload" type="button" class="ios-press px-3 py-2 rounded-xl analytics-accent-chip text-xs font-bold flex items-center justify-center gap-1.5 transition">
+              <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+              <span>Zorla Yenile</span>
+            </button>
+          </div>
+
+          <div class="pt-2 border-t border-slate-200/60 dark:border-slate-800/75 space-y-2">
+            <span class="block text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Ekrana Anlık Uyarı Mesajı Fırlat</span>
+            <input id="inpAnalyticsCmdTitle" type="text" maxlength="100" autocomplete="off" placeholder="Uyarı başlığı (örn. Yönetici Uyarısı)" class="w-full ios-pill-control rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 dark:text-white placeholder:text-slate-400" />
+            <textarea id="inpAnalyticsCmdMsg" rows="2" maxlength="400" autocomplete="off" placeholder="Cihaz ekranında tam ortada görünecek mesajı yazın..." class="w-full ios-pill-control rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white placeholder:text-slate-400"></textarea>
+            <div class="flex justify-end">
+              <button id="btnAnalyticsCmdAlert" type="button" class="ios-press px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-sm transition">Uyarı Mesajı Fırlat</button>
+            </div>
+          </div>
         </div>
 
         <!-- Inline Non-Account Device Block Composer -->
@@ -1182,6 +1217,7 @@ export function initAdminPowerSuiteUI(): void {
   const expandedSessionDetails = new Set<string>();
   let blockDraftTarget: AppVisitorDoc | null = null;
   let blockDraftDuration: '24h' | '7d' | 'forever' = 'forever';
+  let commandDraftTarget: AppVisitorDoc | null = null;
 
   const formatRelativeSec = (ms: number): string => {
     if (!ms) return '—';
@@ -1308,6 +1344,24 @@ export function initAdminPowerSuiteUI(): void {
       ipLbl.textContent = `Aynı IP adresindeki tüm cihazları da engelle (${blockDraftTarget.lastIp})`;
     }
     if (!hasIp && ipChk) ipChk.checked = false;
+  };
+
+  const syncCommandSheetUI = () => {
+    const sheet = document.getElementById('adminAnalyticsCommandSheet');
+    if (!sheet) return;
+    if (!commandDraftTarget) {
+      sheet.classList.add('hidden');
+      return;
+    }
+    sheet.classList.remove('hidden');
+    const lbl = document.getElementById('lblAnalyticsCommandTarget');
+    if (lbl) {
+      const devStr = commandDraftTarget.deviceBrandModel || platformLabelTr(commandDraftTarget);
+      const whoStr = commandDraftTarget.studentName
+        ? `${toUpperTr(commandDraftTarget.studentName)} (${commandDraftTarget.maskedId})`
+        : 'Misafir oturumu';
+      lbl.textContent = `${devStr} · ${whoStr}`;
+    }
   };
 
   let activeMapTarget: {
@@ -1691,6 +1745,7 @@ export function initAdminPowerSuiteUI(): void {
     }
 
     syncBlockSheetUI();
+    syncCommandSheetUI();
 
     const listEl = document.getElementById('adminAnalyticsActiveList');
     const loadMoreWrap = document.getElementById('adminAnalyticsLoadMoreWrap');
@@ -1698,6 +1753,10 @@ export function initAdminPowerSuiteUI(): void {
 
     const blockedDevSet = new Set(summary.blockedDevices.map((d) => d.deviceId));
     const blockedIpSet = new Set(summary.blockedIps.map((i) => i.ip));
+    const pendingCmdMap = new Map<string, RemoteDeviceCommand>();
+    for (const pc of summary.pendingCommands || []) {
+      pendingCmdMap.set(pc.deviceId, pc);
+    }
 
     if (analyticsSubTab === 'blocked') {
       if (loadMoreWrap) loadMoreWrap.classList.add('hidden');
@@ -1898,6 +1957,15 @@ export function initAdminPowerSuiteUI(): void {
             ? `Çıktı · ${formatRelativeSec(v.offlineAtMs)}`
             : formatRelativeSec(v.lastSeenAtMs);
 
+        const pendingCmd = pendingCmdMap.get(v.id);
+        const pendingCmdLabel = pendingCmd
+          ? pendingCmd.type === 'logout'
+            ? 'Oturum düşürülüyor…'
+            : pendingCmd.type === 'reload'
+              ? 'Yenileme bekleniyor…'
+              : 'Uyarı iletiliyor…'
+          : '';
+
         return `
           <div class="ios-pill-control rounded-2xl p-3 space-y-1.5 ${isBlocked ? 'border border-rose-500/35' : ''}">
             <div class="flex items-start justify-between gap-2">
@@ -1912,6 +1980,7 @@ export function initAdminPowerSuiteUI(): void {
                 }
                 ${isSelf ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/15 text-sky-700 dark:text-sky-300">Bu Cihaz</span>` : ''}
                 ${isBlocked ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-400">Engelli</span>` : ''}
+                ${pendingCmdLabel ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/18 text-amber-700 dark:text-amber-300">${escapeHtml(pendingCmdLabel)}</span>` : ''}
               </div>
               <span class="text-[10.5px] font-semibold ${isLive ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'} tabular-nums shrink-0">${escapeHtml(statusRightText)}</span>
             </div>
@@ -1942,8 +2011,13 @@ export function initAdminPowerSuiteUI(): void {
 
             <div class="flex items-center justify-between gap-2 pt-0.5 flex-wrap">
               <span class="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">${escapeHtml(tabLabelTr(v.tab))} · ${v.visitCount} ziyaret</span>
-              <div class="flex items-center gap-1.5 shrink-0">
+              <div class="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
                 <button type="button" data-session-toggle-detail="${escapeHtml(v.id)}" class="ios-press px-2.5 py-1 rounded-full ios-pill-control text-[10.5px] font-bold text-slate-700 dark:text-slate-200">${isExpanded ? 'Gizle' : 'Detaylar'}</button>
+                ${
+                  isLive && !isSelf && !isBlocked
+                    ? `<button type="button" data-session-open-cmd="${escapeHtml(v.id)}" class="ios-press px-2.5 py-1 rounded-full bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 text-[10.5px] font-bold">Canlı Müdahale</button>`
+                    : ''
+                }
                 ${
                   !isSelf
                     ? isDevBlocked
@@ -2004,6 +2078,85 @@ export function initAdminPowerSuiteUI(): void {
   document.getElementById('btnAnalyticsBlockCancel')?.addEventListener('click', () => {
     blockDraftTarget = null;
     syncBlockSheetUI();
+  });
+
+  const dispatchRemoteCommand = async (type: RemoteCommandType) => {
+    if (!commandDraftTarget) return;
+    const target = commandDraftTarget;
+    const titleInp = document.getElementById('inpAnalyticsCmdTitle') as HTMLInputElement | null;
+    const msgInp = document.getElementById('inpAnalyticsCmdMsg') as HTMLTextAreaElement | null;
+    const title = titleInp?.value.trim() || '';
+    const message = msgInp?.value.trim() || '';
+    if (type === 'alert' && !message) {
+      getBridge()?.showToast('Ekrana fırlatılacak uyarı mesajını yazın.');
+      msgInp?.focus();
+      return;
+    }
+    const btns = [
+      document.getElementById('btnAnalyticsCmdLogout') as HTMLButtonElement | null,
+      document.getElementById('btnAnalyticsCmdReload') as HTMLButtonElement | null,
+      document.getElementById('btnAnalyticsCmdAlert') as HTMLButtonElement | null,
+    ];
+    btns.forEach((b) => {
+      if (b) b.disabled = true;
+    });
+    try {
+      const res = await sendRemoteDeviceCommand({
+        deviceId: target.id,
+        type,
+        title: type === 'alert' ? title : '',
+        message: type === 'alert' ? message : '',
+      });
+      if (!res.ok) {
+        getBridge()?.triggerHaptic('error');
+        getBridge()?.showToast(res.error || 'Komut gönderilemedi.');
+        return;
+      }
+      const actionLabel =
+        type === 'logout'
+          ? 'Uzaktan Oturum Düşürme'
+          : type === 'reload'
+            ? 'Uzaktan Zorla Yenileme'
+            : 'Uzaktan Anlık Uyarı';
+      void recordAuditEntry({
+        category: 'student',
+        actionLabel,
+        detail: `${target.deviceBrandModel || target.platform} (${target.id.slice(0, 8)}…)${target.studentName ? ` · ${target.studentName}` : ''}${type === 'alert' ? ` · "${message.slice(0, 60)}"` : ''}`,
+      });
+      if (type === 'alert' && msgInp) msgInp.value = '';
+      if (type === 'alert' && titleInp) titleInp.value = '';
+      commandDraftTarget = null;
+      syncCommandSheetUI();
+      getBridge()?.triggerHaptic('success');
+      getBridge()?.showToast(
+        type === 'logout'
+          ? 'Oturum düşürme komutu iletildi (≤5 sn).'
+          : type === 'reload'
+            ? 'Zorla yenileme komutu iletildi (≤5 sn).'
+            : 'Anlık uyarı mesajı cihaza iletildi (≤5 sn).',
+      );
+    } finally {
+      btns.forEach((b) => {
+        if (b) b.disabled = false;
+      });
+    }
+  };
+
+  document.getElementById('btnAnalyticsCommandCancel')?.addEventListener('click', () => {
+    commandDraftTarget = null;
+    syncCommandSheetUI();
+  });
+
+  document.getElementById('btnAnalyticsCmdLogout')?.addEventListener('click', () => {
+    void dispatchRemoteCommand('logout');
+  });
+
+  document.getElementById('btnAnalyticsCmdReload')?.addEventListener('click', () => {
+    void dispatchRemoteCommand('reload');
+  });
+
+  document.getElementById('btnAnalyticsCmdAlert')?.addEventListener('click', () => {
+    void dispatchRemoteCommand('alert');
   });
 
   document.getElementById('adminAnalyticsBlockSheet')?.addEventListener('click', (e) => {
@@ -2142,11 +2295,28 @@ export function initAdminPowerSuiteUI(): void {
       return;
     }
 
+    const openCmdBtn = t.closest<HTMLButtonElement>('[data-session-open-cmd]');
+    if (openCmdBtn) {
+      const id = openCmdBtn.dataset.sessionOpenCmd || '';
+      const found = latestAnalyticsSummary?.allVisitors.find((item) => item.id === id) || null;
+      if (found) {
+        blockDraftTarget = null;
+        syncBlockSheetUI();
+        commandDraftTarget = found;
+        syncCommandSheetUI();
+        document.getElementById('adminAnalyticsCommandSheet')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        getBridge()?.triggerHaptic('selection');
+      }
+      return;
+    }
+
     const openBlockBtn = t.closest<HTMLButtonElement>('[data-session-open-block]');
     if (openBlockBtn) {
       const id = openBlockBtn.dataset.sessionOpenBlock || '';
       const found = latestAnalyticsSummary?.allVisitors.find((item) => item.id === id) || null;
       if (found) {
+        commandDraftTarget = null;
+        syncCommandSheetUI();
         blockDraftTarget = found;
         blockDraftDuration = 'forever';
         const reasonInp = document.getElementById('inpAnalyticsBlockReason') as HTMLInputElement | null;
