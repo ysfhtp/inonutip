@@ -110,6 +110,19 @@ export interface InonuBridge {
   openAuthModal: () => void;
   logoutSession?: (customToastMsg?: string) => void;
   loginWithStudentId: (studentId: string, adminPassword?: string) => Promise<{ ok: boolean; needAdminPassword?: boolean; error?: string }>;
+  loginWithVerifiedBiometric?: (opts: {
+    studentHash: string;
+    role: 'admin' | 'program-admin';
+    writeSecret: string;
+    programAdminPwdSig?: string;
+    fallbackMeta?: {
+      last4: string;
+      name: string;
+      group: string;
+      prog: 'tr' | 'en';
+      cloudKey: string;
+    };
+  }) => Promise<boolean>;
   isAdmin: () => boolean;
   isProgramAdmin?: () => boolean;
   getProgramAdminLockedProg?: () => '' | 'tr' | 'en';

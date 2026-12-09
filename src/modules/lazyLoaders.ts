@@ -472,6 +472,17 @@ export function initLazyModules(): void {
     ensureAndSyncAdminExtras(detail, false);
   });
 
+  window.addEventListener('inonu-admin-lock-changed', (ev: Event) => {
+    const detail = ((ev as CustomEvent<{ locked?: boolean }>).detail || {});
+    if (detail.locked || adminExtrasLoaded) return;
+    const b = getBridge();
+    const hasAdminAccess = Boolean(b?.isAdmin() || b?.isProgramAdmin?.() || b?.isAssistant?.());
+    const modalEl = document.getElementById('adminModal');
+    if (hasAdminAccess && modalEl && !modalEl.classList.contains('hidden')) {
+      ensureAndSyncAdminExtras({ tabKey: b?.getAdminActiveTab() || 'hub', dir: 'up' }, true);
+    }
+  });
+
   window.addEventListener('inonu-open-override-editor', (ev: Event) => {
     const b = getBridge();
     if (adminExtrasLoaded || !(b?.isAdmin() || b?.canAccessAdminTab?.('extras-overrides'))) return;

@@ -3144,4 +3144,105 @@ button[aria-expanded="true"] .analytics-chevron {
   transform: rotate(180deg);
 }
 
+/* ==================== ADMIN AUTO-LOCK COUNTDOWN & WEBAUTHN OVERLAY ==================== */
+.admin-countdown-strip {
+  background: rgba(248, 250, 252, 0.72);
+  transition: background-color 0.28s ease;
+}
+
+.dark .admin-countdown-strip {
+  background: rgba(15, 23, 42, 0.56);
+}
+
+.admin-countdown-track {
+  background: rgba(148, 163, 184, 0.22);
+}
+
+.admin-countdown-fill {
+  background: linear-gradient(90deg, #10b981 0%, var(--palette-accent, #2563eb) 100%);
+  transition: width 0.95s linear, background 0.35s ease;
+}
+
+.admin-countdown-fill.is-warning {
+  background: linear-gradient(90deg, #f59e0b 0%, #fbbf24 100%);
+}
+
+.admin-countdown-fill.is-critical {
+  background: linear-gradient(90deg, #e11d48 0%, #fb7185 100%);
+}
+
+.admin-countdown-strip.is-warning .admin-countdown-dot {
+  background-color: #f59e0b;
+}
+
+.admin-countdown-strip.is-critical .admin-countdown-dot {
+  background-color: #f43f5e;
+  animation: countdownDotPulse 1s ease-in-out infinite;
+}
+
+@keyframes countdownDotPulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.45); opacity: 0.55; }
+}
+
+.admin-lock-overlay {
+  background: rgba(241, 245, 249, 0.84);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
+  animation: adminLockFadeIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.dark .admin-lock-overlay {
+  background: rgba(6, 10, 20, 0.86);
+}
+
+@keyframes adminLockFadeIn {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+.admin-lock-shackle-pop {
+  animation: adminLockPop 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+@keyframes adminLockPop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.76);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.biometric-scan-btn.is-scanning svg {
+  animation: biometricPulseRing 0.9s ease-in-out infinite;
+}
+
+@keyframes biometricPulseRing {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.18);
+    opacity: 0.6;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-countdown-fill,
+  .admin-countdown-strip.is-critical .admin-countdown-dot,
+  .admin-lock-overlay,
+  .admin-lock-shackle-pop,
+  .biometric-scan-btn.is-scanning svg {
+    animation: none !important;
+    transition: none !important;
+  }
+}
 

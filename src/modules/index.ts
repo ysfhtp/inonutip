@@ -7,6 +7,7 @@ import { initAdminErrorLogsUI } from './errorMonitor.ts';
 import { initQuotaMonitor } from './quotaMonitor.ts';
 import { initAdminPowerSuiteRuntime } from './adminPowerSuite.ts';
 import { initCommitteeScores } from './committeeScores.ts';
+import { initAdminBiometricAndLock } from './adminBiometricAndLock.ts';
 
 export function initModularMenus(): void {
   initLiveStore();
@@ -16,6 +17,7 @@ export function initModularMenus(): void {
     initAdminErrorLogsUI();
     initQuotaMonitor();
     initAdminPowerSuiteRuntime();
+    initAdminBiometricAndLock();
     initCommitteeScores();
     initLazyModules();
     scheduleDeferredEnhancements();

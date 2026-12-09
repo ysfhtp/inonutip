@@ -7578,20 +7578,25 @@ export function initInonuApp() {
     const cloudKey = (typeof saved.cloudKey === 'string' && typeof api.isValidCloudDocId === 'function' && api.isValidCloudDocId(saved.cloudKey))
       ? saved.cloudKey
       : '';
+    const adminSecApi = (window as any).__INONU_ADMIN_SECURITY__;
+    const isAdminLockedNow = Boolean(saved.adminLocked === true || adminSecApi?.isLocked?.());
+
     const isAdmin = Boolean(
+      !isAdminLockedNow &&
       saved.isAdmin === true &&
       typeof api.isAdminStudentHash === 'function' &&
       api.isAdminStudentHash(saved.hash)
     );
 
     const liveExtras = (window as any).__INONU_LIVE_EXTRAS__;
-    const progRole = !isAdmin
+    const progRole = (!isAdmin && !(isAdminLockedNow && saved.lockedAdminRole === 'admin'))
       ? (liveExtras?.getProgramAdminRoleForHash?.(saved.hash) || null)
       : null;
     const expectedPaSig = progRole?.isProgramAdmin
       ? String(liveExtras?.getProgramAdminPasswordSigForHash?.(saved.hash) || '')
       : '';
     const paVerified = Boolean(
+      !isAdminLockedNow &&
       saved.programAdminVerified === true &&
       expectedPaSig &&
       typeof saved.programAdminPwdSig === 'string' &&
@@ -7601,6 +7606,18 @@ export function initInonuApp() {
     const programAdminProgs = isProgramAdmin && Array.isArray(progRole?.progs) ? progRole.progs : [];
     const programAdminLockedProg = isProgramAdmin ? (progRole?.lockedProg || '') : '';
     const programAdminPermissions = isProgramAdmin && progRole?.permissions ? progRole.permissions : undefined;
+
+    const hasLockedAdminPrivilege = Boolean(
+      isAdminLockedNow &&
+      (
+        (saved.lockedAdminRole === 'admin' && typeof api.isAdminStudentHash === 'function' && api.isAdminStudentHash(saved.hash)) ||
+        (saved.lockedAdminRole === 'program-admin' && progRole?.isProgramAdmin) ||
+        (saved.isAdmin === true && typeof api.isAdminStudentHash === 'function' && api.isAdminStudentHash(saved.hash))
+      )
+    );
+    const lockedAdminRole: '' | 'admin' | 'program-admin' = hasLockedAdminPrivilege
+      ? (saved.lockedAdminRole === 'program-admin' ? 'program-admin' : 'admin')
+      : '';
 
     const canUseCloudSecret = isAdmin || isProgramAdmin;
     const adminSecret = (canUseCloudSecret && typeof saved.adminSecret === 'string' && /^[a-f0-9]{64}$/.test(saved.adminSecret))
@@ -7622,6 +7639,7 @@ export function initInonuApp() {
       source,
       isAdmin,
       isProgramAdmin,
+      lockedAdminRole,
       programAdminProgs,
       programAdminLockedProg,
       programAdminPermissions,
@@ -7668,8 +7686,21 @@ export function initInonuApp() {
     const session = getActiveAuthSession();
 
     if (adminCardEl) {
-      adminCardEl.classList.toggle('hidden', !session || (!session.isAdmin && !session.isProgramAdmin));
-      if (session?.isAdmin) {
+      const hasAdminCard = Boolean(session && (session.isAdmin || session.isProgramAdmin || session.lockedAdminRole));
+      adminCardEl.classList.toggle('hidden', !hasAdminCard);
+      if (session?.lockedAdminRole) {
+        if (adminCardTitleEl) {
+          adminCardTitleEl.textContent = isEn ? 'Admin Settings (Locked)' : 'Yönetici Ayarları (Kilitli)';
+        }
+        if (adminCardDescEl) {
+          adminCardDescEl.textContent = isEn
+            ? 'Tap to unlock with FaceID, fingerprint or password'
+            : 'FaceID, parmak izi veya şifre ile kilidi açmak için dokunun';
+        }
+        if (btnOpenAdminEl) {
+          btnOpenAdminEl.textContent = isEn ? 'Unlock' : 'Kilidi Aç';
+        }
+      } else if (session?.isAdmin) {
         if (adminCardTitleEl) adminCardTitleEl.textContent = loc.adminCardTitle;
         if (adminCardDescEl) adminCardDescEl.textContent = loc.adminCardDesc;
         if (btnOpenAdminEl) btnOpenAdminEl.textContent = loc.adminOpenBtn;
@@ -7679,6 +7710,7 @@ export function initInonuApp() {
         if (adminCardDescEl) adminCardDescEl.textContent = isEn ? 'Restricted program management tools' : `${progTag} programı için kısıtlı yönetim araçları`;
         if (btnOpenAdminEl) btnOpenAdminEl.textContent = isEn ? 'Admin Settings' : 'Admin Ayarları';
       }
+      (window as any).__INONU_ADMIN_SECURITY__?.syncAllUI?.();
     }
 
     if (!session) {
@@ -7860,6 +7892,7 @@ export function initInonuApp() {
     if (chipEl && authPendingAdminId) {
       chipEl.textContent = `•••••••${authPendingAdminId.slice(-4)}`;
     }
+    (window as any).__INONU_ADMIN_SECURITY__?.syncAllUI?.();
   }
 
   function setAuthLoginStep(step, cleanedId = '', role = 'admin', progs: string[] = []) {
@@ -8363,6 +8396,7 @@ export function initInonuApp() {
     if (api && typeof api.clearAdminWriteSecret === 'function') {
       api.clearAdminWriteSecret();
     }
+    (window as any).__INONU_ADMIN_SECURITY__?.clearOnLogout?.();
     closeAdminModal();
     closeGroupModal();
     closeNoteModal();
@@ -9639,7 +9673,13 @@ export function initInonuApp() {
       showToast('Yönetici oturumu aktif değil. Lütfen yönetici numarasıyla tekrar giriş yapın.');
       return '';
     }
+    if (session.lockedAdminRole) {
+      showToast('Yönetici oturumu kilitli. Devam etmek için FaceID / parmak izi veya şifre ile kilidi açın.');
+      openAdminModal();
+      return '';
+    }
     if (session.isAdmin) {
+      (window as any).__INONU_ADMIN_SECURITY__?.recordActivity?.(false);
       if (session.adminSecret && typeof api.setAdminWriteSecret === 'function') {
         api.setAdminWriteSecret(session.adminSecret);
         return session.adminSecret;
@@ -9647,6 +9687,7 @@ export function initInonuApp() {
       return 'active';
     }
     if ((session.isProgramAdmin || session.isAssistant) && canAccessAdminTab(adminState.activeTab || 'hub')) {
+      (window as any).__INONU_ADMIN_SECURITY__?.recordActivity?.(false);
       if (session.adminSecret && typeof api.setAdminWriteSecret === 'function') {
         api.setAdminWriteSecret(session.adminSecret);
         return session.adminSecret;
@@ -12617,10 +12658,28 @@ export function initInonuApp() {
 
   function openAdminModal() {
     const session = getActiveAuthSession();
-    if (!session || (!session.isAdmin && !session.isProgramAdmin)) return;
+    if (!session || (!session.isAdmin && !session.isProgramAdmin && !session.lockedAdminRole)) return;
     if (session.adminSecret && window.__INONU_AUTH__ && typeof window.__INONU_AUTH__.setAdminWriteSecret === 'function') {
       window.__INONU_AUTH__.setAdminWriteSecret(session.adminSecret);
     }
+    const cardEl = document.getElementById('adminModalCard');
+    if (cardEl) {
+      cardEl.classList.remove('is-dragging', 'is-snapping-back');
+      cardEl.style.transform = '';
+    }
+    const overlayEl = document.getElementById('adminModal');
+    if (overlayEl) overlayEl.style.backgroundColor = '';
+
+    if (session.lockedAdminRole) {
+      syncAdminModalLanguageUI();
+      openAnimatedModal(overlayEl, cardEl, () => {
+        (window as any).__INONU_ADMIN_SECURITY__?.syncAllUI?.();
+      });
+      (window as any).__INONU_ADMIN_SECURITY__?.syncAllUI?.();
+      return;
+    }
+
+    (window as any).__INONU_ADMIN_SECURITY__?.recordActivity?.(true);
     adminCloudDirty.announcements = true;
     adminCloudDirty.materials = true;
     adminCloudDirty.cancellations = true;
@@ -12642,18 +12701,13 @@ export function initInonuApp() {
     if (sClearBtn) sClearBtn.classList.toggle('hidden', !String(sFilterEl?.value || '').trim());
     syncAdminModalLanguageUI();
     syncAdminAddStudentChips();
-    const cardEl = document.getElementById('adminModalCard');
-    if (cardEl) {
-      cardEl.classList.remove('is-dragging', 'is-snapping-back');
-      cardEl.style.transform = '';
-    }
-    const overlayEl = document.getElementById('adminModal');
-    if (overlayEl) overlayEl.style.backgroundColor = '';
     switchAdminTab('hub', true);
     openAnimatedModal(overlayEl, cardEl, () => {
       syncAllAdminSegmentedIndicators(false);
+      (window as any).__INONU_ADMIN_SECURITY__?.syncAllUI?.();
     });
     requestAnimationFrame(() => syncAllAdminSegmentedIndicators(false));
+    (window as any).__INONU_ADMIN_SECURITY__?.syncAllUI?.();
     void refreshAdminCloudData('all', { includeAccess: true });
   }
 
@@ -13319,6 +13373,11 @@ export function initInonuApp() {
           if (isAdminAttempt && verifiedAdminPwdVal) {
             storeAdminPasswordCredential(verifiedAdminPwdVal);
           }
+          if (isAdminAttempt || verifiedProgramAdmin) {
+            (window as any).__INONU_ADMIN_SECURITY__?.startFreshTimer?.();
+          } else {
+            (window as any).__INONU_ADMIN_SECURITY__?.clearOnLogout?.();
+          }
           cloudStartupSyncDoneForHash = match.hash;
 
           if (resolvedCloudPrefs === null) {
@@ -13910,6 +13969,50 @@ export function initInonuApp() {
         }
       });
     }
+
+    window.addEventListener('inonu-admin-lock-changed', (ev: Event) => {
+      const detail = ((ev as CustomEvent<{ locked?: boolean; reason?: string }>).detail || {});
+      const locked = Boolean(detail.locked);
+      if (locked) {
+        closeAdminSlotQuickModal();
+        closeAdminDateTimeModal();
+        toggleAdminMatPicker(null, false);
+        toggleAdminCancelDatePicker(false);
+        updateAuthSessionSummary();
+        refreshAllVisibleTabsAfterAuthChange();
+        (window as any).__INONU_ADMIN_SECURITY__?.syncAllUI?.();
+        return;
+      }
+
+      const session = getActiveAuthSession();
+      updateAuthSessionSummary();
+      refreshAllVisibleTabsAfterAuthChange();
+      const modalEl = document.getElementById('adminModal');
+      if (modalEl && !modalEl.classList.contains('hidden') && session && (session.isAdmin || session.isProgramAdmin)) {
+        const lockedProg = session.programAdminLockedProg || '';
+        adminState.cancelProg = lockedProg || (state.lang === 'en' ? 'en' : 'tr');
+        if (lockedProg) {
+          adminState.annTargetProg = lockedProg;
+          adminState.annListFilter = lockedProg;
+          adminState.matProg = lockedProg;
+          adminState.matListFilterProg = lockedProg;
+          adminState.cancelListFilterProg = lockedProg;
+          adminState.examProg = lockedProg;
+        }
+        adminCloudDirty.announcements = true;
+        adminCloudDirty.materials = true;
+        adminCloudDirty.cancellations = true;
+        adminCloudDirty.students = true;
+        toggleAdminMatPicker(null, false);
+        toggleAdminCancelDatePicker(false);
+        syncAdminModalLanguageUI();
+        syncAdminAddStudentChips();
+        switchAdminTab(adminState.activeTab || 'hub', true);
+        requestAnimationFrame(() => syncAllAdminSegmentedIndicators(false));
+        void refreshAdminCloudData('all', { includeAccess: true });
+      }
+      (window as any).__INONU_ADMIN_SECURITY__?.syncAllUI?.();
+    });
 
     const btnAdminRefreshAll = document.getElementById('btnAdminRefreshAll');
     if (btnAdminRefreshAll) {
@@ -15979,6 +16082,9 @@ export function initInonuApp() {
               const curSaved = loadStore('authSession', null);
               if (curSaved && typeof curSaved === 'object') {
                 saveStore('authSession', { ...curSaved, adminSecret: res.newWriteSecret });
+                if (curSaved.hash) {
+                  void (window as any).__INONU_ADMIN_SECURITY__?.syncPasswordChange?.(curSaved.hash, res.newWriteSecret);
+                }
               }
             }
             storeAdminPasswordCredential(newPwd);
@@ -16796,6 +16902,11 @@ export function initInonuApp() {
         if (isAdminAttempt && adminPassword) {
           storeAdminPasswordCredential(adminPassword);
         }
+        if (isAdminAttempt || verifiedProgramAdmin) {
+          (window as any).__INONU_ADMIN_SECURITY__?.startFreshTimer?.();
+        } else {
+          (window as any).__INONU_ADMIN_SECURITY__?.clearOnLogout?.();
+        }
         cloudStartupSyncDoneForHash = match.hash;
         syncSiteAccessGateUI();
         syncActiveStudentAccountWatch();
@@ -16804,6 +16915,76 @@ export function initInonuApp() {
         void refreshDailyAnnouncements(true);
         void refreshLessonMaterials(true);
         return { ok: true };
+      },
+      loginWithVerifiedBiometric: async (opts: {
+        studentHash: string;
+        role: 'admin' | 'program-admin';
+        writeSecret: string;
+        programAdminPwdSig?: string;
+        fallbackMeta?: {
+          last4: string;
+          name: string;
+          group: string;
+          prog: 'tr' | 'en';
+          cloudKey: string;
+        };
+      }) => {
+        const api = window.__INONU_AUTH__;
+        if (!api || !opts?.studentHash || !/^[a-f0-9]{64}$/i.test(opts.writeSecret || '')) return false;
+        const cleanHash = String(opts.studentHash).trim().toLowerCase();
+        const allowMatch = typeof api.verifyStudentHash === 'function' ? api.verifyStudentHash(cleanHash) : null;
+        const liveExtras = (window as any).__INONU_LIVE_EXTRAS__;
+        const isSuperAdmin = opts.role === 'admin' && typeof api.isAdminStudentHash === 'function' && api.isAdminStudentHash(cleanHash);
+        const progRole = opts.role === 'program-admin' ? (liveExtras?.getProgramAdminRoleForHash?.(cleanHash) || null) : null;
+        if (!isSuperAdmin && !(progRole && progRole.isProgramAdmin)) return false;
+
+        const matchMeta = {
+          hash: cleanHash,
+          last4: opts.fallbackMeta?.last4 || '••••',
+          group: allowMatch?.group || opts.fallbackMeta?.group || 'I',
+          prog: (allowMatch?.prog || opts.fallbackMeta?.prog) === 'en' ? 'en' : 'tr',
+          name: opts.fallbackMeta?.name || (isSuperAdmin ? 'YÖNETİCİ' : 'ADMİN'),
+          source: allowMatch ? 'allowlist' : 'custom',
+          isAdmin: isSuperAdmin,
+        };
+
+        if (matchMeta.prog === 'tr' || matchMeta.prog === 'en') {
+          state.lang = matchMeta.prog;
+          saveStore('lang', state.lang);
+        }
+        state.myMbuGroup = matchMeta.group || state.myMbuGroup || '';
+        saveStore('myMbuGroup', state.myMbuGroup);
+        const cleanSecret = opts.writeSecret.trim().toLowerCase();
+        saveStore('authSession', {
+          hash: cleanHash,
+          cloudKey: opts.fallbackMeta?.cloudKey || '',
+          last4: matchMeta.last4,
+          group: matchMeta.group,
+          prog: matchMeta.prog,
+          name: matchMeta.name,
+          source: matchMeta.source,
+          isAdmin: isSuperAdmin,
+          adminSecret: cleanSecret,
+          programAdminVerified: !isSuperAdmin,
+          programAdminPwdSig: opts.programAdminPwdSig || '',
+          adminLocked: false,
+          at: Date.now(),
+        });
+        if (typeof api.setAdminWriteSecret === 'function') {
+          api.setAdminWriteSecret(cleanSecret);
+        }
+        (window as any).__INONU_ADMIN_SECURITY__?.startFreshTimer?.();
+        cloudStartupSyncDoneForHash = cleanHash;
+        clearAuthError();
+        setAuthLoginStep('id');
+        closeAuthModal(true);
+        syncSiteAccessGateUI();
+        syncActiveStudentAccountWatch();
+        syncStudentPrefsCloudSubscription();
+        refreshAllVisibleTabsAfterAuthChange();
+        void refreshDailyAnnouncements(true);
+        void refreshLessonMaterials(true);
+        return true;
       },
       isAdmin: () => Boolean(getActiveAuthSession()?.isAdmin),
       isProgramAdmin: () => Boolean(getActiveAuthSession()?.isProgramAdmin),
@@ -16821,9 +17002,9 @@ export function initInonuApp() {
       openSettingsMenu: () => openSettingsMenu(),
       openAdminModal: (tabKey?: string) => {
         const s = getActiveAuthSession();
-        if (!s || (!s.isAdmin && !s.isProgramAdmin)) return false;
+        if (!s || (!s.isAdmin && !s.isProgramAdmin && !s.lockedAdminRole)) return false;
         openAdminModal();
-        if (tabKey) switchAdminTab(tabKey, false);
+        if (tabKey && !s.lockedAdminRole) switchAdminTab(tabKey, false);
         return true;
       },
       switchAdminTab: (tabKey: string, animate: boolean = true) => switchAdminTab(tabKey, animate),

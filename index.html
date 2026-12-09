@@ -140,6 +140,10 @@
             </div>
             <button id="btnAuthBackToId" type="button" class="ios-press min-h-[36px] px-2.5 py-1 rounded-full bg-slate-500/10 hover:bg-slate-500/20 text-[11px] font-semibold text-slate-700 dark:text-slate-200 transition shrink-0">← Değiştir</button>
           </div>
+          <button id="btnAuthStep2Biometric" type="button" class="hidden biometric-scan-btn ios-press w-full min-h-[42px] px-3.5 py-2.5 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/22 border border-emerald-500/25 text-emerald-700 dark:text-emerald-300 text-xs font-bold flex items-center justify-center gap-2 transition">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3m-2.118 6.844A21.88 21.88 0 0015.171 17m3.839 1.132c.645-2.266.99-4.659.99-7.132A8 8 0 008 4.07M3 15.364c.64-1.319 1-2.8 1-4.364 0-1.457.39-2.823 1.07-4"/></svg>
+            <span id="lblAuthStep2Biometric">FaceID / Parmak İzi ile Doğrula</span>
+          </button>
           <div class="space-y-1.5">
             <label id="authAdminPwdLabel" for="authAdminPasswordInput" class="block text-[11px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">Yönetici Şifresi</label>
             <input id="authAdminUsernameInput" type="text" name="username" autocomplete="username" value="inonu-tip-admin" readonly tabindex="-1" aria-hidden="true" class="sr-only" disabled>
@@ -155,6 +159,13 @@
         <p id="authErrorMsg" role="alert" class="hidden rounded-2xl px-3.5 py-2.5 text-xs font-semibold leading-snug calc-status-fail"></p>
         <button id="btnAuthSubmit" type="submit" class="ios-press vibrant-cta-btn w-full min-h-[44px] py-3 rounded-2xl disabled:opacity-60 text-sm font-semibold transition">
           Giriş Yap
+        </button>
+        <button id="btnAuthBiometricQuick" type="button" class="hidden biometric-scan-btn ios-press w-full min-h-[42px] px-3.5 py-2.5 rounded-2xl ios-pill-control hover:bg-emerald-500/12 border border-emerald-500/20 text-xs font-bold text-emerald-700 dark:text-emerald-300 flex items-center justify-between gap-2 transition">
+          <span class="flex items-center gap-2 min-w-0">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3m-2.118 6.844A21.88 21.88 0 0015.171 17m3.839 1.132c.645-2.266.99-4.659.99-7.132A8 8 0 008 4.07M3 15.364c.64-1.319 1-2.8 1-4.364 0-1.457.39-2.823 1.07-4"/></svg>
+            <span id="lblAuthBiometricQuick" class="truncate">FaceID / Parmak İzi ile Yönetici Girişi</span>
+          </span>
+          <span id="badgeAuthBiometricQuickLast4" class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-[10px] font-mono font-bold tabular-nums shrink-0">••••2038</span>
         </button>
       </form>
 
@@ -694,7 +705,10 @@
             <svg class="w-4.5 h-4.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
           </span>
           <div class="min-w-0">
-            <p id="adminCardTitle" class="text-[11px] font-bold uppercase tracking-wider text-amber-600/90 dark:text-amber-300/90">Yönetici Ayarları</p>
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <p id="adminCardTitle" class="text-[11px] font-bold uppercase tracking-wider text-amber-600/90 dark:text-amber-300/90">Yönetici Ayarları</p>
+              <span id="adminCardLockStatusBadge" class="hidden px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 tabular-nums shrink-0">15:00</span>
+            </div>
             <p id="adminCardDesc" class="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white mt-0.5 truncate">Duyurular, admin atamaları, öğrenci ve tüm ayarlar</p>
           </div>
         </div>
@@ -1012,8 +1026,50 @@
         </div>
       </form>
 
-      <!-- Scrollable Body -->
-      <div id="adminModalScrollBody" class="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-5 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4">
+      <!-- Live 15-Minute Auto-Lock Countdown Strip -->
+      <div id="adminCountdownStrip" class="hidden admin-countdown-strip relative px-4 sm:px-5 py-1.5 border-b border-slate-200/50 dark:border-slate-800/70 flex items-center justify-between gap-2 shrink-0 select-none">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="admin-countdown-dot w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
+          <span id="adminCountdownText" class="text-[11px] font-bold tracking-tight text-slate-700 dark:text-slate-200 tabular-nums truncate">Otomatik Kilit: 15:00</span>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="btnAdminExtendTimer" type="button" class="hidden ios-press px-2.5 py-0.5 rounded-full ios-pill-control text-[10.5px] font-bold text-blue-600 dark:text-blue-400 transition">Sıfırla</button>
+          <button id="btnAdminLockNow" type="button" class="ios-press px-2.5 py-0.5 rounded-full bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 text-[10.5px] font-bold inline-flex items-center gap-1 transition">
+            <svg class="w-3 h-3 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+            <span>Kilitle</span>
+          </button>
+        </div>
+        <div class="admin-countdown-track absolute inset-x-0 bottom-0 h-[2.5px] overflow-hidden">
+          <div id="adminCountdownFill" class="admin-countdown-fill h-full w-full"></div>
+        </div>
+      </div>
+
+      <!-- Body Stage + Lock Overlay -->
+      <div id="adminModalBodyStage" class="relative flex-1 min-h-0 flex flex-col">
+        <!-- Full-Card Admin Lock Overlay (Shown when 15-min timeout expires or manually locked) -->
+        <div id="adminSessionLockOverlay" class="hidden admin-lock-overlay absolute inset-0 z-30 flex items-center justify-center p-4 sm:p-6">
+          <div id="adminLockOverlayCard" class="ios-glass rounded-3xl max-w-sm w-full p-5 space-y-4 text-center shadow-2xl border border-amber-500/25">
+            <div class="admin-lock-shackle-pop mx-auto w-14 h-14 rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-300 flex items-center justify-center">
+              <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+            </div>
+            <div class="space-y-1">
+              <h4 id="adminLockOverlayTitle" class="text-base font-bold text-slate-900 dark:text-white">Yönetici Oturumu Kilitlendi</h4>
+              <p id="adminLockOverlayDesc" class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">15 dakika işlem yapılmadığı için güvenlik kilidi devreye girdi.</p>
+            </div>
+            <button id="btnAdminLockOverlayBiometric" type="button" class="hidden biometric-scan-btn ios-press vibrant-cta-emerald w-full min-h-[44px] px-4 py-2.5 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 transition">
+              <svg class="w-4.5 h-4.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3m-2.118 6.844A21.88 21.88 0 0015.171 17m3.839 1.132c.645-2.266.99-4.659.99-7.132A8 8 0 008 4.07M3 15.364c.64-1.319 1-2.8 1-4.364 0-1.457.39-2.823 1.07-4"/></svg>
+              <span id="lblAdminLockOverlayBiometric">FaceID / Parmak İzi ile Kilidi Aç</span>
+            </button>
+            <form id="adminLockOverlayForm" class="space-y-2.5" novalidate>
+              <input id="adminLockOverlayPwdInput" type="password" autocomplete="current-password" disabled maxlength="64" placeholder="Yönetici şifresi..." class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-sm font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40">
+              <p id="adminLockOverlayError" role="alert" class="hidden rounded-xl px-3 py-2 text-[11px] font-semibold calc-status-fail"></p>
+              <button id="btnAdminLockOverlayUnlock" type="submit" class="ios-press vibrant-cta-amber w-full min-h-[42px] px-4 py-2 rounded-2xl text-xs font-bold transition">Kilidi Aç</button>
+            </form>
+          </div>
+        </div>
+
+        <!-- Scrollable Body -->
+        <div id="adminModalScrollBody" class="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-5 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4">
         <!-- ==================== PANE 0: iOS SETTINGS HUB + QUICK ACTIONS ==================== -->
         <div id="adminPaneHub" class="space-y-4">
           <!-- Feature 5: Quick Actions Bar -->
@@ -1822,6 +1878,39 @@
                 <button id="btnAdminSaveNewPwd" type="submit" class="ios-press min-h-[42px] w-full sm:w-auto px-4 py-2 rounded-2xl bg-amber-500/18 hover:bg-amber-500/28 text-amber-700 dark:text-amber-300 text-xs font-bold shrink-0 transition">Şifreyi Kaydet</button>
               </div>
             </form>
+
+            <!-- Biyometrik Giriş (FaceID / Parmak İzi) & 15 Dk Otomatik Kilit -->
+            <div id="adminBiometricSecurityCard" class="admin-glass-section p-3.5 sm:p-4 space-y-3">
+              <div class="flex items-start justify-between gap-2.5">
+                <div class="flex items-start gap-2.5 min-w-0">
+                  <span class="w-8 h-8 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0 mt-0.5">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3m-2.118 6.844A21.88 21.88 0 0015.171 17m3.839 1.132c.645-2.266.99-4.659.99-7.132A8 8 0 008 4.07M3 15.364c.64-1.319 1-2.8 1-4.364 0-1.457.39-2.823 1.07-4"/></svg>
+                  </span>
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">FaceID / Parmak İzi (WebAuthn)</h4>
+                      <span id="badgeAdminBioStatus" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 shrink-0">Kurulmadı</span>
+                    </div>
+                    <p id="lblAdminBioDesc" class="text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-snug mt-0.5">Şifre girmeden telefonun FaceID veya parmak iziyle tek dokunuşta yönetici girişi yapın.</p>
+                  </div>
+                </div>
+              </div>
+              <div class="flex items-center gap-2 flex-wrap">
+                <button id="btnAdminBioRegister" type="button" class="ios-press vibrant-cta-emerald min-h-[38px] px-4 py-1.5 rounded-full text-xs font-bold transition">Bu Cihazı Kaydet</button>
+                <button id="btnAdminBioRemove" type="button" class="hidden ios-press min-h-[38px] px-3.5 py-1.5 rounded-full bg-rose-500/12 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-bold transition">Kaldır</button>
+              </div>
+              <div class="pt-2.5 border-t border-slate-200/50 dark:border-slate-800/70 space-y-1.5">
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                  <span class="text-[11px] font-semibold text-slate-600 dark:text-slate-300">İşlemsizlikte Otomatik Oturum Kilidi</span>
+                  <div id="adminLockTimeoutChips" class="flex items-center gap-1 flex-wrap">
+                    <button type="button" data-admin-lock-min="5" class="group-chip min-h-[30px] px-2.5 text-[11px]">5 dk</button>
+                    <button type="button" data-admin-lock-min="15" class="group-chip group-chip-active min-h-[30px] px-2.5 text-[11px]">15 dk</button>
+                    <button type="button" data-admin-lock-min="30" class="group-chip min-h-[30px] px-2.5 text-[11px]">30 dk</button>
+                    <button type="button" data-admin-lock-min="0" class="group-chip min-h-[30px] px-2.5 text-[11px]">Kapalı</button>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
 
           <!-- BÖLÜM 3: YEDEKLEME & YAYIN -->
@@ -2067,6 +2156,7 @@
 
             <div id="adminErrorLogsList" class="space-y-2"></div>
           </div>
+        </div>
         </div>
       </div>
     </div>
