@@ -330,40 +330,54 @@ if (import.meta.env.DEV) {
     },
   });
 
-  if ('serviceWorker' in navigator) {
-    let refreshing = false;
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (refreshing) return;
-      refreshing = true;
-      window.location.reload();
-    });
+  try {
+    if (typeof window !== 'undefined' && 'caches' in window && window.caches && typeof window.caches.delete === 'function') {
+      window.caches.delete('inonu-lazy-chunks-cache').catch(() => {});
+    }
+  } catch {
+    // Ignore restricted CacheStorage errors (e.g., private browsing / in-app WebViews)
+  }
 
-    navigator.serviceWorker.ready.then((reg) => {
-      let lastUpdateCheckMs = Date.now();
-      const triggerUpdateCheck = (minGapMs = 60_000) => {
-        if (document.visibilityState === 'hidden') return;
-        if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-        const now = Date.now();
-        if (now - lastUpdateCheckMs < minGapMs) return;
-        lastUpdateCheckMs = now;
-        reg.update().catch(() => {});
-      };
-
-      // Immediate update check on ready
-      if (typeof navigator === 'undefined' || navigator.onLine !== false) {
-        reg.update().catch(() => {});
-      }
-
-      window.setInterval(() => {
-        triggerUpdateCheck(4 * 60 * 1000);
-      }, 5 * 60 * 1000);
-
-      document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') triggerUpdateCheck(60_000);
+  try {
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && navigator.serviceWorker) {
+      let refreshing = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (refreshing) return;
+        refreshing = true;
+        window.location.reload();
       });
-      window.addEventListener('focus', () => triggerUpdateCheck(60_000));
-      window.addEventListener('pageshow', () => triggerUpdateCheck(60_000));
-    }).catch(() => {});
+
+      if (navigator.serviceWorker.ready && typeof navigator.serviceWorker.ready.then === 'function') {
+        navigator.serviceWorker.ready.then((reg) => {
+          let lastUpdateCheckMs = Date.now();
+          const triggerUpdateCheck = (minGapMs = 60_000) => {
+            if (document.visibilityState === 'hidden') return;
+            if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+            const now = Date.now();
+            if (now - lastUpdateCheckMs < minGapMs) return;
+            lastUpdateCheckMs = now;
+            reg.update().catch(() => {});
+          };
+
+          // Immediate update check on ready
+          if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+            reg.update().catch(() => {});
+          }
+
+          window.setInterval(() => {
+            triggerUpdateCheck(4 * 60 * 1000);
+          }, 5 * 60 * 1000);
+
+          document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') triggerUpdateCheck(60_000);
+          });
+          window.addEventListener('focus', () => triggerUpdateCheck(60_000));
+          window.addEventListener('pageshow', () => triggerUpdateCheck(60_000));
+        }).catch(() => {});
+      }
+    }
+  } catch {
+    // Ignore restricted ServiceWorker errors in mobile WebViews
   }
 }
 

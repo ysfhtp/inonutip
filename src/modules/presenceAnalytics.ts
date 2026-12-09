@@ -396,36 +396,13 @@ async function detectDeviceDetails(): Promise<{
     };
   }
 
-  const hints = await getHighEntropyUaHints();
-  if (/Android/i.test(ua) || hints?.platform === 'Android') {
-    let model = hints?.model || '';
-    if (!model) {
-      const m = ua.match(/Android\s+[\d.]+;\s*([^;)]+?)(?:\s+Build\/|[;)])/i);
-      if (m && m[1] && m[1].trim() !== 'K') {
-        model = m[1].trim();
-      }
-    }
-    const verFromUa = ua.match(/Android\s+([\d.]+)/i)?.[1] || '';
-    const rawHintVer = hints?.platformVersion ? hints.platformVersion.split('.')[0] : '';
-    const ver = rawHintVer && Number(rawHintVer) >= 11 ? hints!.platformVersion : verFromUa || hints?.platformVersion || '';
-    const osVersion = ver ? `Android ${ver}` : 'Android';
-    const deviceBrandModel = model ? model : 'Android Telefon';
-    return {
-      platform: 'android',
-      deviceBrandModel,
-      osVersion,
-      browser,
-      pwa,
-      screen,
-      deviceFp: unifiedFp,
-    };
-  }
-
-  const isSmartTv =
-    /SMART-?TV|SmartTV|Tizen|Web0S|webOS|NetCast|BRAVIA|Android TV|GoogleTV|AFT[A-Z0-9]|CrKey|Vewd|Vestel|Hisense|Philips|OLED|QLED|AppleTV|Xbox|PlayStation/i.test(
+  const isAndroidMobile = /Android/i.test(ua) && /Mobile/i.test(ua);
+  const isUnambiguousTv =
+    /SMART-?TV|SmartTV|Tizen|Web0S|webOS|NetCast|BRAVIA|Android TV|GoogleTV|SHIELD Android TV|MiTV|AFT[A-Z0-9]|CrKey|Vewd|Vestel|AppleTV|Xbox|PlayStation/i.test(
       ua,
-    );
-  if (isSmartTv) {
+    ) ||
+    (!isAndroidMobile && /Hisense|Philips|OLED|QLED/i.test(ua));
+  if (isUnambiguousTv) {
     let tvModel = 'Smart TV';
     let tvOs = '';
     if (/Tizen/i.test(ua)) {
@@ -457,6 +434,31 @@ async function detectDeviceDetails(): Promise<{
       platform: 'desktop',
       deviceBrandModel: tvModel,
       osVersion: tvOs,
+      browser,
+      pwa,
+      screen,
+      deviceFp: unifiedFp,
+    };
+  }
+
+  const hints = await getHighEntropyUaHints();
+  if (/Android/i.test(ua) || hints?.platform === 'Android') {
+    let model = hints?.model || '';
+    if (!model) {
+      const m = ua.match(/Android\s+[\d.]+;\s*([^;)]+?)(?:\s+Build\/|[;)])/i);
+      if (m && m[1] && m[1].trim() !== 'K') {
+        model = m[1].trim();
+      }
+    }
+    const verFromUa = ua.match(/Android\s+([\d.]+)/i)?.[1] || '';
+    const rawHintVer = hints?.platformVersion ? hints.platformVersion.split('.')[0] : '';
+    const ver = rawHintVer && Number(rawHintVer) >= 11 ? hints!.platformVersion : verFromUa || hints?.platformVersion || '';
+    const osVersion = ver ? `Android ${ver}` : 'Android';
+    const deviceBrandModel = model ? model : 'Android Telefon';
+    return {
+      platform: 'android',
+      deviceBrandModel,
+      osVersion,
       browser,
       pwa,
       screen,

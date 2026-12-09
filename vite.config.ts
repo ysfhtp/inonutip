@@ -265,6 +265,18 @@ function universalBrowserCompatPlugin(): Plugin {
     name: 'universal-browser-compat',
     apply: 'build',
     enforce: 'post',
+    async renderChunk(code, chunk) {
+      if (!/\.(m?js)$/.test(chunk.fileName)) return null;
+      // Transpile chunks to Chrome 64+ / Safari 12+ before final asset hashing
+      // (preserving import.meta.url while lowering ?. / ?? / ES2020+ syntax for Smart TVs)
+      const result = await esbuild.transform(code, {
+        target: ['chrome64', 'safari12'],
+        format: 'esm',
+        minify: true,
+        legalComments: 'none',
+      });
+      return {code: result.code, map: null};
+    },
     async generateBundle(_options, bundle) {
       for (const [fileName, item] of Object.entries(bundle)) {
         if (item.type === 'asset' && fileName.endsWith('.css')) {
@@ -284,16 +296,6 @@ function universalBrowserCompatPlugin(): Plugin {
             legalComments: 'none',
           });
           item.source = result.code;
-        } else if (item.type === 'chunk' && /\.(m?js)$/.test(fileName)) {
-          // Ensure every JS chunk (including vendor deps) is lowered to Chrome 64+ / Safari 12+
-          // (preserving import.meta.url while compiling out ?. / ?? / ES2020+ syntax for Smart TVs)
-          const result = await esbuild.transform(item.code, {
-            target: ['chrome64', 'safari12'],
-            format: 'esm',
-            minify: true,
-            legalComments: 'none',
-          });
-          item.code = result.code;
         }
       }
     },
@@ -490,7 +492,7 @@ export default defineConfig(() => {
               urlPattern: /\/assets\/.*\.(js|mjs)$/i,
               handler: 'CacheFirst',
               options: {
-                cacheName: 'inonu-lazy-chunks-cache',
+                cacheName: 'inonu-lazy-chunks-cache-v2',
                 expiration: {
                   maxEntries: 40,
                   maxAgeSeconds: 60 * 60 * 24 * 30,
