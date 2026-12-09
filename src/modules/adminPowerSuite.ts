@@ -24,12 +24,9 @@ import {
   manageDeviceOrIpBlock,
   manageHoneypotAdmin,
   refreshAdminAnalytics,
-  sendRemoteDeviceCommand,
   startAdminAnalyticsMonitor,
   stopAdminAnalyticsMonitor,
   type AppVisitorDoc,
-  type RemoteCommandType,
-  type RemoteDeviceCommand,
   type VisitorAnalyticsSummary,
 } from './presenceAnalytics.ts';
 import { inspectPdfFileForCanary, type CanaryInspectionResult } from './pdfCanary.ts';
@@ -573,17 +570,29 @@ export function initAdminPowerSuiteUI(): void {
           <button id="btnAnalyticsLoadMore" type="button" class="ios-press ios-pill-control px-4 py-2 rounded-full text-xs font-bold text-slate-700 dark:text-slate-200">Daha Fazla Göster (+30)</button>
         </div>
       </div>
+    </div>
+  `;
+  while (panesHost.firstElementChild) {
+    scrollBody.appendChild(panesHost.firstElementChild);
+  }
 
-      <!-- KATLANABİLİR CANARY PDF SIZINTI ÇÖZÜCÜ (ALTTA, VARSAYILAN KAPALI) -->
-      <div id="adminAnalyticsCanaryCard" class="admin-glass-section overflow-hidden">
+  // Mount Canary PDF Sızıntı Çözücü inside "Ders PDF'leri" (#adminPaneMaterials) — Ana Yönetici ONLY
+  const matFormEl = document.getElementById('adminMaterialForm');
+  if (matFormEl && !document.getElementById('adminAnalyticsCanaryCard')) {
+    const canaryHost = document.createElement('div');
+    canaryHost.innerHTML = `
+      <div id="adminAnalyticsCanaryCard" class="hidden admin-glass-section overflow-hidden">
         <button id="btnAnalyticsToggleCanary" type="button" aria-expanded="false" class="w-full p-3.5 flex items-center justify-between gap-2.5 text-left">
           <div class="flex items-center gap-2.5 min-w-0">
             <span class="w-8 h-8 rounded-xl analytics-accent-chip flex items-center justify-center shrink-0 border-0">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
             </span>
             <div class="min-w-0">
-              <span class="block text-xs font-bold text-slate-900 dark:text-white truncate">Canary PDF Sızıntı Çözücü</span>
-              <span class="block text-[10.5px] text-slate-500 dark:text-slate-400 truncate">Paylaşılan PDF dosyasının hangi cihazdan indirildiğini çöz</span>
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="text-xs font-bold text-slate-900 dark:text-white truncate">Canary PDF Sızıntı Çözücü</span>
+                <span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-bold analytics-accent-chip">Yönetici</span>
+              </div>
+              <span class="block text-[10.5px] text-slate-500 dark:text-slate-400 truncate mt-0.5">Paylaşılan PDF dosyasının hangi cihazdan indirildiğini çöz</span>
             </div>
           </div>
           <svg class="analytics-chevron w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
@@ -603,10 +612,11 @@ export function initAdminPowerSuiteUI(): void {
           </div>
         </div>
       </div>
-    </div>
-  `;
-  while (panesHost.firstElementChild) {
-    scrollBody.appendChild(panesHost.firstElementChild);
+    `;
+    const canaryEl = canaryHost.firstElementChild;
+    if (canaryEl) {
+      matFormEl.insertAdjacentElement('afterend', canaryEl);
+    }
   }
 
   // ==================== 4) ENHANCE #adminStudentEditorCard (ACCESS RESTRICTION & NOTE) ====================
@@ -1208,8 +1218,6 @@ export function initAdminPowerSuiteUI(): void {
     incognitoGuard: boolean;
     alsoBlockIp: boolean;
   } = { duration: 'forever', reason: '', incognitoGuard: true, alsoBlockIp: false };
-  let inlineCommandTargetId: string | null = null;
-  let inlineCmdDraft: { title: string; message: string } = { title: '', message: '' };
 
   const formatRelativeSec = (ms: number): string => {
     if (!ms) return '—';
@@ -1338,35 +1346,6 @@ export function initAdminPowerSuiteUI(): void {
     `;
   };
 
-  const renderInlineCommandDrawerHtml = (v: AppVisitorDoc): string => {
-    return `
-      <div class="analytics-inline-drawer mt-2.5 pt-3 border-t border-amber-500/25 space-y-2.5">
-        <div class="flex items-start justify-between gap-2">
-          <div class="min-w-0">
-            <span class="text-[10.5px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">Canlı Uzaktan Müdahale (≤ 5 sn)</span>
-            <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">Bu cihaza en geç 5 saniye içinde uygulanacak anlık komut gönderir.</p>
-          </div>
-          <button type="button" data-inline-cmd-close class="ios-press text-[11px] font-semibold text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 shrink-0">Kapat</button>
-        </div>
-        <div class="grid grid-cols-2 gap-2">
-          <button type="button" data-inline-cmd-send="logout" data-cmd-dev="${escapeHtml(v.id)}" class="ios-press px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs font-bold flex items-center justify-center gap-1.5 transition">
-            <span>Oturumu Düşür</span>
-          </button>
-          <button type="button" data-inline-cmd-send="reload" data-cmd-dev="${escapeHtml(v.id)}" class="ios-press px-3 py-2 rounded-xl analytics-accent-chip text-xs font-bold flex items-center justify-center gap-1.5 transition">
-            <span>Zorla Yenile</span>
-          </button>
-        </div>
-        <div class="space-y-1.5 pt-1 border-t border-slate-200/60 dark:border-slate-800/75">
-          <input data-inline-cmd-title type="text" maxlength="100" autocomplete="off" value="${escapeHtml(inlineCmdDraft.title)}" placeholder="Uyarı başlığı (isteğe bağlı)" class="w-full ios-pill-control rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 dark:text-white placeholder:text-slate-400" />
-          <textarea data-inline-cmd-msg rows="2" maxlength="400" autocomplete="off" placeholder="Cihaz ekranında tam ortada görünecek mesajı yazın..." class="w-full ios-pill-control rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white placeholder:text-slate-400">${escapeHtml(inlineCmdDraft.message)}</textarea>
-          <div class="flex justify-end">
-            <button type="button" data-inline-cmd-send="alert" data-cmd-dev="${escapeHtml(v.id)}" class="ios-press px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-sm transition">Uyarı Mesajı Fırlat</button>
-          </div>
-        </div>
-      </div>
-    `;
-  };
-
   let activeMapTarget: {
     title: string;
     subtitle: string;
@@ -1383,6 +1362,7 @@ export function initAdminPowerSuiteUI(): void {
   } | null = null;
 
   let mapCloseTimer: number | null = null;
+  let mapMountTimer: number | null = null;
 
   const ensureAnalyticsMapModal = (): HTMLElement => {
     let modal = document.getElementById('adminAnalyticsMapModal');
@@ -1392,14 +1372,14 @@ export function initAdminPowerSuiteUI(): void {
     modal.className = 'fixed inset-0 z-[160] hidden items-center justify-center p-4 sm:p-6 overflow-y-auto overscroll-contain';
     modal.setAttribute('aria-hidden', 'true');
     modal.innerHTML = `
-      <div id="adminAnalyticsMapModalCard" class="ios-glass w-full max-w-lg rounded-3xl p-4 sm:p-5 space-y-3 shadow-2xl max-h-[85dvh] overflow-y-auto my-auto" role="dialog" aria-modal="true" aria-labelledby="analyticsMapModalTitle">
+      <div id="adminAnalyticsMapModalCard" class="w-full max-w-lg rounded-3xl p-4 sm:p-5 space-y-3 shadow-2xl max-h-[85dvh] overflow-y-auto my-auto" role="dialog" aria-modal="true" aria-labelledby="analyticsMapModalTitle">
         <div class="flex items-start justify-between gap-2">
           <div class="min-w-0">
             <span class="block text-[10px] font-bold uppercase tracking-wider analytics-accent-text">Cihaz Konumu &amp; Google Haritalar</span>
-            <h4 id="analyticsMapModalTitle" class="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white truncate mt-0.5">Konum</h4>
-            <p id="analyticsMapModalSub" class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5"></p>
+            <h4 id="analyticsMapModalTitle" class="text-sm sm:text-base font-extrabold text-white truncate mt-0.5">Konum</h4>
+            <p id="analyticsMapModalSub" class="text-[11px] text-slate-400 truncate mt-0.5"></p>
           </div>
-          <button id="btnCloseAnalyticsMapModal" type="button" class="ios-press ios-pill-control w-8 h-8 rounded-full flex items-center justify-center text-slate-500 dark:text-slate-300 shrink-0" aria-label="Kapat">
+          <button id="btnCloseAnalyticsMapModal" type="button" class="ios-press ios-pill-control w-8 h-8 rounded-full flex items-center justify-center text-slate-300 shrink-0" aria-label="Kapat">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
           </button>
         </div>
@@ -1408,17 +1388,17 @@ export function initAdminPowerSuiteUI(): void {
 
         <div id="analyticsMapZoomBar" class="flex items-center justify-between gap-2 flex-wrap">
           <div class="flex items-center gap-1.5">
-            <button type="button" data-map-zoom="near" class="ios-press analytics-zoom-btn px-2.5 py-1 rounded-full ios-pill-control text-[11px] font-bold text-slate-700 dark:text-slate-200">Yakın</button>
-            <button type="button" data-map-zoom="city" class="ios-press analytics-zoom-btn px-2.5 py-1 rounded-full ios-pill-control text-[11px] font-bold text-slate-700 dark:text-slate-200">Şehir</button>
-            <button type="button" data-map-zoom="region" class="ios-press analytics-zoom-btn px-2.5 py-1 rounded-full ios-pill-control text-[11px] font-bold text-slate-700 dark:text-slate-200">Bölge</button>
+            <button type="button" data-map-zoom="near" class="ios-press analytics-zoom-btn px-2.5 py-1 rounded-full ios-pill-control text-[11px] font-bold text-slate-200">Yakın</button>
+            <button type="button" data-map-zoom="city" class="ios-press analytics-zoom-btn px-2.5 py-1 rounded-full ios-pill-control text-[11px] font-bold text-slate-200">Şehir</button>
+            <button type="button" data-map-zoom="region" class="ios-press analytics-zoom-btn px-2.5 py-1 rounded-full ios-pill-control text-[11px] font-bold text-slate-200">Bölge</button>
           </div>
-          <span id="analyticsMapCoordsText" class="text-[10.5px] font-mono text-slate-500 dark:text-slate-400 tabular-nums"></span>
+          <span id="analyticsMapCoordsText" class="text-[10.5px] font-mono text-slate-400 tabular-nums"></span>
         </div>
 
-        <div id="analyticsMapFrameWrap" class="rounded-2xl overflow-hidden min-h-[260px]"></div>
+        <div id="analyticsMapFrameWrap" class="rounded-2xl overflow-hidden h-[280px]"></div>
 
         <div class="flex items-center justify-between gap-2 flex-wrap pt-1">
-          <span class="text-[10.5px] text-slate-500 dark:text-slate-400">IP tabanlı yaklaşık konumdur (GPS verisi değildir).</span>
+          <span class="text-[10.5px] text-slate-400">IP tabanlı yaklaşık konumdur (GPS verisi değildir).</span>
           <div id="analyticsMapExternalLinks" class="flex items-center gap-2 shrink-0"></div>
         </div>
       </div>
@@ -1463,6 +1443,10 @@ export function initAdminPowerSuiteUI(): void {
   const closeAnalyticsMapModal = () => {
     const modal = document.getElementById('adminAnalyticsMapModal');
     if (!modal || modal.classList.contains('hidden')) return;
+    if (mapMountTimer !== null) {
+      window.clearTimeout(mapMountTimer);
+      mapMountTimer = null;
+    }
     if (mapCloseTimer !== null) {
       window.clearTimeout(mapCloseTimer);
       mapCloseTimer = null;
@@ -1538,6 +1522,10 @@ export function initAdminPowerSuiteUI(): void {
       window.clearTimeout(mapCloseTimer);
       mapCloseTimer = null;
     }
+    if (mapMountTimer !== null) {
+      window.clearTimeout(mapMountTimer);
+      mapMountTimer = null;
+    }
 
     if (wasClosedOrClosing) {
       modal.classList.remove('hidden', 'analytics-map-backdrop-out', 'analytics-map-backdrop-in', 'modal-backdrop-out', 'modal-backdrop-in');
@@ -1558,13 +1546,25 @@ export function initAdminPowerSuiteUI(): void {
 
       if (coordsEl) coordsEl.textContent = `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
       if (wrap) {
-        void renderGoogleLocationMap(wrap, {
-          lat,
-          lon,
-          zoom: zoomNum,
-          title: activeMapTarget.geoLabel || activeMapTarget.title,
-          dark: document.documentElement.classList.contains('dark'),
-        });
+        const mountMap = () => {
+          if (!wrap.isConnected || modal.classList.contains('hidden')) return;
+          void renderGoogleLocationMap(wrap, {
+            lat,
+            lon,
+            zoom: zoomNum,
+            title: activeMapTarget?.geoLabel || activeMapTarget?.title || '',
+            dark: true,
+          });
+        };
+        if (wasClosedOrClosing) {
+          wrap.innerHTML = `<div class="w-full h-full flex items-center justify-center text-xs font-medium text-slate-400">Harita yükleniyor…</div>`;
+          mapMountTimer = window.setTimeout(() => {
+            mapMountTimer = null;
+            mountMap();
+          }, 120);
+        } else {
+          mountMap();
+        }
       }
       if (linksEl) {
         linksEl.innerHTML = `
@@ -1577,9 +1577,9 @@ export function initAdminPowerSuiteUI(): void {
       const gmapsSearch = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
       if (coordsEl) coordsEl.textContent = '';
       if (wrap) {
-        wrap.innerHTML = `<div class="p-6 text-center space-y-2">
-          <p class="text-xs font-semibold text-slate-700 dark:text-slate-200">${escapeHtml(activeMapTarget.geoLabel || 'Koordinat verisi henüz alınmadı')}</p>
-          <p class="text-[11px] text-slate-500 dark:text-slate-400">Bu oturumun koordinatları (enlem/boylam) bir sonraki bağlantıda otomatik kaydedilecektir.</p>
+        wrap.innerHTML = `<div class="h-full flex flex-col items-center justify-center p-6 text-center space-y-2">
+          <p class="text-xs font-semibold text-slate-200">${escapeHtml(activeMapTarget.geoLabel || 'Koordinat verisi henüz alınmadı')}</p>
+          <p class="text-[11px] text-slate-400">Bu oturumun koordinatları (enlem/boylam) bir sonraki bağlantıda otomatik kaydedilecektir.</p>
         </div>`;
       }
       if (linksEl) {
@@ -1784,10 +1784,6 @@ export function initAdminPowerSuiteUI(): void {
 
     const blockedDevSet = new Set(summary.blockedDevices.map((d) => d.deviceId));
     const blockedIpSet = new Set(summary.blockedIps.map((i) => i.ip));
-    const pendingCmdMap = new Map<string, RemoteDeviceCommand>();
-    for (const pc of summary.pendingCommands || []) {
-      pendingCmdMap.set(pc.deviceId, pc);
-    }
 
     if (analyticsSubTab === 'blocked') {
       if (loadMoreWrap) loadMoreWrap.classList.add('hidden');
@@ -1884,7 +1880,6 @@ export function initAdminPowerSuiteUI(): void {
         const isSuspicious = v.suspiciousAttempts >= 3;
         const hasFailedAdminTries = v.suspiciousAttempts > 0;
         const isBlockDrawerOpen = inlineBlockTargetId === v.id;
-        const isCmdDrawerOpen = inlineCommandTargetId === v.id;
 
         const lastKnownLogin = !v.studentName && v.recentLogins.length > 0 ? v.recentLogins[0] : null;
         const displayTitle = v.studentName
@@ -1932,17 +1927,6 @@ export function initAdminPowerSuiteUI(): void {
           );
         }
         if (isBlocked) statusPills.push(`<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-400">Engelli</span>`);
-
-        const pendingCmd = pendingCmdMap.get(v.id);
-        if (pendingCmd) {
-          const pendingLabel =
-            pendingCmd.type === 'logout'
-              ? 'Oturum düşürülüyor…'
-              : pendingCmd.type === 'reload'
-                ? 'Yenileme bekleniyor…'
-                : 'Uyarı iletiliyor…';
-          statusPills.push(`<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/18 text-amber-700 dark:text-amber-300">${escapeHtml(pendingLabel)}</span>`);
-        }
 
         const detailHtml = isExpanded
           ? `
@@ -2077,11 +2061,6 @@ export function initAdminPowerSuiteUI(): void {
               <button type="button" data-session-toggle-detail="${escapeHtml(v.id)}" class="ios-press px-2.5 py-1 rounded-full ios-pill-control text-[10.5px] font-bold text-slate-700 dark:text-slate-200">${isExpanded ? 'Gizle' : 'Detaylar'}</button>
               <div class="flex items-center gap-1.5 shrink-0">
                 ${
-                  isLive && !isSelf && !isBlocked
-                    ? `<button type="button" data-session-open-cmd="${escapeHtml(v.id)}" class="ios-press px-2.5 py-1 rounded-full ${isCmdDrawerOpen ? 'bg-amber-500 text-white' : 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300'} text-[10.5px] font-bold">Müdahale</button>`
-                    : ''
-                }
-                ${
                   !isSelf
                     ? isDevBlocked
                       ? `<button type="button" data-unblock-device="${escapeHtml(v.id)}" data-unblock-ip="${escapeHtml(v.lastIp)}" class="ios-press px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10.5px] font-bold">Engeli Kaldır</button>`
@@ -2090,7 +2069,6 @@ export function initAdminPowerSuiteUI(): void {
                 }
               </div>
             </div>
-            ${isCmdDrawerOpen ? renderInlineCommandDrawerHtml(v) : ''}
             ${isBlockDrawerOpen ? renderInlineBlockDrawerHtml(v, summary.workerPresenceSupported) : ''}
             ${detailHtml}
           </div>
@@ -2213,18 +2191,21 @@ export function initAdminPowerSuiteUI(): void {
 
   document.getElementById('adminAnalyticsCanaryResult')?.addEventListener('click', (e) => {
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-canary-find-device]');
-    if (!btn || !latestAnalyticsSummary) return;
+    if (!btn || !getBridge()?.isAdmin()) return;
     const devId = btn.dataset.canaryFindDevice || '';
     if (!devId) return;
-    const inActive = latestAnalyticsSummary.recentActiveVisitors.some((v) => v.id === devId);
+    const inActive = Boolean(latestAnalyticsSummary?.recentActiveVisitors.some((v) => v.id === devId));
     analyticsSubTab = inActive ? 'active' : 'history';
     analyticsNextSubAnimate = true;
     analyticsSearchQuery = devId;
     const searchInp = document.getElementById('inpAnalyticsSessionSearch') as HTMLInputElement | null;
     if (searchInp) searchInp.value = devId;
     getBridge()?.triggerHaptic('selection');
-    renderAnalyticsPane(latestAnalyticsSummary);
-    document.getElementById(`analyticsCard_${devId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    getBridge()?.switchAdminTab('extras-analytics', true);
+    if (latestAnalyticsSummary) renderAnalyticsPane(latestAnalyticsSummary);
+    window.setTimeout(() => {
+      document.getElementById(`analyticsCard_${devId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 180);
   });
 
   document.querySelectorAll<HTMLButtonElement>('[data-analytics-subtab]').forEach((btn) => {
@@ -2235,7 +2216,6 @@ export function initAdminPowerSuiteUI(): void {
       analyticsNextSubAnimate = true;
       analyticsVisibleLimit = 30;
       inlineBlockTargetId = null;
-      inlineCommandTargetId = null;
       getBridge()?.triggerHaptic('selection');
       if (latestAnalyticsSummary) renderAnalyticsPane(latestAnalyticsSummary);
     });
@@ -2312,10 +2292,6 @@ export function initAdminPowerSuiteUI(): void {
     const el = e.target as HTMLElement;
     if (el.matches('[data-inline-block-reason]')) {
       inlineBlockDraft.reason = (el as HTMLInputElement).value;
-    } else if (el.matches('[data-inline-cmd-title]')) {
-      inlineCmdDraft.title = (el as HTMLInputElement).value;
-    } else if (el.matches('[data-inline-cmd-msg]')) {
-      inlineCmdDraft.message = (el as HTMLTextAreaElement).value;
     }
   });
 
@@ -2366,80 +2342,10 @@ export function initAdminPowerSuiteUI(): void {
       return;
     }
 
-    // Inline Remote Intervention Drawer Toggle & Actions
-    const openCmdBtn = t.closest<HTMLButtonElement>('[data-session-open-cmd]');
-    if (openCmdBtn) {
-      const id = openCmdBtn.dataset.sessionOpenCmd || '';
-      inlineBlockTargetId = null;
-      inlineCommandTargetId = inlineCommandTargetId === id ? null : id;
-      inlineCmdDraft = { title: '', message: '' };
-      getBridge()?.triggerHaptic('selection');
-      if (latestAnalyticsSummary) renderAnalyticsPane(latestAnalyticsSummary);
-      return;
-    }
-
-    if (t.closest('[data-inline-cmd-close]')) {
-      inlineCommandTargetId = null;
-      getBridge()?.triggerHaptic('selection');
-      if (latestAnalyticsSummary) renderAnalyticsPane(latestAnalyticsSummary);
-      return;
-    }
-
-    const cmdSendBtn = t.closest<HTMLButtonElement>('[data-inline-cmd-send]');
-    if (cmdSendBtn) {
-      const type = (cmdSendBtn.dataset.inlineCmdSend || '') as RemoteCommandType;
-      const devId = cmdSendBtn.dataset.cmdDev || '';
-      const target = latestAnalyticsSummary?.allVisitors.find((item) => item.id === devId) || null;
-      if (!target || (type !== 'logout' && type !== 'reload' && type !== 'alert')) return;
-      const title = inlineCmdDraft.title.trim();
-      const message = inlineCmdDraft.message.trim();
-      if (type === 'alert' && !message) {
-        getBridge()?.showToast('Ekrana fırlatılacak uyarı mesajını yazın.');
-        document.querySelector<HTMLTextAreaElement>(`#analyticsCard_${devId} [data-inline-cmd-msg]`)?.focus();
-        return;
-      }
-      cmdSendBtn.disabled = true;
-      try {
-        const res = await sendRemoteDeviceCommand({
-          deviceId: target.id,
-          type,
-          title: type === 'alert' ? title : '',
-          message: type === 'alert' ? message : '',
-        });
-        if (!res.ok) {
-          getBridge()?.triggerHaptic('error');
-          getBridge()?.showToast(res.error || 'Komut gönderilemedi.');
-          return;
-        }
-        const actionLabel =
-          type === 'logout' ? 'Uzaktan Oturum Düşürme' : type === 'reload' ? 'Uzaktan Zorla Yenileme' : 'Uzaktan Anlık Uyarı';
-        void recordAuditEntry({
-          category: 'student',
-          actionLabel,
-          detail: `${target.deviceBrandModel || target.platform} (${target.id.slice(0, 8)}…)${target.studentName ? ` · ${target.studentName}` : ''}${type === 'alert' ? ` · "${message.slice(0, 60)}"` : ''}`,
-        });
-        inlineCommandTargetId = null;
-        inlineCmdDraft = { title: '', message: '' };
-        if (latestAnalyticsSummary) renderAnalyticsPane(latestAnalyticsSummary);
-        getBridge()?.triggerHaptic('success');
-        getBridge()?.showToast(
-          type === 'logout'
-            ? 'Oturum düşürme komutu iletildi (≤5 sn).'
-            : type === 'reload'
-              ? 'Zorla yenileme komutu iletildi (≤5 sn).'
-              : 'Anlık uyarı mesajı cihaza iletildi (≤5 sn).',
-        );
-      } finally {
-        cmdSendBtn.disabled = false;
-      }
-      return;
-    }
-
     // Inline Block Drawer Toggle & Actions (Directly under clicked card, NO top jump!)
     const openBlockBtn = t.closest<HTMLButtonElement>('[data-session-open-block]');
     if (openBlockBtn) {
       const id = openBlockBtn.dataset.sessionOpenBlock || '';
-      inlineCommandTargetId = null;
       inlineBlockTargetId = inlineBlockTargetId === id ? null : id;
       inlineBlockDraft = { duration: 'forever', reason: '', incognitoGuard: true, alsoBlockIp: false };
       getBridge()?.triggerHaptic('selection');
@@ -2590,7 +2496,6 @@ export function initAdminPowerSuiteUI(): void {
       if (res.ok) {
         expandedSessionDetails.delete(id);
         if (inlineBlockTargetId === id) inlineBlockTargetId = null;
-        if (inlineCommandTargetId === id) inlineCommandTargetId = null;
         getBridge()?.triggerHaptic('selection');
         getBridge()?.showToast('Geçmiş oturum kaydı silindi.');
       } else {
@@ -2608,11 +2513,19 @@ export function initAdminPowerSuiteUI(): void {
     });
   };
 
+  const syncCanaryCardVisibility = () => {
+    const card = document.getElementById('adminAnalyticsCanaryCard');
+    if (card) {
+      card.classList.toggle('hidden', !getBridge()?.isAdmin());
+    }
+  };
+
   // ==================== HUB RBAC FILTERING FOR TR / EN PROGRAM ADMINS ====================
   const filterHubByPermissions = () => {
     const bridge = getBridge();
     if (!bridge || !hubPane) return;
     const isSuperAdmin = bridge.isAdmin();
+    syncCanaryCardVisibility();
 
     // Quick Action tiles visibility
     const quickCancel = document.getElementById('btnAdminQuickCancelToday');
@@ -2645,6 +2558,7 @@ export function initAdminPowerSuiteUI(): void {
   };
 
   const syncPowerPaneVisibility = (activeTab: string, dir: string = 'right') => {
+    syncCanaryCardVisibility();
     Object.entries(POWER_PANE_IDS).forEach(([tabKey, domId]) => {
       const el = document.getElementById(domId);
       if (!el) return;
@@ -2678,6 +2592,7 @@ export function initAdminPowerSuiteUI(): void {
       if (adminModalEl.classList.contains('hidden')) {
         stopAdminAnalyticsMonitor();
       } else {
+        syncCanaryCardVisibility();
         const curTab = getBridge()?.getAdminActiveTab?.() || 'hub';
         if (curTab === 'hub') syncHubLiveBadge();
       }

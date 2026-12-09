@@ -2992,11 +2992,7 @@
 @keyframes analyticsMapCardIn {
   0% {
     opacity: 0;
-    transform: translate3d(0, 14px, 0) scale(0.84);
-  }
-  65% {
-    opacity: 1;
-    transform: translate3d(0, -2px, 0) scale(1.018);
+    transform: translate3d(0, 12px, 0) scale(0.95);
   }
   100% {
     opacity: 1;
@@ -3011,7 +3007,7 @@
   }
   to {
     opacity: 0;
-    transform: translate3d(0, 10px, 0) scale(0.88);
+    transform: translate3d(0, 8px, 0) scale(0.96);
   }
 }
 
@@ -3019,7 +3015,6 @@
   background: rgba(8, 12, 22, 0.44);
   -webkit-backdrop-filter: saturate(165%) blur(18px);
   backdrop-filter: saturate(165%) blur(18px);
-  will-change: opacity;
 }
 
 .dark #adminAnalyticsMapModal {
@@ -3027,7 +3022,7 @@
 }
 
 #adminAnalyticsMapModal.analytics-map-backdrop-in {
-  animation: analyticsMapBackdropIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: analyticsMapBackdropIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 #adminAnalyticsMapModal.analytics-map-backdrop-out {
@@ -3036,22 +3031,41 @@
 }
 
 #adminAnalyticsMapModalCard {
-  background: var(--glass-sheet-bg);
-  border: 1px solid var(--glass-sheet-border);
-  box-shadow: 0 28px 64px -12px rgba(2, 6, 23, 0.42), var(--glass-sheet-shadow);
-  -webkit-backdrop-filter: var(--glass-sheet-filter);
-  backdrop-filter: var(--glass-sheet-filter);
+  background: rgba(12, 14, 20, 0.94);
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 28px 64px -12px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.06) inset;
+  -webkit-backdrop-filter: saturate(150%) blur(20px);
+  backdrop-filter: saturate(150%) blur(20px);
   transform-origin: center center;
 }
 
+.dark #adminAnalyticsMapModalCard {
+  background: rgba(3, 4, 7, 0.96);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+#adminAnalyticsMapModalCard #analyticsMapModalTitle {
+  color: #ffffff;
+}
+
+#adminAnalyticsMapModalCard #analyticsMapModalSub,
+#adminAnalyticsMapModalCard #analyticsMapCoordsText {
+  color: #94a3b8;
+}
+
+#adminAnalyticsMapModalCard .ios-pill-control {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #e2e8f0;
+}
+
 #adminAnalyticsMapModalCard.analytics-map-card-in {
-  animation: analyticsMapCardIn 0.34s cubic-bezier(0.32, 0.72, 0, 1) forwards;
-  will-change: transform, opacity;
+  animation: analyticsMapCardIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 #adminAnalyticsMapModalCard.analytics-map-card-out {
   animation: analyticsMapCardOut 0.2s cubic-bezier(0.4, 0, 1, 1) forwards;
-  will-change: transform, opacity;
 }
 
 .analytics-accent-text {
@@ -3080,49 +3094,13 @@
 }
 
 #analyticsMapFrameWrap {
-  background: var(--glass-sub-bg, rgba(255, 255, 255, 0.42));
-  border: 1px solid var(--glass-sub-border, rgba(60, 60, 67, 0.1));
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  height: 280px;
+  contain: layout paint;
 }
 
-/* ==================== REMOTE ADMIN INTERVENTION ALERT MODAL ==================== */
-#remoteAdminAlertOverlay {
-  position: fixed;
-  inset: 0;
-  z-index: 95;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  background: rgba(8, 12, 22, 0.48);
-  -webkit-backdrop-filter: saturate(165%) blur(18px);
-  backdrop-filter: saturate(165%) blur(18px);
-  animation: analyticsMapBackdropIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-.dark #remoteAdminAlertOverlay {
-  background: rgba(0, 0, 0, 0.62);
-}
-
-#remoteAdminAlertOverlay.is-closing {
-  animation: analyticsMapBackdropOut 0.2s cubic-bezier(0.4, 0, 1, 1) forwards;
-  pointer-events: none;
-}
-
-#remoteAdminAlertCard {
-  background: var(--glass-sheet-bg);
-  border: 1px solid var(--glass-sheet-border);
-  box-shadow: 0 28px 64px -12px rgba(2, 6, 23, 0.45), var(--glass-sheet-shadow);
-  -webkit-backdrop-filter: var(--glass-sheet-filter);
-  backdrop-filter: var(--glass-sheet-filter);
-  transform-origin: center center;
-  animation: analyticsMapCardIn 0.34s cubic-bezier(0.32, 0.72, 0, 1) forwards;
-}
-
-#remoteAdminAlertOverlay.is-closing #remoteAdminAlertCard {
-  animation: analyticsMapCardOut 0.2s cubic-bezier(0.4, 0, 1, 1) forwards;
-}
-
-/* ==================== INLINE CARD BLOCK / INTERVENTION DRAWER & CANARY DROPZONE ==================== */
+/* ==================== INLINE CARD BLOCK DRAWER & CANARY DROPZONE ==================== */
 @keyframes analyticsInlineExpand {
   0% {
     opacity: 0;
@@ -3162,7 +3140,7 @@
   transition: transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
-#adminPaneExtrasAnalytics button[aria-expanded="true"] .analytics-chevron {
+button[aria-expanded="true"] .analytics-chevron {
   transform: rotate(180deg);
 }
 
