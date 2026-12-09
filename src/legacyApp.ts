@@ -20,6 +20,9 @@ import {
   LAST_SYNC_LS_KEY,
 } from './modules/liveStore.ts';
 import { createFoodPhotoZoomController } from './modules/foodPhotoZoom.ts';
+import { tagPdfBlobWithCanary } from './modules/pdfCanary.ts';
+import { reportHoneypotAttempt } from './modules/presenceAnalytics.ts';
+import { getLocalVisitorDeviceId } from './firebaseSync.ts';
 
 let inonuAppInitialized = false;
 
@@ -8873,6 +8876,21 @@ export function initInonuApp() {
     return false;
   }
 
+  async function deliverCanaryPdfBlob(rawBlob, material, fileName, displayTitle, triggerAnchorClick = true, directOpenUrl = '') {
+    const cleanRaw = ensurePdfBlob(rawBlob);
+    const session = getActiveAuthSession();
+    const deviceId = getLocalVisitorDeviceId();
+    const taggedBlob = await tagPdfBlobWithCanary(cleanRaw, {
+      studentHash: session?.hash || 'guest',
+      studentName: session?.name || (session?.isAdmin ? 'Yönetici' : 'Misafir'),
+      last4: session?.last4 || '',
+      deviceId,
+      materialId: String(material?.id || ''),
+      materialTitle: String(material?.title || displayTitle || fileName || ''),
+    }).catch(() => cleanRaw);
+    triggerBlobDownloadWithReadyBanner(taggedBlob, fileName, displayTitle, triggerAnchorClick, directOpenUrl);
+  }
+
   async function openOrDownloadLessonMaterial(material) {
     if (!material) return;
     if (!ensureStudentLoggedInForPdf()) return;
@@ -8904,7 +8922,7 @@ export function initInonuApp() {
           bytes[i] = bin.charCodeAt(i);
         }
         const blob = new Blob([bytes], { type: 'application/pdf' });
-        triggerBlobDownloadWithReadyBanner(blob, fileName, displayTitle, shouldAutoSaveDownload);
+        await deliverCanaryPdfBlob(blob, mat, fileName, displayTitle, shouldAutoSaveDownload);
         return;
       } catch (err) {
         console.warn('PDF blob decode failed:', err);
@@ -8922,7 +8940,7 @@ export function initInonuApp() {
       try {
         const cachedBlob = await authApi.getCachedLessonPdfBlob(mat.id);
         if (cachedBlob && cachedBlob.size > 0) {
-          triggerBlobDownloadWithReadyBanner(ensurePdfBlob(cachedBlob), fileName, displayTitle, shouldAutoSaveDownload, mat.pdfUrl);
+          await deliverCanaryPdfBlob(ensurePdfBlob(cachedBlob), mat, fileName, displayTitle, shouldAutoSaveDownload, mat.pdfUrl);
           return;
         }
       } catch {}
@@ -8981,7 +8999,7 @@ export function initInonuApp() {
         if (mat.id && authApi && typeof authApi.cacheLessonPdfBlob === 'function') {
           void authApi.cacheLessonPdfBlob(mat.id, fileName, blob).then(() => refreshPdfCacheStatsUI(true));
         }
-        triggerBlobDownloadWithReadyBanner(blob, fileName, displayTitle, shouldAutoSaveDownload, mat.pdfUrl);
+        await deliverCanaryPdfBlob(blob, mat, fileName, displayTitle, shouldAutoSaveDownload, mat.pdfUrl);
         return;
       } catch (err) {
         if (mat.id && authApi && typeof authApi.downloadLessonMaterialChunks === 'function') {
@@ -9001,7 +9019,7 @@ export function initInonuApp() {
               }
             );
             void refreshPdfCacheStatsUI(true);
-            triggerBlobDownloadWithReadyBanner(ensurePdfBlob(fallbackBlob), fileName, displayTitle, shouldAutoSaveDownload);
+            await deliverCanaryPdfBlob(ensurePdfBlob(fallbackBlob), mat, fileName, displayTitle, shouldAutoSaveDownload);
             return;
           } catch {}
         }
@@ -9039,7 +9057,7 @@ export function initInonuApp() {
           );
         });
         void refreshPdfCacheStatsUI(true);
-        triggerBlobDownloadWithReadyBanner(ensurePdfBlob(blob), fileName, displayTitle, shouldAutoSaveDownload);
+        await deliverCanaryPdfBlob(ensurePdfBlob(blob), mat, fileName, displayTitle, shouldAutoSaveDownload);
       } catch (err) {
         console.warn('Cloud chunk PDF download failed:', err);
         closePdfDownloadBanner(true);
@@ -9076,7 +9094,7 @@ export function initInonuApp() {
               if (mat.id && authApi && typeof authApi.cacheLessonPdfBlob === 'function') {
                 void authApi.cacheLessonPdfBlob(mat.id, fileName, blob).then(() => refreshPdfCacheStatsUI(true));
               }
-              triggerBlobDownloadWithReadyBanner(blob, fileName, displayTitle, shouldAutoSaveDownload, namedFetchUrl);
+              await deliverCanaryPdfBlob(blob, mat, fileName, displayTitle, shouldAutoSaveDownload, namedFetchUrl);
               return;
             }
           }
@@ -13136,6 +13154,7 @@ export function initInonuApp() {
               pwdOk = await api.verifyAdminPassword(pwdVal);
             }
             if (!pwdOk) {
+              void reportHoneypotAttempt({ attemptedRole: 'admin', attemptedIdLast4: cleaned.slice(-4) });
               authFailedCount += 1;
               if (authFailedCount >= 5) {
                 authLockedUntil = Date.now() + 15000;
@@ -13169,6 +13188,7 @@ export function initInonuApp() {
               return;
             }
             if (!paRes?.ok) {
+              void reportHoneypotAttempt({ attemptedRole: 'program_admin', attemptedIdLast4: cleaned.slice(-4) });
               authFailedCount += 1;
               if (authFailedCount >= 5) {
                 authLockedUntil = Date.now() + 15000;

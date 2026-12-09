@@ -638,6 +638,7 @@ function pruneExpiredBlocks(raw, nowMs = Date.now()) {
     devices,
     ips,
     commands,
+    honeypotAutoBlock: Boolean(raw?.honeypotAutoBlock),
     updatedAtMs: Number(raw?.updatedAtMs) || 0,
   };
 }
@@ -647,7 +648,7 @@ async function readBlockedDevices(bucket, force = false) {
   if (!force && cachedBlockedStore && now - cachedBlockedStoreAtMs < 1_000) {
     return pruneExpiredBlocks(cachedBlockedStore, now);
   }
-  const raw = await readJsonKey(bucket, DB_BLOCKED_DEVICES_KEY, { devices: {}, ips: {}, commands: {}, updatedAtMs: 0 });
+  const raw = await readJsonKey(bucket, DB_BLOCKED_DEVICES_KEY, { devices: {}, ips: {}, commands: {}, honeypotAutoBlock: false, updatedAtMs: 0 });
   const normalized = pruneExpiredBlocks(raw, now);
   cachedBlockedStore = normalized;
   cachedBlockedStoreAtMs = now;
@@ -1028,10 +1029,14 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
     const nextLon = net.lon !== null ? net.lon : (prev?.lon ?? null);
     const nextStudentName = studentName || (cleanRole === 'guest' && prev?.studentName ? '' : prev?.studentName || '');
 
+    const inBackground = Boolean(body.inBackground);
+    const prevInBackground = Boolean(prev?.inBackground);
+
     const nothingImportantChanged =
       prev &&
       prev.isOnline !== false &&
-      now - (Number(prev.lastSeenAtMs) || 0) < 25_000 &&
+      prevInBackground === inBackground &&
+      now - (Number(prev.lastSeenAtMs) || 0) < 20_000 &&
       prev.lastIp === net.ip &&
       prev.geoLabel === nextGeoLabel &&
       prev.lat === nextLat &&
@@ -1073,6 +1078,7 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
         hwKey: hwKey || prev?.hwKey || '',
         gpuChip: gpuChip || prev?.gpuChip || '',
         isOnline: true,
+        inBackground,
         offlineAtMs: 0,
         lastIp: net.ip || prev?.lastIp || '',
         geoLabel: nextGeoLabel,
@@ -1091,6 +1097,9 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
         lastSeenAtMs: now,
         visitCount: Math.max(Number(prev?.visitCount) || 0, Math.min(1_000_000, Math.floor(Number(body.visitCount) || 1))),
         lastBlockedHitAtMs: isBlockedNow ? now : Number(prev?.lastBlockedHitAtMs) || 0,
+        suspiciousAttempts: Math.max(0, Number(prev?.suspiciousAttempts) || 0),
+        suspiciousLastAtMs: Math.max(0, Number(prev?.suspiciousLastAtMs) || 0),
+        suspiciousHistory: Array.isArray(prev?.suspiciousHistory) ? prev.suspiciousHistory.slice(0, 10) : [],
       };
       await writePresenceSessions(bucket, sessions, blockedStore.devices);
     }
@@ -1151,8 +1160,201 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
       blockedDevices: Object.values(blockedStore.devices || {}),
       blockedIps: Object.values(blockedStore.ips || {}),
       pendingCommands: Object.values(blockedStore.commands || {}),
+      honeypotAutoBlock: Boolean(blockedStore.honeypotAutoBlock),
       serverTimeMs: Date.now(),
     });
+  }
+
+  // POST /api/store/presence/honeypot -> Silent intruder radar trap when admin password is entered wrongly
+  if (method === 'POST' && parts.length === 2 && parts[0] === 'presence' && parts[1] === 'honeypot') {
+    const body = await parseJsonBody(request);
+    const deviceId = String(body?.deviceId || getRequestDeviceId(request, reqUrl) || '').trim().toLowerCase();
+    if (!VALID_HEX32_RE.test(deviceId)) {
+      return jsonResponse({ ok: false, error: 'INVALID_DEVICE_ID' }, 400);
+    }
+    const now = Date.now();
+    const net = getClientNetworkMeta(request);
+    const deviceFp = getRequestDeviceFp(request, reqUrl, body);
+    const hwKey = getRequestHwKey(request, reqUrl, body);
+    const gpuChip = getRequestGpuChip(request, reqUrl, body);
+    const platform = body?.platform === 'ios' ? 'ios' : body?.platform === 'android' ? 'android' : 'desktop';
+    const deviceBrandModel = String(body?.deviceBrandModel || '').trim().slice(0, 120);
+    const osVersion = String(body?.osVersion || '').trim().slice(0, 48);
+    const browser = String(body?.browser || '').trim().slice(0, 64);
+    const screen = String(body?.screen || '').trim().slice(0, 32);
+    const attemptedRole = body?.attemptedRole === 'program_admin' ? 'program_admin' : 'admin';
+    const attemptedIdLast4 = String(body?.attemptedIdLast4 || '').replace(/[^0-9]/g, '').slice(-4);
+
+    const [sessionStore, blockedStore] = await Promise.all([
+      readPresenceSessions(bucket),
+      readBlockedDevices(bucket, true),
+    ]);
+    const sessions = sessionStore.sessions || {};
+    const prev = sessions[deviceId] || null;
+
+    const prevHistory = Array.isArray(prev?.suspiciousHistory) ? prev.suspiciousHistory : [];
+    const nextAttempts = Math.max(0, Number(prev?.suspiciousAttempts) || 0) + 1;
+    const entry = {
+      role: attemptedRole,
+      idLast4: attemptedIdLast4,
+      ip: net.ip || prev?.lastIp || '',
+      geoLabel: net.geoLabel || prev?.geoLabel || '',
+      device: deviceBrandModel || prev?.deviceBrandModel || '',
+      browser: browser || prev?.browser || '',
+      atMs: now,
+    };
+    const nextHistory = [entry, ...prevHistory].slice(0, 10);
+
+    const prevIpHistory = Array.isArray(prev?.ipHistory) ? prev.ipHistory : [];
+    let ipHistory = prevIpHistory.slice(0, 5);
+    if (net.ip) {
+      const restIps = ipHistory.filter((item) => item && item.ip !== net.ip);
+      ipHistory = [
+        {
+          ip: net.ip,
+          geoLabel: net.geoLabel,
+          region: net.region,
+          postalCode: net.postalCode,
+          timezone: net.timezone,
+          lat: net.lat,
+          lon: net.lon,
+          isp: net.isp,
+          asn: net.asn,
+          lastSeenAtMs: now,
+        },
+        ...restIps,
+      ].slice(0, 5);
+    }
+
+    sessions[deviceId] = {
+      id: deviceId,
+      personKey: prev?.personKey || `d_${deviceId.slice(0, 24)}`,
+      role: prev?.role || 'guest',
+      studentHash: prev?.studentHash || '',
+      studentName: prev?.studentName || '',
+      maskedId: prev?.maskedId || '',
+      last4: prev?.last4 || '',
+      prog: prev?.prog || '',
+      mbu: prev?.mbu || '',
+      lab: prev?.lab || '',
+      platform: prev?.platform || platform,
+      deviceBrandModel: deviceBrandModel || prev?.deviceBrandModel || '',
+      osVersion: osVersion || prev?.osVersion || '',
+      browser: browser || prev?.browser || '',
+      pwa: Boolean(prev?.pwa),
+      screen: screen || prev?.screen || '',
+      lang: prev?.lang || 'tr',
+      tab: prev?.tab || 'other',
+      deviceFp: deviceFp || prev?.deviceFp || '',
+      hwKey: hwKey || prev?.hwKey || '',
+      gpuChip: gpuChip || prev?.gpuChip || '',
+      isOnline: prev?.isOnline !== false,
+      inBackground: Boolean(prev?.inBackground),
+      offlineAtMs: Number(prev?.offlineAtMs) || 0,
+      lastIp: net.ip || prev?.lastIp || '',
+      geoLabel: net.geoLabel || prev?.geoLabel || '',
+      region: net.region || prev?.region || '',
+      postalCode: net.postalCode || prev?.postalCode || '',
+      timezone: net.timezone || prev?.timezone || '',
+      lat: net.lat !== null ? net.lat : (prev?.lat ?? null),
+      lon: net.lon !== null ? net.lon : (prev?.lon ?? null),
+      isp: net.isp || prev?.isp || '',
+      asn: net.asn || prev?.asn || '',
+      ipHistory,
+      recentLogins: Array.isArray(prev?.recentLogins) ? prev.recentLogins : [],
+      userAgent: net.ua || prev?.userAgent || '',
+      firstSeenAtMs: Number(prev?.firstSeenAtMs) || now,
+      sessionStartedAtMs: Number(prev?.sessionStartedAtMs) || now,
+      lastSeenAtMs: now,
+      visitCount: Math.max(1, Number(prev?.visitCount) || 1),
+      lastBlockedHitAtMs: Number(prev?.lastBlockedHitAtMs) || 0,
+      suspiciousAttempts: nextAttempts,
+      suspiciousLastAtMs: now,
+      suspiciousHistory: nextHistory,
+    };
+    await writePresenceSessions(bucket, sessions, blockedStore.devices);
+
+    let autoBlockedNow = false;
+    let blockInfo = null;
+    if (blockedStore.honeypotAutoBlock && nextAttempts >= 3 && !(await verifySecret(request, env))) {
+      const knownIps = Array.from(new Set([net.ip, prev?.lastIp].filter((x) => VALID_IP_RE.test(String(x || ''))))).slice(0, 8);
+      blockedStore.devices[deviceId] = {
+        deviceId,
+        deviceLabel: (deviceBrandModel || prev?.deviceBrandModel || 'Şüpheli Cihaz').slice(0, 120),
+        lastStudentName: String(prev?.studentName || prev?.recentLogins?.[0]?.studentName || '').slice(0, 100),
+        lastMaskedId: String(prev?.maskedId || prev?.recentLogins?.[0]?.maskedId || '').slice(0, 32),
+        lastIp: net.ip || prev?.lastIp || '',
+        knownIps,
+        deviceFp: deviceFp || prev?.deviceFp || '',
+        hwKey: hwKey || prev?.hwKey || '',
+        gpuChip: gpuChip || prev?.gpuChip || '',
+        platform: prev?.platform || platform,
+        city: String(net.geoLabel || prev?.geoLabel || '').split(',')[0].trim(),
+        asn: net.asn || prev?.asn || '',
+        timezone: net.timezone || prev?.timezone || '',
+        incognitoGuard: true,
+        reason: 'Yönetici girişinde ardışık hatalı şifre denemesi (Otomatik Tuzak Engeli)',
+        untilMs: 0,
+        blockedAtMs: now,
+        blockedBy: 'Tuzak Radar',
+        linkedIp: '',
+      };
+      await writeBlockedDevices(bucket, blockedStore);
+      autoBlockedNow = true;
+      blockInfo = {
+        scope: 'device',
+        deviceId,
+        reason: blockedStore.devices[deviceId].reason,
+        untilMs: 0,
+        blockedAtMs: now,
+      };
+    }
+
+    return jsonResponse({
+      ok: true,
+      attempts: nextAttempts,
+      flagged: nextAttempts >= 3,
+      blocked: autoBlockedNow,
+      blockInfo,
+    });
+  }
+
+  // POST /api/store/presence/honeypot-admin -> Admin-only toggle auto-block or clear suspicious alert on a device
+  if (method === 'POST' && parts.length === 2 && parts[0] === 'presence' && parts[1] === 'honeypot-admin') {
+    if (!(await verifySecret(request, env))) {
+      return jsonResponse({ ok: false, error: 'UNAUTHORIZED' }, 401);
+    }
+    const body = await parseJsonBody(request);
+    if (!body) return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
+    const action = String(body.action || '').trim();
+    if (action === 'set_auto_block') {
+      const blockedStore = await readBlockedDevices(bucket, true);
+      blockedStore.honeypotAutoBlock = Boolean(body.enabled);
+      const saved = await writeBlockedDevices(bucket, blockedStore);
+      return jsonResponse({ ok: true, honeypotAutoBlock: Boolean(saved.honeypotAutoBlock) });
+    }
+    if (action === 'clear_device_alert') {
+      const deviceId = String(body.deviceId || '').trim().toLowerCase();
+      if (!VALID_HEX32_RE.test(deviceId)) {
+        return jsonResponse({ ok: false, error: 'INVALID_DEVICE_ID' }, 400);
+      }
+      const [sessionStore, blockedStore] = await Promise.all([
+        readPresenceSessions(bucket),
+        readBlockedDevices(bucket),
+      ]);
+      const sessions = sessionStore.sessions || {};
+      if (sessions[deviceId]) {
+        sessions[deviceId] = {
+          ...sessions[deviceId],
+          suspiciousAttempts: 0,
+          suspiciousLastAtMs: 0,
+          suspiciousHistory: [],
+        };
+        await writePresenceSessions(bucket, sessions, blockedStore.devices);
+      }
+      return jsonResponse({ ok: true });
+    }
+    return jsonResponse({ ok: false, error: 'INVALID_ACTION' }, 400);
   }
 
   // POST /api/store/presence/command -> Admin-only queue live remote command (logout / reload / alert) for a single device

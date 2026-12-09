@@ -36,6 +36,16 @@ export interface SessionIpEntry {
   lastSeenAtMs: number;
 }
 
+export interface HoneypotEventEntry {
+  role: 'admin' | 'program_admin';
+  idLast4: string;
+  ip: string;
+  geoLabel: string;
+  device: string;
+  browser: string;
+  atMs: number;
+}
+
 export interface AppVisitorDoc {
   id: string;
   personKey: string;
@@ -59,6 +69,7 @@ export interface AppVisitorDoc {
   hwKey: string;
   gpuChip: string;
   isOnline: boolean;
+  inBackground: boolean;
   offlineAtMs: number;
   lastIp: string;
   geoLabel: string;
@@ -77,6 +88,9 @@ export interface AppVisitorDoc {
   lastSeenAtMs: number;
   visitCount: number;
   lastBlockedHitAtMs: number;
+  suspiciousAttempts: number;
+  suspiciousLastAtMs: number;
+  suspiciousHistory: HoneypotEventEntry[];
 }
 
 export interface BlockedDeviceRule {
@@ -139,6 +153,8 @@ export interface VisitorAnalyticsSummary {
   total30dGuests: number;
   recentActiveVisitors: AppVisitorDoc[];
   allVisitors: AppVisitorDoc[];
+  suspiciousVisitors: AppVisitorDoc[];
+  honeypotAutoBlock: boolean;
   blockedDevices: BlockedDeviceRule[];
   blockedIps: BlockedIpRule[];
   pendingCommands: RemoteDeviceCommand[];
@@ -159,15 +175,17 @@ const VISITOR_SESSION_COUNTED_KEY = 'inonu_visitor_session_counted_v1';
 const VISITOR_LAST_BEAT_LS_KEY = 'inonu_visitor_last_beat_v1';
 const HANDLED_REMOTE_CMDS_LS_KEY = 'inonu_handled_remote_cmds_v1';
 
-export const ACTIVE_PRESENCE_WINDOW_MS = 90_000; // 90 seconds fallback if close beacon wasn't delivered
-const HEARTBEAT_INTERVAL_MS = 30_000; // 30 seconds while visible
-const COMMAND_POLL_INTERVAL_MS = 3_200; // <= 5s remote kill-switch & block check while visible
-const MIN_BEAT_GAP_SAME_SIG_MS = 25_000;
+export const ACTIVE_PRESENCE_WINDOW_MS = 60_000; // 1 minute max stale window if killed without leave beacon
+const HEARTBEAT_INTERVAL_MS = 25_000; // 25 seconds heartbeat (active even in background while timers run)
+const COMMAND_POLL_INTERVAL_MS = 3_200; // <= 5s remote kill-switch & block check
+const MIN_BEAT_GAP_SAME_SIG_MS = 20_000;
 const MIN_BEAT_GAP_SIG_CHANGE_MS = 3_000;
 const ADMIN_POLL_INTERVAL_MS = 5_000;
 
 let presenceInitialized = false;
 let currentPresenceOnline = true;
+let currentPageUnloading = false;
+let backgroundBeatTimer: number | null = null;
 let lastExitBeaconAtMs = 0;
 let cachedPersonHashInput = '';
 let cachedDerivedPersonKey = '';
@@ -219,6 +237,8 @@ function createEmptySummary(): VisitorAnalyticsSummary {
     total30dGuests: 0,
     recentActiveVisitors: [],
     allVisitors: [],
+    suspiciousVisitors: [],
+    honeypotAutoBlock: false,
     blockedDevices: [],
     blockedIps: [],
     pendingCommands: [],
@@ -556,6 +576,11 @@ async function ensureAnalyticsStoreExists(forceCreate = false): Promise<boolean>
 export function sendVisitorLeaveBeacon(reason = 'leave'): void {
   if (typeof window === 'undefined') return;
   const now = Date.now();
+  currentPageUnloading = true;
+  if (backgroundBeatTimer !== null) {
+    window.clearTimeout(backgroundBeatTimer);
+    backgroundBeatTimer = null;
+  }
   if (!currentPresenceOnline && now - lastExitBeaconAtMs < 1_200) return;
   currentPresenceOnline = false;
   lastExitBeaconAtMs = now;
@@ -615,7 +640,7 @@ export function sendVisitorLeaveBeacon(reason = 'leave'): void {
 export async function sendVisitorHeartbeat(forceSigChange = false, forceOnlineReturn = false): Promise<void> {
   if (typeof window === 'undefined') return;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+  if (currentPageUnloading) return;
 
   const bridge = getBridge();
   if (!bridge) return;
@@ -644,12 +669,13 @@ export async function sendVisitorHeartbeat(forceSigChange = false, forceOnlineRe
   const studentName = String(session?.name || '').trim();
   const last4 = String(session?.last4 || '').trim();
   const maskedId = last4 ? `•••••••${last4}` : '';
+  const inBackground = typeof document !== 'undefined' && document.visibilityState === 'hidden';
 
   const identitySig = `${studentHash}|${studentName}|${role}`;
   const identityChanged = cachedLastIdentitySig !== '' && cachedLastIdentitySig !== identitySig;
   cachedLastIdentitySig = identitySig;
 
-  const sig = `${personKey}|${studentHash}|${studentName}|${prog}|${role}|${mbu}|${lab}|${tab}|${lang}|${dev.deviceBrandModel}`;
+  const sig = `${personKey}|${studentHash}|${studentName}|${prog}|${role}|${mbu}|${lab}|${tab}|${lang}|${dev.deviceBrandModel}|${inBackground ? 'bg' : 'fg'}`;
   const now = Date.now();
   const storedBeat = readCrossTabLastBeat();
   const isFirstBeatInPage = lastWriteAtMs === 0;
@@ -706,6 +732,7 @@ export async function sendVisitorHeartbeat(forceSigChange = false, forceOnlineRe
     hwKey,
     gpuChip,
     isOnline: true,
+    inBackground,
     lang,
     tab,
     firstSeenAtMs: getFirstSeenAtMs(),
@@ -1012,23 +1039,36 @@ export function initPresenceAnalytics(): void {
 
   if (heartbeatTimer !== null) window.clearInterval(heartbeatTimer);
   heartbeatTimer = window.setInterval(() => {
-    if (document.visibilityState === 'visible') {
+    if (!currentPageUnloading) {
       void sendVisitorHeartbeat(false);
     }
   }, HEARTBEAT_INTERVAL_MS);
 
   if (commandPollTimer !== null) window.clearInterval(commandPollTimer);
   commandPollTimer = window.setInterval(() => {
-    if (document.visibilityState === 'visible') {
+    if (document.visibilityState === 'visible' && !currentPageUnloading) {
       void pollStatusAndRemoteCommands();
     }
   }, COMMAND_POLL_INTERVAL_MS);
 
+  // Keeping the app open in background MUST NOT drop it from Active sessions; only actual page unload/exit sends leave!
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
-      sendVisitorLeaveBeacon('hidden');
+      if (backgroundBeatTimer !== null) window.clearTimeout(backgroundBeatTimer);
+      backgroundBeatTimer = window.setTimeout(() => {
+        backgroundBeatTimer = null;
+        if (!currentPageUnloading && document.visibilityState === 'hidden') {
+          void sendVisitorHeartbeat(true, false);
+        }
+      }, 450);
     } else if (document.visibilityState === 'visible') {
-      void sendVisitorHeartbeat(false, true);
+      currentPageUnloading = false;
+      if (backgroundBeatTimer !== null) {
+        window.clearTimeout(backgroundBeatTimer);
+        backgroundBeatTimer = null;
+      }
+      void sendVisitorHeartbeat(true, true);
+      void pollStatusAndRemoteCommands();
     }
   });
 
@@ -1041,6 +1081,7 @@ export function initPresenceAnalytics(): void {
   });
 
   window.addEventListener('pageshow', () => {
+    currentPageUnloading = false;
     if (typeof document === 'undefined' || document.visibilityState === 'visible') {
       void sendVisitorHeartbeat(false, true);
     }
@@ -1143,6 +1184,21 @@ function normalizeMemberVisitor(raw: Record<string, unknown>): AppVisitorDoc | n
   const topLon = parseOptCoord(raw.lon, 180);
   const hasTopCoords = topLat !== null && topLon !== null && (topLat !== 0 || topLon !== 0);
 
+    const suspiciousHistory: HoneypotEventEntry[] = Array.isArray(raw.suspiciousHistory)
+      ? raw.suspiciousHistory
+          .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
+          .map((x) => ({
+            role: x.role === 'program_admin' ? ('program_admin' as const) : ('admin' as const),
+            idLast4: String(x.idLast4 || '').slice(-4),
+            ip: String(x.ip || '').trim().slice(0, 64),
+            geoLabel: String(x.geoLabel || '').trim().slice(0, 120),
+            device: String(x.device || '').trim().slice(0, 120),
+            browser: String(x.browser || '').trim().slice(0, 64),
+            atMs: Math.max(0, Math.floor(Number(x.atMs) || 0)),
+          }))
+          .slice(0, 10)
+      : [];
+
   return {
     id,
     personKey: validPersonKey,
@@ -1166,6 +1222,7 @@ function normalizeMemberVisitor(raw: Record<string, unknown>): AppVisitorDoc | n
     hwKey: String(raw.hwKey || '').trim().slice(0, 32),
     gpuChip: String(raw.gpuChip || '').trim().slice(0, 32),
     isOnline: raw.isOnline !== false,
+    inBackground: Boolean(raw.inBackground),
     offlineAtMs: Math.max(0, Math.floor(Number(raw.offlineAtMs) || 0)),
     lastIp: String(raw.lastIp || '').trim().slice(0, 64),
     geoLabel: String(raw.geoLabel || '').trim().slice(0, 120),
@@ -1184,6 +1241,9 @@ function normalizeMemberVisitor(raw: Record<string, unknown>): AppVisitorDoc | n
     lastSeenAtMs,
     visitCount,
     lastBlockedHitAtMs: Math.max(0, Math.floor(Number(raw.lastBlockedHitAtMs) || 0)),
+    suspiciousAttempts: Math.max(0, Math.floor(Number(raw.suspiciousAttempts) || 0)),
+    suspiciousLastAtMs: Math.max(0, Math.floor(Number(raw.suspiciousLastAtMs) || 0)),
+    suspiciousHistory,
   };
 }
 
@@ -1258,6 +1318,7 @@ function computeSummaryFromVisitors(
   blockedIps: BlockedIpRule[],
   pendingCommands: RemoteDeviceCommand[] = [],
   nowMs = Date.now(),
+  honeypotAutoBlock = false,
 ): VisitorAnalyticsSummary {
   const activeCutoff = nowMs - ACTIVE_PRESENCE_WINDOW_MS;
   const trOffsetMs = 3 * 60 * 60 * 1000;
@@ -1339,6 +1400,10 @@ function computeSummaryFromVisitors(
     if (dev.pwa) total30dByPlatform.pwa += 1;
   }
 
+  const suspiciousVisitors = sorted
+    .filter((v) => v.suspiciousAttempts > 0)
+    .sort((a, b) => (b.suspiciousLastAtMs || b.lastSeenAtMs) - (a.suspiciousLastAtMs || a.lastSeenAtMs));
+
   return {
     fetchedAtMs: nowMs,
     activeWindowMs: ACTIVE_PRESENCE_WINDOW_MS,
@@ -1362,6 +1427,8 @@ function computeSummaryFromVisitors(
     total30dGuests,
     recentActiveVisitors: activeDevices,
     allVisitors: sorted,
+    suspiciousVisitors,
+    honeypotAutoBlock,
     blockedDevices,
     blockedIps,
     pendingCommands,
@@ -1409,6 +1476,7 @@ export async function refreshAdminAnalytics(force = false): Promise<VisitorAnaly
       blockedDevices?: Record<string, unknown>[];
       blockedIps?: Record<string, unknown>[];
       pendingCommands?: Record<string, unknown>[];
+      honeypotAutoBlock?: boolean;
       serverTimeMs?: number;
     }>('presence/admin', {
       method: 'GET',
@@ -1434,6 +1502,7 @@ export async function refreshAdminAnalytics(force = false): Promise<VisitorAnaly
         bIps,
         pCmds,
         Number(adminRes.data.serverTimeMs) || Date.now(),
+        Boolean(adminRes.data.honeypotAutoBlock),
       );
       adminLastFetchAtMs = Date.now();
       adminError = null;
@@ -1621,6 +1690,67 @@ export async function sendRemoteDeviceCommand(input: {
     return { ok: false, error: 'Yönetici doğrulaması başarısız.' };
   }
   return { ok: false, error: res.data?.error || 'Uzaktan komut gönderilemedi.' };
+}
+
+export async function reportHoneypotAttempt(input: {
+  attemptedRole: 'admin' | 'program_admin';
+  attemptedIdLast4?: string;
+}): Promise<void> {
+  if (typeof window === 'undefined') return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  try {
+    const visitorId = getLocalVisitorDeviceId();
+    if (!visitorId) return;
+    const dev = await detectDeviceDetails();
+    await cfStoreRequest('presence/honeypot', {
+      method: 'POST',
+      body: {
+        deviceId: visitorId,
+        fp: dev.deviceFp,
+        hwKey: getLocalCrossBrowserHardwareKey(),
+        gpuChip: getLocalGpuChip(),
+        platform: dev.platform,
+        deviceBrandModel: dev.deviceBrandModel,
+        osVersion: dev.osVersion,
+        browser: dev.browser,
+        screen: dev.screen,
+        attemptedRole: input.attemptedRole,
+        attemptedIdLast4: String(input.attemptedIdLast4 || '').slice(-4),
+      },
+      timeoutMs: 8_000,
+      silentNotFound: true,
+    });
+  } catch {
+    // Silent trap
+  }
+}
+
+export async function manageHoneypotAdmin(
+  input: { action: 'set_auto_block'; enabled: boolean } | { action: 'clear_device_alert'; deviceId: string },
+): Promise<{ ok: boolean; honeypotAutoBlock?: boolean; error?: string }> {
+  const bridge = getBridge();
+  if (!bridge?.isAdmin()) {
+    return { ok: false, error: 'Bu işlem için Yönetici yetkisi gerekiyor.' };
+  }
+  const res = await cfStoreRequest<{ ok?: boolean; honeypotAutoBlock?: boolean; error?: string }>(
+    'presence/honeypot-admin',
+    {
+      method: 'POST',
+      body: input,
+      admin: true,
+      timeoutMs: 8_000,
+      silentNotFound: true,
+    },
+  );
+  if (res.ok) {
+    workerPresenceSupported = true;
+    await refreshAdminAnalytics(true);
+    return { ok: true, honeypotAutoBlock: Boolean(res.data?.honeypotAutoBlock) };
+  }
+  if (res.status === 404) {
+    return { ok: false, error: 'Tuzak Radar ayarları için güncel Worker kodunu yayınlayın.' };
+  }
+  return { ok: false, error: res.data?.error || 'Tuzak ayarı güncellenemedi.' };
 }
 
 export async function deleteSessionHistoryItem(deviceId: string): Promise<{ ok: boolean; error?: string }> {

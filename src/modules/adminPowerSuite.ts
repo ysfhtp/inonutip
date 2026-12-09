@@ -22,6 +22,7 @@ import {
   deleteSessionHistoryItem,
   fetchLiveActiveBadgeCount,
   manageDeviceOrIpBlock,
+  manageHoneypotAdmin,
   refreshAdminAnalytics,
   sendRemoteDeviceCommand,
   startAdminAnalyticsMonitor,
@@ -31,6 +32,7 @@ import {
   type RemoteDeviceCommand,
   type VisitorAnalyticsSummary,
 } from './presenceAnalytics.ts';
+import { inspectPdfFileForCanary, type CanaryInspectionResult } from './pdfCanary.ts';
 import { disposeGoogleLocationMap, renderGoogleLocationMap } from './googleMapsViewer.ts';
 
 let runtimeInitialized = false;
@@ -458,22 +460,79 @@ export function initAdminPowerSuiteUI(): void {
     </div>
 
     <!-- PANE: AKTİF & GEÇMİŞ OTURUMLAR + CİHAZ / IP ENGELLEME (YÖNETİCİ ONLY) -->
-    <div id="adminPaneExtrasAnalytics" class="hidden space-y-4">
-      <div class="admin-glass-section p-3.5 sm:p-4 flex items-center justify-between gap-3 flex-wrap">
-        <div class="min-w-0">
-          <div class="flex items-center gap-2">
-            <span class="relative flex h-2.5 w-2.5 shrink-0">
-              <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-              <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
-            </span>
-            <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">Aktif &amp; Geçmiş Oturumlar</h4>
+    <div id="adminPaneExtrasAnalytics" class="hidden space-y-3.5">
+      <!-- KOMPAKT CANLI ÖZET KARTI (ÜST ÜSTE BİNMESİN DİYE TEK KARTTA) -->
+      <div class="admin-glass-section p-3.5 space-y-3">
+        <div class="flex items-center justify-between gap-2.5">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <span class="relative flex h-2.5 w-2.5 shrink-0">
+                <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
+              </span>
+              <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">Aktif &amp; Geçmiş Oturumlar</h4>
+            </div>
+            <p id="lblAnalyticsLastSync" class="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums truncate">Canlı takip hazırlanıyor...</p>
           </div>
-          <p id="lblAnalyticsSub" class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Anlık kullanıcılar, geçmiş oturumlar, cihaz/IP detayları ve cihaz erişim engeli</p>
+          <button id="btnAnalyticsRefresh" type="button" class="ios-press ios-pill-control min-h-[32px] px-3 py-1 rounded-full text-[11px] font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5 shrink-0">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+            <span>Yenile</span>
+          </button>
         </div>
-        <button id="btnAnalyticsRefresh" type="button" class="ios-press ios-pill-control min-h-[34px] px-3 py-1.5 rounded-full text-xs font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5 shrink-0">
-          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
-          <span>Yenile</span>
-        </button>
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div class="ios-pill-control rounded-2xl px-3 py-2 space-y-0.5">
+            <span class="block text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">Anlık Aktif</span>
+            <div class="flex items-baseline gap-1">
+              <span id="statAnalyticsActivePeople" class="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white tabular-nums">—</span>
+              <span class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">kişi</span>
+            </div>
+            <p id="statAnalyticsActiveDevices" class="text-[10px] text-slate-500 dark:text-slate-400 tabular-nums truncate">— cihaz</p>
+          </div>
+
+          <div class="ios-pill-control rounded-2xl px-3 py-2 space-y-0.5">
+            <span class="block text-[10px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-400">Bugün</span>
+            <div class="flex items-baseline gap-1">
+              <span id="statAnalyticsTodayPeople" class="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white tabular-nums">—</span>
+              <span class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">kişi</span>
+            </div>
+            <p id="statAnalyticsTodayDevices" class="text-[10px] text-slate-500 dark:text-slate-400 tabular-nums truncate">— cihaz</p>
+          </div>
+
+          <div class="ios-pill-control rounded-2xl px-3 py-2 space-y-0.5">
+            <span class="block text-[10px] font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-400">Son 7 Gün</span>
+            <div class="flex items-baseline gap-1">
+              <span id="statAnalytics7dPeople" class="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white tabular-nums">—</span>
+              <span class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">kişi</span>
+            </div>
+            <p id="statAnalytics24hPeople" class="text-[10px] text-slate-500 dark:text-slate-400 tabular-nums truncate">24 sa: —</p>
+          </div>
+
+          <div class="ios-pill-control rounded-2xl px-3 py-2 space-y-0.5">
+            <span class="block text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400">Toplam</span>
+            <div class="flex items-baseline gap-1">
+              <span id="statAnalyticsTotalDevices" class="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white tabular-nums">—</span>
+              <span class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">cihaz</span>
+            </div>
+            <p id="statAnalytics30dPeople" class="text-[10px] text-slate-500 dark:text-slate-400 tabular-nums truncate">30 gün: —</p>
+          </div>
+        </div>
+
+        <!-- Katlanabilir Dağılım & Cihaz Özeti -->
+        <div class="pt-1.5 border-t border-slate-200/60 dark:border-slate-800/75">
+          <button id="btnAnalyticsToggleBreakdown" type="button" aria-expanded="false" class="w-full py-1 flex items-center justify-between gap-2 text-left">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="text-[11px] font-bold text-slate-700 dark:text-slate-200 shrink-0">Dağılım Özeti</span>
+              <span id="lblAnalyticsBreakdownPreview" class="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 truncate tabular-nums">TR · EN · iOS · Android · PWA</span>
+            </div>
+            <svg class="analytics-chevron w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+          </button>
+          <div id="adminAnalyticsBreakdownWrap" class="admin-collapse-panel is-collapsed" aria-hidden="true">
+            <div class="admin-collapse-inner">
+              <div id="adminAnalyticsBreakdown" class="pt-2.5 space-y-3"></div>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div id="adminAnalyticsWorkerHint" class="hidden rounded-2xl bg-amber-500/12 border border-amber-500/30 px-3.5 py-2.5 text-[11px] font-medium text-amber-800 dark:text-amber-300 leading-relaxed">
@@ -482,53 +541,8 @@ export function initAdminPowerSuiteUI(): void {
 
       <div id="adminAnalyticsError" class="hidden rounded-2xl bg-rose-500/12 border border-rose-500/30 px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:text-rose-300"></div>
 
-      <div class="grid grid-cols-2 gap-2.5">
-        <div class="admin-glass-section p-3.5 space-y-1">
-          <span class="text-[10.5px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">Anlık Aktif</span>
-          <div class="flex items-baseline gap-1.5">
-            <span id="statAnalyticsActivePeople" class="text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums">—</span>
-            <span class="text-xs font-semibold text-slate-500 dark:text-slate-400">kişi</span>
-          </div>
-          <p id="statAnalyticsActiveDevices" class="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">— cihaz · anlık çevrimiçi</p>
-        </div>
-
-        <div class="admin-glass-section p-3.5 space-y-1">
-          <span class="text-[10.5px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-400">Bugün Farklı</span>
-          <div class="flex items-baseline gap-1.5">
-            <span id="statAnalyticsTodayPeople" class="text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums">—</span>
-            <span class="text-xs font-semibold text-slate-500 dark:text-slate-400">kişi</span>
-          </div>
-          <p id="statAnalyticsTodayDevices" class="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">— cihaz · 00:00'dan beri</p>
-        </div>
-
-        <div class="admin-glass-section p-3.5 space-y-1">
-          <span class="text-[10.5px] font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-400">Son 7 Gün Farklı</span>
-          <div class="flex items-baseline gap-1.5">
-            <span id="statAnalytics7dPeople" class="text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums">—</span>
-            <span class="text-xs font-semibold text-slate-500 dark:text-slate-400">kişi</span>
-          </div>
-          <p id="statAnalytics24hPeople" class="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">Son 24 sa: — kişi</p>
-        </div>
-
-        <div class="admin-glass-section p-3.5 space-y-1">
-          <span class="text-[10.5px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400">Toplam Cihaz</span>
-          <div class="flex items-baseline gap-1.5">
-            <span id="statAnalyticsTotalDevices" class="text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums">—</span>
-            <span class="text-xs font-semibold text-slate-500 dark:text-slate-400">cihaz</span>
-          </div>
-          <p id="statAnalytics30dPeople" class="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">Son 30 gün: — farklı kişi</p>
-        </div>
-      </div>
-
-      <div id="adminAnalyticsBreakdown" class="admin-glass-section p-3.5 sm:p-4 space-y-3"></div>
-
-      <!-- SESSIONS TABS + SEARCH + INLINE BLOCK SHEET -->
+      <!-- ANA ODAK: OTURUMLAR & CİHAZ LİSTESİ (HEMEN GÖRÜNÜR) -->
       <div class="space-y-2.5">
-        <div class="flex items-center justify-between gap-2 px-1">
-          <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Oturumlar &amp; Cihaz Yönetimi</span>
-          <span id="lblAnalyticsLastSync" class="text-[10.5px] text-slate-400 tabular-nums"></span>
-        </div>
-
         <div id="adminAnalyticsSubBar" class="segmented-pill-bar ios-pill-control p-1 rounded-2xl grid grid-cols-3 gap-1 items-center text-[11px] sm:text-xs" role="tablist" aria-label="Oturum Görünümü">
           <div id="adminAnalyticsSubIndicator" class="segmented-pill-indicator !rounded-xl"></div>
           <button type="button" data-analytics-subtab="active" class="py-2 px-2 rounded-xl font-semibold text-slate-900 dark:text-white transition-colors truncate">Aktif (0)</button>
@@ -536,70 +550,11 @@ export function initAdminPowerSuiteUI(): void {
           <button type="button" data-analytics-subtab="blocked" class="py-2 px-2 rounded-xl font-medium text-slate-600 dark:text-slate-300 transition-colors truncate">Engelli (0)</button>
         </div>
 
-        <div id="adminAnalyticsFilterRow" class="flex items-center gap-1.5">
-          <input id="inpAnalyticsSessionSearch" type="search" autocomplete="off" placeholder="İsim, okul no, telefon, IP veya konum ara..." class="flex-1 min-w-0 ios-pill-control rounded-2xl px-3.5 py-2 text-xs font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40" />
-          <button id="btnAnalyticsOnlyStudents" type="button" class="ios-press px-3 py-2 rounded-2xl ios-pill-control text-[11px] font-bold text-slate-600 dark:text-slate-300 shrink-0 transition">Giriş Yapanlar</button>
-        </div>
-
-        <!-- Inline Live Remote Intervention Composer (<=5s Kill-Switch) -->
-        <div id="adminAnalyticsCommandSheet" class="hidden admin-glass-section p-3.5 space-y-3 border border-amber-500/35">
-          <div class="flex items-start justify-between gap-2">
-            <div class="min-w-0">
-              <span class="text-[10.5px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">Canlı Uzaktan Müdahale (≤ 5 sn)</span>
-              <p id="lblAnalyticsCommandTarget" class="text-xs font-bold text-slate-900 dark:text-white truncate mt-0.5"></p>
-              <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">Seçili çevrimiçi cihaza en geç 5 saniye içinde uygulanacak anlık komut gönderir.</p>
-            </div>
-            <button id="btnAnalyticsCommandCancel" type="button" class="text-xs font-semibold text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 shrink-0">Kapat</button>
-          </div>
-
-          <div class="grid grid-cols-2 gap-2">
-            <button id="btnAnalyticsCmdLogout" type="button" class="ios-press px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs font-bold flex items-center justify-center gap-1.5 transition">
-              <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
-              <span>Oturumu Düşür</span>
-            </button>
-            <button id="btnAnalyticsCmdReload" type="button" class="ios-press px-3 py-2 rounded-xl analytics-accent-chip text-xs font-bold flex items-center justify-center gap-1.5 transition">
-              <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
-              <span>Zorla Yenile</span>
-            </button>
-          </div>
-
-          <div class="pt-2 border-t border-slate-200/60 dark:border-slate-800/75 space-y-2">
-            <span class="block text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Ekrana Anlık Uyarı Mesajı Fırlat</span>
-            <input id="inpAnalyticsCmdTitle" type="text" maxlength="100" autocomplete="off" placeholder="Uyarı başlığı (örn. Yönetici Uyarısı)" class="w-full ios-pill-control rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 dark:text-white placeholder:text-slate-400" />
-            <textarea id="inpAnalyticsCmdMsg" rows="2" maxlength="400" autocomplete="off" placeholder="Cihaz ekranında tam ortada görünecek mesajı yazın..." class="w-full ios-pill-control rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white placeholder:text-slate-400"></textarea>
-            <div class="flex justify-end">
-              <button id="btnAnalyticsCmdAlert" type="button" class="ios-press px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-sm transition">Uyarı Mesajı Fırlat</button>
-            </div>
-          </div>
-        </div>
-
-        <!-- Inline Non-Account Device Block Composer -->
-        <div id="adminAnalyticsBlockSheet" class="hidden admin-glass-section p-3.5 space-y-2.5 border border-rose-500/35">
-          <div class="flex items-start justify-between gap-2">
-            <div class="min-w-0">
-              <span class="text-[10.5px] font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400">Cihaz Erişimini Engelle</span>
-              <p id="lblAnalyticsBlockTarget" class="text-xs font-bold text-slate-900 dark:text-white truncate mt-0.5"></p>
-              <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">Yalnızca seçilen telefon/cihaz engellenir; öğrenci numarası başka cihazlardan bağlanmaya devam edebilir.</p>
-            </div>
-            <button id="btnAnalyticsBlockCancel" type="button" class="text-xs font-semibold text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 shrink-0">Kapat</button>
-          </div>
-          <input id="inpAnalyticsBlockReason" type="text" maxlength="240" autocomplete="off" placeholder="Engelleme sebebi (isteğe bağlı — cihaz ekranında görünür)" class="w-full ios-pill-control rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white placeholder:text-slate-400" />
-          <div class="flex items-center gap-1.5 flex-wrap">
-            <span class="text-[10.5px] font-bold text-slate-500 dark:text-slate-400 mr-1">Süre:</span>
-            <button type="button" data-dev-block-dur="24h" class="ios-press px-2.5 py-1 rounded-full ios-pill-control text-[11px] font-semibold text-slate-700 dark:text-slate-200">24 Saat</button>
-            <button type="button" data-dev-block-dur="7d" class="ios-press px-2.5 py-1 rounded-full ios-pill-control text-[11px] font-semibold text-slate-700 dark:text-slate-200">7 Gün</button>
-            <button type="button" data-dev-block-dur="forever" class="ios-press px-2.5 py-1 rounded-full ios-pill-control text-[11px] font-semibold text-rose-600 dark:text-rose-400">Süresiz</button>
-          </div>
-          <label id="wrapAnalyticsIncognitoGuard" class="flex items-center gap-2 text-[11px] font-medium text-slate-700 dark:text-slate-300 cursor-pointer select-none">
-            <input id="chkAnalyticsIncognitoGuard" type="checkbox" checked class="rounded border-slate-300 text-rose-600 focus:ring-rose-500" />
-            <span>Çapraz tarayıcı &amp; gizli sekme koruması (Farklı tarayıcı ve gizli sekmeyi engelle)</span>
-          </label>
-          <label id="wrapAnalyticsAlsoBlockIp" class="hidden flex items-center gap-2 text-[11px] font-medium text-slate-700 dark:text-slate-300 cursor-pointer select-none">
-            <input id="chkAnalyticsAlsoBlockIp" type="checkbox" class="rounded border-slate-300 text-rose-600 focus:ring-rose-500" />
-            <span id="lblAnalyticsAlsoBlockIp">Bu cihazın IP adresini de engelle</span>
-          </label>
-          <div class="flex items-center justify-end gap-2 pt-1">
-            <button id="btnAnalyticsBlockSubmit" type="button" class="ios-press px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm">Cihazı Engelle</button>
+        <div id="adminAnalyticsFilterRow" class="flex items-center gap-1.5 flex-wrap sm:flex-nowrap">
+          <input id="inpAnalyticsSessionSearch" type="search" autocomplete="off" placeholder="İsim, okul no, cihaz, IP veya konum ara..." class="flex-1 min-w-[160px] ios-pill-control rounded-2xl px-3.5 py-2 text-xs font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40" />
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button id="btnAnalyticsOnlyStudents" type="button" class="ios-press px-3 py-2 rounded-2xl ios-pill-control text-[11px] font-bold text-slate-600 dark:text-slate-300 shrink-0 transition">Giriş Yapanlar</button>
+            <button id="btnAnalyticsOnlySuspicious" type="button" class="hidden ios-press px-3 py-2 rounded-2xl bg-rose-500/15 border border-rose-500/35 text-[11px] font-extrabold text-rose-700 dark:text-rose-300 shrink-0 transition">Şüpheli (0)</button>
           </div>
         </div>
 
@@ -612,10 +567,40 @@ export function initAdminPowerSuiteUI(): void {
           </div>
         </div>
 
-        <div id="adminAnalyticsActiveList" class="space-y-2"></div>
+        <div id="adminAnalyticsActiveList" class="space-y-2.5"></div>
 
         <div id="adminAnalyticsLoadMoreWrap" class="hidden pt-1 text-center">
           <button id="btnAnalyticsLoadMore" type="button" class="ios-press ios-pill-control px-4 py-2 rounded-full text-xs font-bold text-slate-700 dark:text-slate-200">Daha Fazla Göster (+30)</button>
+        </div>
+      </div>
+
+      <!-- KATLANABİLİR CANARY PDF SIZINTI ÇÖZÜCÜ (ALTTA, VARSAYILAN KAPALI) -->
+      <div id="adminAnalyticsCanaryCard" class="admin-glass-section overflow-hidden">
+        <button id="btnAnalyticsToggleCanary" type="button" aria-expanded="false" class="w-full p-3.5 flex items-center justify-between gap-2.5 text-left">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span class="w-8 h-8 rounded-xl analytics-accent-chip flex items-center justify-center shrink-0 border-0">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+            </span>
+            <div class="min-w-0">
+              <span class="block text-xs font-bold text-slate-900 dark:text-white truncate">Canary PDF Sızıntı Çözücü</span>
+              <span class="block text-[10.5px] text-slate-500 dark:text-slate-400 truncate">Paylaşılan PDF dosyasının hangi cihazdan indirildiğini çöz</span>
+            </div>
+          </div>
+          <svg class="analytics-chevron w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+        </button>
+
+        <div id="adminAnalyticsCanaryWrap" class="admin-collapse-panel is-collapsed" aria-hidden="true">
+          <div class="admin-collapse-inner">
+            <div class="px-3.5 pb-3.5 pt-0.5 space-y-2.5">
+              <label id="canaryDropZone" class="canary-dropzone ios-pill-control rounded-2xl p-4 flex flex-col items-center justify-center text-center gap-1.5 cursor-pointer select-none">
+                <input id="inpCanaryPdfFile" type="file" accept="application/pdf,.pdf" class="hidden" />
+                <svg class="w-6 h-6 analytics-accent-text" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                <span class="text-xs font-bold text-slate-800 dark:text-slate-100">PDF Dosyasını Buraya Bırakın veya Dokunun</span>
+                <span class="text-[10.5px] text-slate-500 dark:text-slate-400">WhatsApp / Telegram'dan indirilen orijinal PDF metadata izini çözer</span>
+              </label>
+              <div id="adminAnalyticsCanaryResult" class="hidden"></div>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -1212,12 +1197,19 @@ export function initAdminPowerSuiteUI(): void {
   let analyticsNextSubAnimate = false;
   let analyticsSearchQuery = '';
   let analyticsOnlyLoggedIn = false;
+  let analyticsOnlySuspicious = false;
   let analyticsVisibleLimit = 30;
   let latestAnalyticsSummary: VisitorAnalyticsSummary | null = null;
   const expandedSessionDetails = new Set<string>();
-  let blockDraftTarget: AppVisitorDoc | null = null;
-  let blockDraftDuration: '24h' | '7d' | 'forever' = 'forever';
-  let commandDraftTarget: AppVisitorDoc | null = null;
+  let inlineBlockTargetId: string | null = null;
+  let inlineBlockDraft: {
+    duration: '24h' | '7d' | 'forever';
+    reason: string;
+    incognitoGuard: boolean;
+    alsoBlockIp: boolean;
+  } = { duration: 'forever', reason: '', incognitoGuard: true, alsoBlockIp: false };
+  let inlineCommandTargetId: string | null = null;
+  let inlineCmdDraft: { title: string; message: string } = { title: '', message: '' };
 
   const formatRelativeSec = (ms: number): string => {
     if (!ms) return '—';
@@ -1309,59 +1301,70 @@ export function initAdminPowerSuiteUI(): void {
     }
   };
 
-  const syncBlockSheetUI = () => {
-    const sheet = document.getElementById('adminAnalyticsBlockSheet');
-    if (!sheet) return;
-    if (!blockDraftTarget) {
-      sheet.classList.add('hidden');
-      return;
-    }
-    sheet.classList.remove('hidden');
-    const lbl = document.getElementById('lblAnalyticsBlockTarget');
-    if (lbl) {
-      const devStr = blockDraftTarget.deviceBrandModel || platformLabelTr(blockDraftTarget);
-      const whoStr = blockDraftTarget.studentName
-        ? `Son kullanan: ${toUpperTr(blockDraftTarget.studentName)} (${blockDraftTarget.maskedId})`
-        : 'Misafir oturumu';
-      lbl.textContent = `${devStr} · ${whoStr}`;
-    }
-    sheet.querySelectorAll<HTMLButtonElement>('[data-dev-block-dur]').forEach((b) => {
-      const isSel = b.dataset.devBlockDur === blockDraftDuration;
-      b.classList.toggle('bg-rose-600', isSel);
-      b.classList.toggle('text-white', isSel);
-      b.classList.toggle('dark:text-white', isSel);
-    });
-    const incogChk = document.getElementById('chkAnalyticsIncognitoGuard') as HTMLInputElement | null;
-    if (incogChk && !blockDraftTarget.deviceFp) {
-      incogChk.checked = true;
-    }
-    const ipWrap = document.getElementById('wrapAnalyticsAlsoBlockIp');
-    const ipLbl = document.getElementById('lblAnalyticsAlsoBlockIp');
-    const ipChk = document.getElementById('chkAnalyticsAlsoBlockIp') as HTMLInputElement | null;
-    const hasIp = Boolean(blockDraftTarget.lastIp && latestAnalyticsSummary?.workerPresenceSupported);
-    if (ipWrap) ipWrap.classList.toggle('hidden', !hasIp);
-    if (ipLbl && blockDraftTarget.lastIp) {
-      ipLbl.textContent = `Aynı IP adresindeki tüm cihazları da engelle (${blockDraftTarget.lastIp})`;
-    }
-    if (!hasIp && ipChk) ipChk.checked = false;
+  const renderInlineBlockDrawerHtml = (v: AppVisitorDoc, workerSupported: boolean): string => {
+    const hasIp = Boolean(v.lastIp && workerSupported);
+    return `
+      <div class="analytics-inline-drawer mt-2.5 pt-3 border-t border-rose-500/25 space-y-2.5">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <span class="text-[10.5px] font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400">Bu Cihazı Engelle</span>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">Yalnızca seçilen cihaz engellenir; öğrenci numarası başka cihazdan giriş yapabilir.</p>
+          </div>
+          <button type="button" data-inline-block-close class="ios-press text-[11px] font-semibold text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 shrink-0">Kapat</button>
+        </div>
+        <input data-inline-block-reason type="text" maxlength="240" autocomplete="off" value="${escapeHtml(inlineBlockDraft.reason)}" placeholder="Engelleme sebebi veya mesaj (isteğe bağlı — cihaz ekranında gösterilir)" class="w-full ios-pill-control rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white placeholder:text-slate-400" />
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <span class="text-[10.5px] font-bold text-slate-500 dark:text-slate-400 mr-1">Süre:</span>
+          <button type="button" data-inline-block-dur="24h" class="ios-press px-2.5 py-1 rounded-full ios-pill-control text-[11px] font-semibold ${inlineBlockDraft.duration === '24h' ? 'bg-rose-600 text-white dark:text-white' : 'text-slate-700 dark:text-slate-200'}">24 Saat</button>
+          <button type="button" data-inline-block-dur="7d" class="ios-press px-2.5 py-1 rounded-full ios-pill-control text-[11px] font-semibold ${inlineBlockDraft.duration === '7d' ? 'bg-rose-600 text-white dark:text-white' : 'text-slate-700 dark:text-slate-200'}">7 Gün</button>
+          <button type="button" data-inline-block-dur="forever" class="ios-press px-2.5 py-1 rounded-full ios-pill-control text-[11px] font-semibold ${inlineBlockDraft.duration === 'forever' ? 'bg-rose-600 text-white dark:text-white' : 'text-rose-600 dark:text-rose-400'}">Süresiz</button>
+        </div>
+        <label class="flex items-center gap-2 text-[11px] font-medium text-slate-700 dark:text-slate-300 cursor-pointer select-none">
+          <input data-inline-block-incog type="checkbox" ${inlineBlockDraft.incognitoGuard ? 'checked' : ''} class="rounded border-slate-300 text-rose-600 focus:ring-rose-500" />
+          <span>Çapraz tarayıcı &amp; gizli sekme koruması</span>
+        </label>
+        ${
+          hasIp
+            ? `<label class="flex items-center gap-2 text-[11px] font-medium text-slate-700 dark:text-slate-300 cursor-pointer select-none">
+                <input data-inline-block-ip type="checkbox" ${inlineBlockDraft.alsoBlockIp ? 'checked' : ''} class="rounded border-slate-300 text-rose-600 focus:ring-rose-500" />
+                <span>Aynı IP adresini de engelle (${escapeHtml(v.lastIp)})</span>
+              </label>`
+            : ''
+        }
+        <div class="flex items-center justify-end gap-2 pt-0.5">
+          <button type="button" data-inline-block-submit="${escapeHtml(v.id)}" class="ios-press px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm">Cihazı Engelle</button>
+        </div>
+      </div>
+    `;
   };
 
-  const syncCommandSheetUI = () => {
-    const sheet = document.getElementById('adminAnalyticsCommandSheet');
-    if (!sheet) return;
-    if (!commandDraftTarget) {
-      sheet.classList.add('hidden');
-      return;
-    }
-    sheet.classList.remove('hidden');
-    const lbl = document.getElementById('lblAnalyticsCommandTarget');
-    if (lbl) {
-      const devStr = commandDraftTarget.deviceBrandModel || platformLabelTr(commandDraftTarget);
-      const whoStr = commandDraftTarget.studentName
-        ? `${toUpperTr(commandDraftTarget.studentName)} (${commandDraftTarget.maskedId})`
-        : 'Misafir oturumu';
-      lbl.textContent = `${devStr} · ${whoStr}`;
-    }
+  const renderInlineCommandDrawerHtml = (v: AppVisitorDoc): string => {
+    return `
+      <div class="analytics-inline-drawer mt-2.5 pt-3 border-t border-amber-500/25 space-y-2.5">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <span class="text-[10.5px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">Canlı Uzaktan Müdahale (≤ 5 sn)</span>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">Bu cihaza en geç 5 saniye içinde uygulanacak anlık komut gönderir.</p>
+          </div>
+          <button type="button" data-inline-cmd-close class="ios-press text-[11px] font-semibold text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 shrink-0">Kapat</button>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" data-inline-cmd-send="logout" data-cmd-dev="${escapeHtml(v.id)}" class="ios-press px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs font-bold flex items-center justify-center gap-1.5 transition">
+            <span>Oturumu Düşür</span>
+          </button>
+          <button type="button" data-inline-cmd-send="reload" data-cmd-dev="${escapeHtml(v.id)}" class="ios-press px-3 py-2 rounded-xl analytics-accent-chip text-xs font-bold flex items-center justify-center gap-1.5 transition">
+            <span>Zorla Yenile</span>
+          </button>
+        </div>
+        <div class="space-y-1.5 pt-1 border-t border-slate-200/60 dark:border-slate-800/75">
+          <input data-inline-cmd-title type="text" maxlength="100" autocomplete="off" value="${escapeHtml(inlineCmdDraft.title)}" placeholder="Uyarı başlığı (isteğe bağlı)" class="w-full ios-pill-control rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 dark:text-white placeholder:text-slate-400" />
+          <textarea data-inline-cmd-msg rows="2" maxlength="400" autocomplete="off" placeholder="Cihaz ekranında tam ortada görünecek mesajı yazın..." class="w-full ios-pill-control rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white placeholder:text-slate-400">${escapeHtml(inlineCmdDraft.message)}</textarea>
+          <div class="flex justify-end">
+            <button type="button" data-inline-cmd-send="alert" data-cmd-dev="${escapeHtml(v.id)}" class="ios-press px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-sm transition">Uyarı Mesajı Fırlat</button>
+          </div>
+        </div>
+      </div>
+    `;
   };
 
   let activeMapTarget: {
@@ -1654,14 +1657,14 @@ export function initAdminPowerSuiteUI(): void {
     };
 
     setText('statAnalyticsActivePeople', String(summary.activePeopleNow));
-    setText('statAnalyticsActiveDevices', `${summary.activeDevicesNow} cihaz · anlık çevrimiçi`);
+    setText('statAnalyticsActiveDevices', `${summary.activeDevicesNow} cihaz`);
     setText('statAnalyticsTodayPeople', String(summary.todayUniquePeople));
-    setText('statAnalyticsTodayDevices', `${summary.todayUniqueDevices} cihaz · 00:00'dan beri`);
+    setText('statAnalyticsTodayDevices', `${summary.todayUniqueDevices} cihaz`);
     setText('statAnalytics7dPeople', String(summary.last7dUniquePeople));
-    setText('statAnalytics24hPeople', `Son 24 sa: ${summary.last24hUniquePeople} kişi`);
+    setText('statAnalytics24hPeople', `24 sa: ${summary.last24hUniquePeople} kişi`);
     setText('statAnalyticsTotalDevices', String(summary.totalRegisteredDevices));
-    setText('statAnalytics30dPeople', `Son 30 gün: ${summary.last30dUniquePeople} farklı kişi`);
-    setText('lblAnalyticsLastSync', summary.loading ? 'Yükleniyor...' : `Güncellendi ${formatSyncTime(summary.fetchedAtMs)}`);
+    setText('statAnalytics30dPeople', `30 gün: ${summary.last30dUniquePeople} kişi`);
+    setText('lblAnalyticsLastSync', summary.loading ? 'Yükleniyor...' : `Canlı · ${formatSyncTime(summary.fetchedAtMs)}`);
 
     const hubBadge = document.getElementById('countHubLiveUsers');
     if (hubBadge) {
@@ -1682,6 +1685,11 @@ export function initAdminPowerSuiteUI(): void {
       syncAnalyticsSubIndicator(true);
     }
 
+    const suspCount = summary.suspiciousVisitors.length;
+    if (suspCount === 0 && analyticsOnlySuspicious) {
+      analyticsOnlySuspicious = false;
+    }
+
     const filterRow = document.getElementById('adminAnalyticsFilterRow');
     if (filterRow) filterRow.classList.toggle('hidden', analyticsSubTab === 'blocked');
     const manualIpBox = document.getElementById('adminAnalyticsManualIpBox');
@@ -1696,6 +1704,23 @@ export function initAdminPowerSuiteUI(): void {
       onlyStuBtn.classList.toggle('dark:text-white', analyticsOnlyLoggedIn);
       onlyStuBtn.classList.toggle('text-slate-600', !analyticsOnlyLoggedIn);
       onlyStuBtn.classList.toggle('dark:text-slate-300', !analyticsOnlyLoggedIn);
+    }
+
+    const onlySuspBtn = document.getElementById('btnAnalyticsOnlySuspicious');
+    if (onlySuspBtn) {
+      onlySuspBtn.classList.toggle('hidden', suspCount === 0);
+      onlySuspBtn.textContent = `Şüpheli (${suspCount})`;
+      onlySuspBtn.classList.toggle('bg-rose-600', analyticsOnlySuspicious);
+      onlySuspBtn.classList.toggle('text-white', analyticsOnlySuspicious);
+      onlySuspBtn.classList.toggle('dark:text-white', analyticsOnlySuspicious);
+      onlySuspBtn.classList.toggle('bg-rose-500/15', !analyticsOnlySuspicious);
+      onlySuspBtn.classList.toggle('text-rose-700', !analyticsOnlySuspicious);
+      onlySuspBtn.classList.toggle('dark:text-rose-300', !analyticsOnlySuspicious);
+    }
+
+    const breakdownPreviewEl = document.getElementById('lblAnalyticsBreakdownPreview');
+    if (breakdownPreviewEl) {
+      breakdownPreviewEl.textContent = `TR ${summary.total30dByProg.tr} · EN ${summary.total30dByProg.en} · iOS ${summary.total30dByPlatform.ios} · Android ${summary.total30dByPlatform.android}`;
     }
 
     const breakdownEl = document.getElementById('adminAnalyticsBreakdown');
@@ -1744,12 +1769,18 @@ export function initAdminPowerSuiteUI(): void {
       `;
     }
 
-    syncBlockSheetUI();
-    syncCommandSheetUI();
-
     const listEl = document.getElementById('adminAnalyticsActiveList');
     const loadMoreWrap = document.getElementById('adminAnalyticsLoadMoreWrap');
     if (!listEl) return;
+
+    // Never wipe active inline drawer DOM while the admin has a drawer open & is interacting/typing
+    const activeEl = document.activeElement;
+    const isTypingInInlineDrawer = Boolean(
+      activeEl &&
+      listEl.contains(activeEl) &&
+      (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA'),
+    );
+    if (isTypingInInlineDrawer) return;
 
     const blockedDevSet = new Set(summary.blockedDevices.map((d) => d.deviceId));
     const blockedIpSet = new Set(summary.blockedIps.map((i) => i.ip));
@@ -1820,13 +1851,14 @@ export function initAdminPowerSuiteUI(): void {
     const sourceList = analyticsSubTab === 'active' ? summary.recentActiveVisitors : summary.allVisitors;
     const filtered = sourceList.filter((v) => {
       if (analyticsOnlyLoggedIn && !v.studentHash && v.recentLogins.length === 0) return false;
+      if (analyticsOnlySuspicious && v.suspiciousAttempts <= 0) return false;
       return matchesSessionSearch(v, q);
     });
 
     if (filtered.length === 0) {
       if (loadMoreWrap) loadMoreWrap.classList.add('hidden');
       listEl.innerHTML = `<div class="ios-pill-control rounded-2xl p-5 text-center text-xs text-slate-500 dark:text-slate-400">${
-        q || analyticsOnlyLoggedIn
+        q || analyticsOnlyLoggedIn || analyticsOnlySuspicious
           ? 'Arama veya filtre kriterine uyan oturum bulunamadı.'
           : analyticsSubTab === 'active'
             ? 'Şu anda aktif oturum görünmüyor.'
@@ -1849,23 +1881,36 @@ export function initAdminPowerSuiteUI(): void {
         const isIpBlocked = Boolean(v.lastIp && blockedIpSet.has(v.lastIp));
         const isBlocked = isDevBlocked || isIpBlocked;
         const isExpanded = expandedSessionDetails.has(v.id);
+        const isSuspicious = v.suspiciousAttempts >= 3;
+        const hasFailedAdminTries = v.suspiciousAttempts > 0;
+        const isBlockDrawerOpen = inlineBlockTargetId === v.id;
+        const isCmdDrawerOpen = inlineCommandTargetId === v.id;
 
         const lastKnownLogin = !v.studentName && v.recentLogins.length > 0 ? v.recentLogins[0] : null;
-        const identityHtml = v.studentName
-          ? `<span class="text-xs font-extrabold text-slate-900 dark:text-white truncate">${escapeHtml(toUpperTr(v.studentName))}</span>${
-              v.maskedId ? `<span class="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">${escapeHtml(v.maskedId)}</span>` : ''
-            }`
+        const displayTitle = v.studentName
+          ? toUpperTr(v.studentName)
           : lastKnownLogin
-            ? `<span class="text-xs font-bold text-slate-700 dark:text-slate-200 truncate">Misafir</span><span class="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">(Son giriş: ${escapeHtml(toUpperTr(lastKnownLogin.studentName))} ${escapeHtml(lastKnownLogin.maskedId)})</span>`
-            : `<span class="text-xs font-bold text-slate-700 dark:text-slate-200">Anonim Ziyaretçi</span>`;
+            ? `Misafir · Son: ${toUpperTr(lastKnownLogin.studentName)}`
+            : 'Anonim Ziyaretçi';
 
-        const groupParts: string[] = [];
-        if (v.prog) groupParts.push(v.prog.toUpperCase());
-        if (v.mbu) groupParts.push(`MBU ${v.mbu}`);
-        if (v.lab) groupParts.push(`LAB ${v.lab}`);
+        const roleText =
+          v.role === 'admin'
+            ? 'Yönetici'
+            : v.role === 'program_admin'
+              ? 'Program Admin'
+              : v.role === 'student'
+                ? 'Öğrenci'
+                : 'Misafir';
+
+        const subMetaParts: string[] = [roleText];
+        if (v.maskedId) subMetaParts.push(v.maskedId);
+        else if (lastKnownLogin?.maskedId) subMetaParts.push(lastKnownLogin.maskedId);
+        if (v.prog) subMetaParts.push(v.prog.toUpperCase());
+        if (v.mbu) subMetaParts.push(`MBU ${v.mbu}`);
+        if (v.lab) subMetaParts.push(`LAB ${v.lab}`);
 
         const statusDot = isLive
-          ? `<span class="inline-block w-2 h-2 rounded-full bg-emerald-500 shrink-0" title="Aktif"></span>`
+          ? `<span class="inline-block w-2 h-2 rounded-full ${v.inBackground ? 'bg-amber-500' : 'bg-emerald-500'} shrink-0" title="${v.inBackground ? 'Aktif (Arka Planda)' : 'Aktif'}"></span>`
           : `<span class="inline-block w-2 h-2 rounded-full bg-slate-400/70 shrink-0" title="Geçmiş"></span>`;
 
         const hasMapCoords = v.lat !== null && v.lon !== null;
@@ -1875,8 +1920,29 @@ export function initAdminPowerSuiteUI(): void {
           : hasMapCoords
             ? `${v.lat?.toFixed(3)}, ${v.lon?.toFixed(3)}`
             : v.lastIp
-              ? 'Konum bilgisi alınamadı'
-              : 'Worker güncellemesi bekliyor';
+              ? 'Konum alınamadı'
+              : 'Worker bekleniyor';
+
+        const statusPills: string[] = [];
+        if (isSelf) statusPills.push(`<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/15 text-sky-700 dark:text-sky-300">Bu Cihaz</span>`);
+        if (isLive && v.inBackground) statusPills.push(`<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300">Arka Planda</span>`);
+        if (hasFailedAdminTries) {
+          statusPills.push(
+            `<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold ${isSuspicious ? 'bg-rose-600 text-white' : 'bg-rose-500/18 text-rose-700 dark:text-rose-300'}">${isSuspicious ? 'ŞÜPHELİ GİRİŞİM' : 'Hatalı Admin'} (${v.suspiciousAttempts}×)</span>`,
+          );
+        }
+        if (isBlocked) statusPills.push(`<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-400">Engelli</span>`);
+
+        const pendingCmd = pendingCmdMap.get(v.id);
+        if (pendingCmd) {
+          const pendingLabel =
+            pendingCmd.type === 'logout'
+              ? 'Oturum düşürülüyor…'
+              : pendingCmd.type === 'reload'
+                ? 'Yenileme bekleniyor…'
+                : 'Uyarı iletiliyor…';
+          statusPills.push(`<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/18 text-amber-700 dark:text-amber-300">${escapeHtml(pendingLabel)}</span>`);
+        }
 
         const detailHtml = isExpanded
           ? `
@@ -1898,6 +1964,24 @@ export function initAdminPowerSuiteUI(): void {
                   ${hasMapCoords ? `<span class="font-mono">Koord: ${v.lat?.toFixed(4)}, ${v.lon?.toFixed(4)}</span>` : ''}
                 </div>
               </div>
+              ${
+                v.suspiciousHistory.length > 0 || v.suspiciousAttempts > 0
+                  ? `<div class="rounded-xl bg-rose-500/10 border border-rose-500/25 px-3 py-2 space-y-1.5">
+                      <div class="flex items-center justify-between gap-2">
+                        <span class="text-[10px] font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400">Hatalı Yönetici Şifre Denemeleri (${v.suspiciousAttempts}×)</span>
+                        <button type="button" data-hp-clear="${escapeHtml(v.id)}" class="ios-press px-2 py-0.5 rounded-full ios-pill-control text-[10px] font-semibold text-slate-600 dark:text-slate-300">Uyarıyı Temizle</button>
+                      </div>
+                      ${v.suspiciousHistory
+                        .map(
+                          (h) => `<div class="flex items-center justify-between gap-2 text-[10.5px]">
+                            <span class="font-semibold truncate">${h.role === 'program_admin' ? 'Program Admin' : 'Ana Yönetici'}${h.idLast4 ? ` · •••${escapeHtml(h.idLast4)}` : ''}${h.ip ? ` · ${escapeHtml(h.ip)}` : ''}</span>
+                            <span class="text-slate-400 tabular-nums shrink-0">${escapeHtml(formatDtShort(h.atMs))}</span>
+                          </div>`,
+                        )
+                        .join('')}
+                    </div>`
+                  : ''
+              }
               ${
                 v.recentLogins.length > 0
                   ? `<div class="space-y-1">
@@ -1952,81 +2036,62 @@ export function initAdminPowerSuiteUI(): void {
           : '';
 
         const statusRightText = isLive
-          ? formatRelativeSec(v.lastSeenAtMs)
+          ? v.inBackground
+            ? `Arka Plan · ${formatRelativeSec(v.lastSeenAtMs)}`
+            : formatRelativeSec(v.lastSeenAtMs)
           : v.offlineAtMs > 0
             ? `Çıktı · ${formatRelativeSec(v.offlineAtMs)}`
             : formatRelativeSec(v.lastSeenAtMs);
 
-        const pendingCmd = pendingCmdMap.get(v.id);
-        const pendingCmdLabel = pendingCmd
-          ? pendingCmd.type === 'logout'
-            ? 'Oturum düşürülüyor…'
-            : pendingCmd.type === 'reload'
-              ? 'Yenileme bekleniyor…'
-              : 'Uyarı iletiliyor…'
-          : '';
-
         return `
-          <div class="ios-pill-control rounded-2xl p-3 space-y-1.5 ${isBlocked ? 'border border-rose-500/35' : ''}">
+          <div id="analyticsCard_${escapeHtml(v.id)}" class="ios-pill-control rounded-2xl p-3.5 space-y-2 ${isBlocked || isSuspicious ? 'border border-rose-500/40' : ''}">
             <div class="flex items-start justify-between gap-2">
-              <div class="min-w-0 flex items-center gap-1.5 flex-wrap">
-                ${statusDot}
-                ${roleBadgeHtml(v.role)}
-                ${identityHtml}
+              <div class="min-w-0 flex-1 space-y-0.5">
+                <div class="flex items-center gap-1.5 min-w-0">
+                  ${statusDot}
+                  <span class="text-xs font-extrabold text-slate-900 dark:text-white truncate">${escapeHtml(displayTitle)}</span>
+                </div>
+                <div class="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 truncate pl-3.5">${escapeHtml(subMetaParts.join(' · '))}</div>
+              </div>
+              <span class="text-[10.5px] font-semibold ${isLive ? (v.inBackground ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400') : 'text-slate-400'} tabular-nums shrink-0">${escapeHtml(statusRightText)}</span>
+            </div>
+
+            ${statusPills.length > 0 ? `<div class="flex items-center gap-1.5 flex-wrap">${statusPills.join('')}</div>` : ''}
+
+            <div class="space-y-1 text-[11px] text-slate-600 dark:text-slate-300">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-semibold text-slate-700 dark:text-slate-200 truncate">${escapeHtml(platformLabelTr(v))}</span>
+                <span class="text-[10.5px] text-slate-500 dark:text-slate-400 shrink-0 tabular-nums">${escapeHtml(tabLabelTr(v.tab))} · ${v.visitCount}×</span>
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">${escapeHtml(locationSummaryText)}${v.lastIp ? ` · <span class="font-mono">${escapeHtml(v.lastIp)}</span>` : ''}${v.isp ? ` · ${escapeHtml(v.isp)}` : ''}${v.ipHistory.length > 1 ? ` (+${v.ipHistory.length - 1})` : ''}</span>
                 ${
-                  groupParts.length > 0
-                    ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/12 text-indigo-700 dark:text-indigo-300">${escapeHtml(groupParts.join(' · '))}</span>`
+                  hasLocationInfo
+                    ? `<button type="button" data-session-open-map="${escapeHtml(v.id)}" class="ios-press px-2 py-0.5 rounded-full analytics-accent-chip text-[10px] font-bold shrink-0">Harita</button>`
                     : ''
                 }
-                ${isSelf ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/15 text-sky-700 dark:text-sky-300">Bu Cihaz</span>` : ''}
-                ${isBlocked ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-400">Engelli</span>` : ''}
-                ${pendingCmdLabel ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/18 text-amber-700 dark:text-amber-300">${escapeHtml(pendingCmdLabel)}</span>` : ''}
               </div>
-              <span class="text-[10.5px] font-semibold ${isLive ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'} tabular-nums shrink-0">${escapeHtml(statusRightText)}</span>
             </div>
 
-            <div class="text-[11px] font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
-              <svg class="w-3.5 h-3.5 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
-              <span class="truncate">${escapeHtml(platformLabelTr(v))}</span>
-            </div>
-
-            <div class="flex items-center justify-between gap-2">
-              <div class="min-w-0 flex items-center gap-1.5 text-[11px]">
-                <svg class="w-3.5 h-3.5 analytics-accent-text shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
-                <span class="font-bold text-slate-800 dark:text-slate-100 truncate">${escapeHtml(locationSummaryText)}</span>
-                ${v.isp ? `<span class="px-1.5 py-0.5 rounded-full bg-slate-500/10 text-[10px] font-semibold text-slate-600 dark:text-slate-300 truncate max-w-[130px]">${escapeHtml(v.isp)}</span>` : ''}
-              </div>
-              ${
-                hasLocationInfo
-                  ? `<button type="button" data-session-open-map="${escapeHtml(v.id)}" class="ios-press px-2.5 py-0.5 rounded-full analytics-accent-chip text-[10.5px] font-bold shrink-0">Haritada Gör</button>`
-                  : ''
-              }
-            </div>
-
-            <div class="text-[11px] text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
-              <svg class="w-3.5 h-3.5 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9"/></svg>
-              <span class="font-mono text-[10.5px] truncate">${v.lastIp ? escapeHtml(v.lastIp) : 'IP bilgisi Worker güncellemesi bekliyor'}</span>
-              ${v.ipHistory.length > 1 ? `<span class="px-1.5 py-0.5 rounded-full bg-slate-500/12 text-[9.5px] font-bold shrink-0">+${v.ipHistory.length - 1} IP</span>` : ''}
-            </div>
-
-            <div class="flex items-center justify-between gap-2 pt-0.5 flex-wrap">
-              <span class="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">${escapeHtml(tabLabelTr(v.tab))} · ${v.visitCount} ziyaret</span>
-              <div class="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
-                <button type="button" data-session-toggle-detail="${escapeHtml(v.id)}" class="ios-press px-2.5 py-1 rounded-full ios-pill-control text-[10.5px] font-bold text-slate-700 dark:text-slate-200">${isExpanded ? 'Gizle' : 'Detaylar'}</button>
+            <div class="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/45 dark:border-slate-800/60">
+              <button type="button" data-session-toggle-detail="${escapeHtml(v.id)}" class="ios-press px-2.5 py-1 rounded-full ios-pill-control text-[10.5px] font-bold text-slate-700 dark:text-slate-200">${isExpanded ? 'Gizle' : 'Detaylar'}</button>
+              <div class="flex items-center gap-1.5 shrink-0">
                 ${
                   isLive && !isSelf && !isBlocked
-                    ? `<button type="button" data-session-open-cmd="${escapeHtml(v.id)}" class="ios-press px-2.5 py-1 rounded-full bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 text-[10.5px] font-bold">Canlı Müdahale</button>`
+                    ? `<button type="button" data-session-open-cmd="${escapeHtml(v.id)}" class="ios-press px-2.5 py-1 rounded-full ${isCmdDrawerOpen ? 'bg-amber-500 text-white' : 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300'} text-[10.5px] font-bold">Müdahale</button>`
                     : ''
                 }
                 ${
                   !isSelf
                     ? isDevBlocked
                       ? `<button type="button" data-unblock-device="${escapeHtml(v.id)}" data-unblock-ip="${escapeHtml(v.lastIp)}" class="ios-press px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10.5px] font-bold">Engeli Kaldır</button>`
-                      : `<button type="button" data-session-open-block="${escapeHtml(v.id)}" class="ios-press px-2.5 py-1 rounded-full bg-rose-500/15 hover:bg-rose-500/25 text-rose-600 dark:text-rose-400 text-[10.5px] font-bold">Cihazı Engelle</button>`
+                      : `<button type="button" data-session-open-block="${escapeHtml(v.id)}" class="ios-press px-2.5 py-1 rounded-full ${isBlockDrawerOpen ? 'bg-rose-600 text-white' : 'bg-rose-500/15 hover:bg-rose-500/25 text-rose-600 dark:text-rose-400'} text-[10.5px] font-bold">Engelle</button>`
                     : ''
                 }
               </div>
             </div>
+            ${isCmdDrawerOpen ? renderInlineCommandDrawerHtml(v) : ''}
+            ${isBlockDrawerOpen ? renderInlineBlockDrawerHtml(v, summary.workerPresenceSupported) : ''}
             ${detailHtml}
           </div>
         `;
@@ -2039,6 +2104,129 @@ export function initAdminPowerSuiteUI(): void {
     void refreshAdminAnalytics(true).then(renderAnalyticsPane);
   });
 
+  const toggleAnalyticsCollapse = (btnId: string, wrapId: string, forceOpen?: boolean) => {
+    const btn = document.getElementById(btnId);
+    const wrap = document.getElementById(wrapId);
+    if (!btn || !wrap) return;
+    const isCurrentlyOpen = btn.getAttribute('aria-expanded') === 'true';
+    const nextOpen = typeof forceOpen === 'boolean' ? forceOpen : !isCurrentlyOpen;
+    btn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+    wrap.classList.toggle('is-collapsed', !nextOpen);
+    wrap.setAttribute('aria-hidden', nextOpen ? 'false' : 'true');
+  };
+
+  document.getElementById('btnAnalyticsToggleBreakdown')?.addEventListener('click', () => {
+    getBridge()?.triggerHaptic('selection');
+    toggleAnalyticsCollapse('btnAnalyticsToggleBreakdown', 'adminAnalyticsBreakdownWrap');
+  });
+
+  document.getElementById('btnAnalyticsToggleCanary')?.addEventListener('click', () => {
+    getBridge()?.triggerHaptic('selection');
+    toggleAnalyticsCollapse('btnAnalyticsToggleCanary', 'adminAnalyticsCanaryWrap');
+  });
+
+  // Canary PDF Forensic Inspector bindings (drag & drop + file picker)
+  const renderCanaryInspectionResult = (fileName: string, res: CanaryInspectionResult) => {
+    const box = document.getElementById('adminAnalyticsCanaryResult');
+    if (!box) return;
+    box.classList.remove('hidden');
+    if (!res.found) {
+      box.innerHTML = `
+        <div class="rounded-2xl bg-slate-500/10 border border-slate-300/40 dark:border-slate-700/60 p-3 space-y-1 text-xs">
+          <div class="font-bold text-slate-800 dark:text-slate-100">İz Bulunamadı · ${escapeHtml(fileName)}</div>
+          <p class="text-[11px] text-slate-600 dark:text-slate-300">Bu PDF dosyasında Canary öğrenci izi yer almıyor (yönetici yüklemesi veya izsiz eski kopya olabilir).</p>
+          ${res.pdfAuthor || res.pdfTitle ? `<p class="text-[10.5px] font-mono text-slate-500 dark:text-slate-400">Başlık: ${escapeHtml(res.pdfTitle || '—')} · Yazar: ${escapeHtml(res.pdfAuthor || '—')}</p>` : ''}
+        </div>
+      `;
+      return;
+    }
+    const matchedDev = latestAnalyticsSummary?.allVisitors.find((v) => v.id === res.deviceId) || null;
+    box.innerHTML = `
+      <div class="analytics-inline-drawer rounded-2xl ${res.sigValid ? 'bg-emerald-500/12 border border-emerald-500/35' : 'bg-amber-500/12 border border-amber-500/35'} p-3.5 space-y-2">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold ${res.sigValid ? 'bg-emerald-600 text-white' : 'bg-amber-500 text-white'}">${res.sigValid ? 'SIZINTI ÇÖZÜLDÜ · İMZA DOĞRULANDI' : 'İMZA UYUŞMADI / DEĞİŞTİRİLMİŞ'}</span>
+            <p class="text-xs font-extrabold text-slate-900 dark:text-white mt-1.5">Bu dosya şu öğrencinin cihazından indirilmiş:</p>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] text-slate-700 dark:text-slate-200">
+          <div>Öğrenci: <strong class="text-slate-900 dark:text-white">${escapeHtml(toUpperTr(res.studentName || 'Bilinmiyor'))}</strong>${res.last4 ? ` <span class="font-mono text-slate-500">(•••${escapeHtml(res.last4)})</span>` : ''}</div>
+          <div>Tarih: <strong class="tabular-nums">${escapeHtml(res.downloadedAtMs ? formatDtShort(res.downloadedAtMs) : '—')}</strong></div>
+          <div>Materyal: <strong>${escapeHtml(res.materialTitle || fileName)}</strong></div>
+          <div class="font-mono text-[10.5px] truncate">Cihaz ID: <strong>${escapeHtml(res.deviceId || '—')}</strong></div>
+        </div>
+        ${
+          res.deviceId
+            ? `<div class="flex items-center justify-between gap-2 pt-1 flex-wrap">
+                <span class="text-[10.5px] text-slate-500 dark:text-slate-400">Katman: ${res.sourceLayer === 'metadata' ? 'PDF Author/Keywords Metadata' : 'PDF EOF Katmanı'}</span>
+                <button type="button" data-canary-find-device="${escapeHtml(res.deviceId)}" class="ios-press px-3 py-1 rounded-full analytics-accent-chip text-[11px] font-bold">${matchedDev ? 'Bu Cihazı Oturumlarda Aç' : 'Cihaz ID ile Ara'}</button>
+              </div>`
+            : ''
+        }
+      </div>
+    `;
+  };
+
+  const handleCanaryFileSelect = async (file: File | null | undefined) => {
+    if (!file) return;
+    toggleAnalyticsCollapse('btnAnalyticsToggleCanary', 'adminAnalyticsCanaryWrap', true);
+    const resultBox = document.getElementById('adminAnalyticsCanaryResult');
+    if (resultBox) {
+      resultBox.classList.remove('hidden');
+      resultBox.innerHTML = `<div class="ios-pill-control rounded-xl p-3 text-xs font-semibold text-slate-600 dark:text-slate-300">PDF analiz ediliyor...</div>`;
+    }
+    try {
+      const res = await inspectPdfFileForCanary(file);
+      getBridge()?.triggerHaptic(res.found ? 'success' : 'light');
+      renderCanaryInspectionResult(file.name, res);
+    } catch {
+      if (resultBox) {
+        resultBox.innerHTML = `<div class="rounded-xl bg-rose-500/12 border border-rose-500/30 p-3 text-xs font-semibold text-rose-700 dark:text-rose-300">PDF dosyası okunamadı.</div>`;
+      }
+    }
+  };
+
+  const canaryCardEl = document.getElementById('adminAnalyticsCanaryCard');
+  const canaryDropZone = document.getElementById('canaryDropZone');
+  const canaryFileInp = document.getElementById('inpCanaryPdfFile') as HTMLInputElement | null;
+  canaryFileInp?.addEventListener('change', () => {
+    const f = canaryFileInp.files?.[0];
+    void handleCanaryFileSelect(f);
+    canaryFileInp.value = '';
+  });
+  canaryCardEl?.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    toggleAnalyticsCollapse('btnAnalyticsToggleCanary', 'adminAnalyticsCanaryWrap', true);
+    canaryDropZone?.classList.add('is-dragover');
+  });
+  canaryCardEl?.addEventListener('dragleave', (e) => {
+    if (!e.relatedTarget || !canaryCardEl.contains(e.relatedTarget as Node)) {
+      canaryDropZone?.classList.remove('is-dragover');
+    }
+  });
+  canaryCardEl?.addEventListener('drop', (e) => {
+    e.preventDefault();
+    canaryDropZone?.classList.remove('is-dragover');
+    const f = e.dataTransfer?.files?.[0];
+    if (f) void handleCanaryFileSelect(f);
+  });
+
+  document.getElementById('adminAnalyticsCanaryResult')?.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-canary-find-device]');
+    if (!btn || !latestAnalyticsSummary) return;
+    const devId = btn.dataset.canaryFindDevice || '';
+    if (!devId) return;
+    const inActive = latestAnalyticsSummary.recentActiveVisitors.some((v) => v.id === devId);
+    analyticsSubTab = inActive ? 'active' : 'history';
+    analyticsNextSubAnimate = true;
+    analyticsSearchQuery = devId;
+    const searchInp = document.getElementById('inpAnalyticsSessionSearch') as HTMLInputElement | null;
+    if (searchInp) searchInp.value = devId;
+    getBridge()?.triggerHaptic('selection');
+    renderAnalyticsPane(latestAnalyticsSummary);
+    document.getElementById(`analyticsCard_${devId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+
   document.querySelectorAll<HTMLButtonElement>('[data-analytics-subtab]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const nextTab = (btn.dataset.analyticsSubtab || 'active') as 'active' | 'history' | 'blocked';
@@ -2046,6 +2234,8 @@ export function initAdminPowerSuiteUI(): void {
       analyticsSubTab = nextTab;
       analyticsNextSubAnimate = true;
       analyticsVisibleLimit = 30;
+      inlineBlockTargetId = null;
+      inlineCommandTargetId = null;
       getBridge()?.triggerHaptic('selection');
       if (latestAnalyticsSummary) renderAnalyticsPane(latestAnalyticsSummary);
     });
@@ -2069,157 +2259,17 @@ export function initAdminPowerSuiteUI(): void {
     if (latestAnalyticsSummary) renderAnalyticsPane(latestAnalyticsSummary);
   });
 
-  document.getElementById('btnAnalyticsLoadMore')?.addEventListener('click', () => {
-    analyticsVisibleLimit += 30;
+  document.getElementById('btnAnalyticsOnlySuspicious')?.addEventListener('click', () => {
+    analyticsOnlySuspicious = !analyticsOnlySuspicious;
+    analyticsVisibleLimit = 30;
     getBridge()?.triggerHaptic('selection');
     if (latestAnalyticsSummary) renderAnalyticsPane(latestAnalyticsSummary);
   });
 
-  document.getElementById('btnAnalyticsBlockCancel')?.addEventListener('click', () => {
-    blockDraftTarget = null;
-    syncBlockSheetUI();
-  });
-
-  const dispatchRemoteCommand = async (type: RemoteCommandType) => {
-    if (!commandDraftTarget) return;
-    const target = commandDraftTarget;
-    const titleInp = document.getElementById('inpAnalyticsCmdTitle') as HTMLInputElement | null;
-    const msgInp = document.getElementById('inpAnalyticsCmdMsg') as HTMLTextAreaElement | null;
-    const title = titleInp?.value.trim() || '';
-    const message = msgInp?.value.trim() || '';
-    if (type === 'alert' && !message) {
-      getBridge()?.showToast('Ekrana fırlatılacak uyarı mesajını yazın.');
-      msgInp?.focus();
-      return;
-    }
-    const btns = [
-      document.getElementById('btnAnalyticsCmdLogout') as HTMLButtonElement | null,
-      document.getElementById('btnAnalyticsCmdReload') as HTMLButtonElement | null,
-      document.getElementById('btnAnalyticsCmdAlert') as HTMLButtonElement | null,
-    ];
-    btns.forEach((b) => {
-      if (b) b.disabled = true;
-    });
-    try {
-      const res = await sendRemoteDeviceCommand({
-        deviceId: target.id,
-        type,
-        title: type === 'alert' ? title : '',
-        message: type === 'alert' ? message : '',
-      });
-      if (!res.ok) {
-        getBridge()?.triggerHaptic('error');
-        getBridge()?.showToast(res.error || 'Komut gönderilemedi.');
-        return;
-      }
-      const actionLabel =
-        type === 'logout'
-          ? 'Uzaktan Oturum Düşürme'
-          : type === 'reload'
-            ? 'Uzaktan Zorla Yenileme'
-            : 'Uzaktan Anlık Uyarı';
-      void recordAuditEntry({
-        category: 'student',
-        actionLabel,
-        detail: `${target.deviceBrandModel || target.platform} (${target.id.slice(0, 8)}…)${target.studentName ? ` · ${target.studentName}` : ''}${type === 'alert' ? ` · "${message.slice(0, 60)}"` : ''}`,
-      });
-      if (type === 'alert' && msgInp) msgInp.value = '';
-      if (type === 'alert' && titleInp) titleInp.value = '';
-      commandDraftTarget = null;
-      syncCommandSheetUI();
-      getBridge()?.triggerHaptic('success');
-      getBridge()?.showToast(
-        type === 'logout'
-          ? 'Oturum düşürme komutu iletildi (≤5 sn).'
-          : type === 'reload'
-            ? 'Zorla yenileme komutu iletildi (≤5 sn).'
-            : 'Anlık uyarı mesajı cihaza iletildi (≤5 sn).',
-      );
-    } finally {
-      btns.forEach((b) => {
-        if (b) b.disabled = false;
-      });
-    }
-  };
-
-  document.getElementById('btnAnalyticsCommandCancel')?.addEventListener('click', () => {
-    commandDraftTarget = null;
-    syncCommandSheetUI();
-  });
-
-  document.getElementById('btnAnalyticsCmdLogout')?.addEventListener('click', () => {
-    void dispatchRemoteCommand('logout');
-  });
-
-  document.getElementById('btnAnalyticsCmdReload')?.addEventListener('click', () => {
-    void dispatchRemoteCommand('reload');
-  });
-
-  document.getElementById('btnAnalyticsCmdAlert')?.addEventListener('click', () => {
-    void dispatchRemoteCommand('alert');
-  });
-
-  document.getElementById('adminAnalyticsBlockSheet')?.addEventListener('click', (e) => {
-    const durBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-dev-block-dur]');
-    if (!durBtn) return;
-    const d = durBtn.dataset.devBlockDur;
-    if (d === '24h' || d === '7d' || d === 'forever') {
-      blockDraftDuration = d;
-      syncBlockSheetUI();
-      getBridge()?.triggerHaptic('selection');
-    }
-  });
-
-  document.getElementById('btnAnalyticsBlockSubmit')?.addEventListener('click', async () => {
-    if (!blockDraftTarget) return;
-    const submitBtn = document.getElementById('btnAnalyticsBlockSubmit') as HTMLButtonElement | null;
-    const reasonInp = document.getElementById('inpAnalyticsBlockReason') as HTMLInputElement | null;
-    const incogChk = document.getElementById('chkAnalyticsIncognitoGuard') as HTMLInputElement | null;
-    const ipChk = document.getElementById('chkAnalyticsAlsoBlockIp') as HTMLInputElement | null;
-    const reason = reasonInp?.value.trim() || '';
-    const untilMs =
-      blockDraftDuration === '24h'
-        ? Date.now() + 24 * 60 * 60 * 1000
-        : blockDraftDuration === '7d'
-          ? Date.now() + 7 * 24 * 60 * 60 * 1000
-          : 0;
-    const target = blockDraftTarget;
-    if (submitBtn) submitBtn.disabled = true;
-    try {
-      const res = await manageDeviceOrIpBlock({
-        action: 'block_device',
-        deviceId: target.id,
-        deviceFp: target.deviceFp,
-        hwKey: target.hwKey,
-        gpuChip: target.gpuChip,
-        ip: target.lastIp,
-        incognitoGuard: incogChk ? Boolean(incogChk.checked) : true,
-        alsoBlockIp: Boolean(ipChk?.checked && target.lastIp),
-        reason,
-        untilMs,
-        deviceLabel: target.deviceBrandModel || platformLabelTr(target),
-        lastStudentName: target.studentName || target.recentLogins[0]?.studentName || '',
-        lastMaskedId: target.maskedId || target.recentLogins[0]?.maskedId || '',
-      });
-      if (!res.ok) {
-        getBridge()?.triggerHaptic('error');
-        getBridge()?.showToast(res.error || 'Cihaz engellenemedi.');
-        return;
-      }
-      void recordAuditEntry({
-        category: 'student',
-        actionLabel: 'Cihaz Erişimi Engellendi',
-        detail: `${target.deviceBrandModel || target.platform} (${target.id.slice(0, 8)}…)${target.studentName ? ` · Son: ${target.studentName}` : ''}${ipChk?.checked && target.lastIp ? ` + IP ${target.lastIp}` : ''}`,
-      });
-      blockDraftTarget = null;
-      if (reasonInp) reasonInp.value = '';
-      if (ipChk) ipChk.checked = false;
-      syncBlockSheetUI();
-      getBridge()?.triggerHaptic('success');
-      getBridge()?.showToast('Seçilen cihaz engellendi (hesap kısıtlanmadı).');
-    } finally {
-      if (submitBtn) submitBtn.disabled = false;
-    }
+  document.getElementById('btnAnalyticsLoadMore')?.addEventListener('click', () => {
+    analyticsVisibleLimit += 30;
+    getBridge()?.triggerHaptic('selection');
+    if (latestAnalyticsSummary) renderAnalyticsPane(latestAnalyticsSummary);
   });
 
   document.getElementById('btnAnalyticsManualIpBlock')?.addEventListener('click', async () => {
@@ -2254,6 +2304,27 @@ export function initAdminPowerSuiteUI(): void {
       getBridge()?.showToast(`IP adresi engellendi: ${ip}`);
     } finally {
       if (btn) btn.disabled = false;
+    }
+  });
+
+  // Sync typed values inside inline card drawers without full re-render
+  document.getElementById('adminAnalyticsActiveList')?.addEventListener('input', (e) => {
+    const el = e.target as HTMLElement;
+    if (el.matches('[data-inline-block-reason]')) {
+      inlineBlockDraft.reason = (el as HTMLInputElement).value;
+    } else if (el.matches('[data-inline-cmd-title]')) {
+      inlineCmdDraft.title = (el as HTMLInputElement).value;
+    } else if (el.matches('[data-inline-cmd-msg]')) {
+      inlineCmdDraft.message = (el as HTMLTextAreaElement).value;
+    }
+  });
+
+  document.getElementById('adminAnalyticsActiveList')?.addEventListener('change', (e) => {
+    const el = e.target as HTMLElement;
+    if (el.matches('[data-inline-block-incog]')) {
+      inlineBlockDraft.incognitoGuard = Boolean((el as HTMLInputElement).checked);
+    } else if (el.matches('[data-inline-block-ip]')) {
+      inlineBlockDraft.alsoBlockIp = Boolean((el as HTMLInputElement).checked);
     }
   });
 
@@ -2295,35 +2366,151 @@ export function initAdminPowerSuiteUI(): void {
       return;
     }
 
+    // Inline Remote Intervention Drawer Toggle & Actions
     const openCmdBtn = t.closest<HTMLButtonElement>('[data-session-open-cmd]');
     if (openCmdBtn) {
       const id = openCmdBtn.dataset.sessionOpenCmd || '';
-      const found = latestAnalyticsSummary?.allVisitors.find((item) => item.id === id) || null;
-      if (found) {
-        blockDraftTarget = null;
-        syncBlockSheetUI();
-        commandDraftTarget = found;
-        syncCommandSheetUI();
-        document.getElementById('adminAnalyticsCommandSheet')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-        getBridge()?.triggerHaptic('selection');
+      inlineBlockTargetId = null;
+      inlineCommandTargetId = inlineCommandTargetId === id ? null : id;
+      inlineCmdDraft = { title: '', message: '' };
+      getBridge()?.triggerHaptic('selection');
+      if (latestAnalyticsSummary) renderAnalyticsPane(latestAnalyticsSummary);
+      return;
+    }
+
+    if (t.closest('[data-inline-cmd-close]')) {
+      inlineCommandTargetId = null;
+      getBridge()?.triggerHaptic('selection');
+      if (latestAnalyticsSummary) renderAnalyticsPane(latestAnalyticsSummary);
+      return;
+    }
+
+    const cmdSendBtn = t.closest<HTMLButtonElement>('[data-inline-cmd-send]');
+    if (cmdSendBtn) {
+      const type = (cmdSendBtn.dataset.inlineCmdSend || '') as RemoteCommandType;
+      const devId = cmdSendBtn.dataset.cmdDev || '';
+      const target = latestAnalyticsSummary?.allVisitors.find((item) => item.id === devId) || null;
+      if (!target || (type !== 'logout' && type !== 'reload' && type !== 'alert')) return;
+      const title = inlineCmdDraft.title.trim();
+      const message = inlineCmdDraft.message.trim();
+      if (type === 'alert' && !message) {
+        getBridge()?.showToast('Ekrana fırlatılacak uyarı mesajını yazın.');
+        document.querySelector<HTMLTextAreaElement>(`#analyticsCard_${devId} [data-inline-cmd-msg]`)?.focus();
+        return;
+      }
+      cmdSendBtn.disabled = true;
+      try {
+        const res = await sendRemoteDeviceCommand({
+          deviceId: target.id,
+          type,
+          title: type === 'alert' ? title : '',
+          message: type === 'alert' ? message : '',
+        });
+        if (!res.ok) {
+          getBridge()?.triggerHaptic('error');
+          getBridge()?.showToast(res.error || 'Komut gönderilemedi.');
+          return;
+        }
+        const actionLabel =
+          type === 'logout' ? 'Uzaktan Oturum Düşürme' : type === 'reload' ? 'Uzaktan Zorla Yenileme' : 'Uzaktan Anlık Uyarı';
+        void recordAuditEntry({
+          category: 'student',
+          actionLabel,
+          detail: `${target.deviceBrandModel || target.platform} (${target.id.slice(0, 8)}…)${target.studentName ? ` · ${target.studentName}` : ''}${type === 'alert' ? ` · "${message.slice(0, 60)}"` : ''}`,
+        });
+        inlineCommandTargetId = null;
+        inlineCmdDraft = { title: '', message: '' };
+        if (latestAnalyticsSummary) renderAnalyticsPane(latestAnalyticsSummary);
+        getBridge()?.triggerHaptic('success');
+        getBridge()?.showToast(
+          type === 'logout'
+            ? 'Oturum düşürme komutu iletildi (≤5 sn).'
+            : type === 'reload'
+              ? 'Zorla yenileme komutu iletildi (≤5 sn).'
+              : 'Anlık uyarı mesajı cihaza iletildi (≤5 sn).',
+        );
+      } finally {
+        cmdSendBtn.disabled = false;
       }
       return;
     }
 
+    // Inline Block Drawer Toggle & Actions (Directly under clicked card, NO top jump!)
     const openBlockBtn = t.closest<HTMLButtonElement>('[data-session-open-block]');
     if (openBlockBtn) {
       const id = openBlockBtn.dataset.sessionOpenBlock || '';
-      const found = latestAnalyticsSummary?.allVisitors.find((item) => item.id === id) || null;
-      if (found) {
-        commandDraftTarget = null;
-        syncCommandSheetUI();
-        blockDraftTarget = found;
-        blockDraftDuration = 'forever';
-        const reasonInp = document.getElementById('inpAnalyticsBlockReason') as HTMLInputElement | null;
-        if (reasonInp) reasonInp.value = '';
-        syncBlockSheetUI();
-        document.getElementById('adminAnalyticsBlockSheet')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      inlineCommandTargetId = null;
+      inlineBlockTargetId = inlineBlockTargetId === id ? null : id;
+      inlineBlockDraft = { duration: 'forever', reason: '', incognitoGuard: true, alsoBlockIp: false };
+      getBridge()?.triggerHaptic('selection');
+      if (latestAnalyticsSummary) renderAnalyticsPane(latestAnalyticsSummary);
+      return;
+    }
+
+    if (t.closest('[data-inline-block-close]')) {
+      inlineBlockTargetId = null;
+      getBridge()?.triggerHaptic('selection');
+      if (latestAnalyticsSummary) renderAnalyticsPane(latestAnalyticsSummary);
+      return;
+    }
+
+    const durBtn = t.closest<HTMLButtonElement>('[data-inline-block-dur]');
+    if (durBtn) {
+      const d = durBtn.dataset.inlineBlockDur;
+      if (d === '24h' || d === '7d' || d === 'forever') {
+        inlineBlockDraft.duration = d;
         getBridge()?.triggerHaptic('selection');
+        if (latestAnalyticsSummary) renderAnalyticsPane(latestAnalyticsSummary);
+      }
+      return;
+    }
+
+    const submitBlockBtn = t.closest<HTMLButtonElement>('[data-inline-block-submit]');
+    if (submitBlockBtn) {
+      const devId = submitBlockBtn.dataset.inlineBlockSubmit || '';
+      const target = latestAnalyticsSummary?.allVisitors.find((item) => item.id === devId) || null;
+      if (!target) return;
+      const reason = inlineBlockDraft.reason.trim();
+      const untilMs =
+        inlineBlockDraft.duration === '24h'
+          ? Date.now() + 24 * 60 * 60 * 1000
+          : inlineBlockDraft.duration === '7d'
+            ? Date.now() + 7 * 24 * 60 * 60 * 1000
+            : 0;
+      submitBlockBtn.disabled = true;
+      try {
+        const res = await manageDeviceOrIpBlock({
+          action: 'block_device',
+          deviceId: target.id,
+          deviceFp: target.deviceFp,
+          hwKey: target.hwKey,
+          gpuChip: target.gpuChip,
+          ip: target.lastIp,
+          incognitoGuard: inlineBlockDraft.incognitoGuard,
+          alsoBlockIp: Boolean(inlineBlockDraft.alsoBlockIp && target.lastIp),
+          reason,
+          untilMs,
+          deviceLabel: target.deviceBrandModel || platformLabelTr(target),
+          lastStudentName: target.studentName || target.recentLogins[0]?.studentName || '',
+          lastMaskedId: target.maskedId || target.recentLogins[0]?.maskedId || '',
+        });
+        if (!res.ok) {
+          getBridge()?.triggerHaptic('error');
+          getBridge()?.showToast(res.error || 'Cihaz engellenemedi.');
+          return;
+        }
+        void recordAuditEntry({
+          category: 'student',
+          actionLabel: 'Cihaz Erişimi Engellendi',
+          detail: `${target.deviceBrandModel || target.platform} (${target.id.slice(0, 8)}…)${target.studentName ? ` · Son: ${target.studentName}` : ''}${inlineBlockDraft.alsoBlockIp && target.lastIp ? ` + IP ${target.lastIp}` : ''}`,
+        });
+        inlineBlockTargetId = null;
+        inlineBlockDraft = { duration: 'forever', reason: '', incognitoGuard: true, alsoBlockIp: false };
+        if (latestAnalyticsSummary) renderAnalyticsPane(latestAnalyticsSummary);
+        getBridge()?.triggerHaptic('success');
+        getBridge()?.showToast('Seçilen cihaz engellendi (hesap kısıtlanmadı).');
+      } finally {
+        submitBlockBtn.disabled = false;
       }
       return;
     }
@@ -2376,6 +2563,23 @@ export function initAdminPowerSuiteUI(): void {
       return;
     }
 
+    const hpClearBtn = t.closest<HTMLButtonElement>('[data-hp-clear]');
+    if (hpClearBtn) {
+      const id = hpClearBtn.dataset.hpClear || '';
+      if (!id) return;
+      hpClearBtn.disabled = true;
+      const res = await manageHoneypotAdmin({ action: 'clear_device_alert', deviceId: id });
+      hpClearBtn.disabled = false;
+      if (res.ok) {
+        if (latestAnalyticsSummary) renderAnalyticsPane(latestAnalyticsSummary);
+        getBridge()?.triggerHaptic('selection');
+        getBridge()?.showToast('Şüpheli girişim uyarısı temizlendi.');
+      } else {
+        getBridge()?.showToast(res.error || 'Uyarı temizlenemedi.');
+      }
+      return;
+    }
+
     const delBtn = t.closest<HTMLButtonElement>('[data-session-delete]');
     if (delBtn) {
       const id = delBtn.dataset.sessionDelete || '';
@@ -2385,6 +2589,8 @@ export function initAdminPowerSuiteUI(): void {
       delBtn.disabled = false;
       if (res.ok) {
         expandedSessionDetails.delete(id);
+        if (inlineBlockTargetId === id) inlineBlockTargetId = null;
+        if (inlineCommandTargetId === id) inlineCommandTargetId = null;
         getBridge()?.triggerHaptic('selection');
         getBridge()?.showToast('Geçmiş oturum kaydı silindi.');
       } else {

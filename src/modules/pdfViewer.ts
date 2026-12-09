@@ -1,6 +1,8 @@
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { getBridge } from './bridge.ts';
+import { getLocalVisitorDeviceId } from '../firebaseSync.ts';
+import { tagPdfBlobWithCanary } from './pdfCanary.ts';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -23,6 +25,7 @@ let initialized = false;
 let modalOpen = false;
 let currentDoc: pdfjsLib.PDFDocumentProxy | null = null;
 let currentLoadedBlob: Blob | null = null;
+let currentCanaryTaggedBlob: Blob | null = null;
 let currentScale = BASE_SCALE;
 let currentOpts: PdfViewerOpenOptions | null = null;
 let renderGeneration = 0;
@@ -420,6 +423,27 @@ export async function openPdfPreview(opts: PdfViewerOpenOptions): Promise<void> 
   const innerEl = document.getElementById('pdfViewerPagesInner');
   const isEn = getBridge()?.getState().lang === 'en';
 
+  const preTagCurrentBlob = (rawBlob: Blob | null, genSnapshot: number) => {
+    currentCanaryTaggedBlob = null;
+    if (!rawBlob || rawBlob.size === 0) return;
+    const bridge = getBridge();
+    const session = bridge?.getSession();
+    void tagPdfBlobWithCanary(rawBlob, {
+      studentHash: session?.hash || 'guest',
+      studentName: session?.name || (session?.isAdmin ? 'Yönetici' : 'Misafir'),
+      last4: session?.last4 || '',
+      deviceId: getLocalVisitorDeviceId(),
+      materialId: String(opts.materialId || ''),
+      materialTitle: String(opts.lessonTitle || opts.title || opts.fileName || ''),
+    })
+      .then((tagged) => {
+        if (modalOpen && genSnapshot === renderGeneration) {
+          currentCanaryTaggedBlob = tagged;
+        }
+      })
+      .catch(() => {});
+  };
+
   currentOpts = opts;
   currentLoadedBlob = opts.blob
     ? (opts.blob.type === 'application/pdf' ? opts.blob : new Blob([opts.blob], { type: 'application/pdf' }))
@@ -431,6 +455,7 @@ export async function openPdfPreview(opts: PdfViewerOpenOptions): Promise<void> 
   hidePageHudImmediate();
   renderGeneration += 1;
   const gen = renderGeneration;
+  preTagCurrentBlob(currentLoadedBlob, gen);
 
   if (currentDoc) {
     void disposePdfDoc(currentDoc);
@@ -479,6 +504,7 @@ export async function openPdfPreview(opts: PdfViewerOpenOptions): Promise<void> 
           const buf = await resp.arrayBuffer();
           if (!modalOpen || gen !== renderGeneration) return;
           currentLoadedBlob = new Blob([buf], { type: 'application/pdf' });
+          preTagCurrentBlob(currentLoadedBlob, gen);
           source = { data: new Uint8Array(buf) };
         } else {
           source = { url: opts.url };
@@ -963,7 +989,7 @@ export function initPdfViewer(): void {
     const isEn = getBridge()?.getState().lang === 'en';
     const cleanName = currentOpts?.fileName || 'ders-notu.pdf';
     const title = currentOpts?.title || cleanName;
-    const blob = currentLoadedBlob || currentOpts?.blob || null;
+    const blob = currentCanaryTaggedBlob || currentLoadedBlob || currentOpts?.blob || null;
 
     if (blob && typeof navigator.share === 'function') {
       try {
@@ -1019,8 +1045,8 @@ export function initPdfViewer(): void {
   document.getElementById('btnPdfViewerDownload')?.addEventListener('click', () => {
     if (currentOpts?.onDownload) {
       currentOpts.onDownload();
-    } else if (currentLoadedBlob || currentOpts?.blob) {
-      const b = currentLoadedBlob || currentOpts!.blob!;
+    } else if (currentCanaryTaggedBlob || currentLoadedBlob || currentOpts?.blob) {
+      const b = currentCanaryTaggedBlob || currentLoadedBlob || currentOpts!.blob!;
       const a = document.createElement('a');
       const u = URL.createObjectURL(b);
       a.href = u;
