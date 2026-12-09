@@ -23,6 +23,11 @@ import { createFoodPhotoZoomController } from './modules/foodPhotoZoom.ts';
 import { tagPdfBlobWithCanary } from './modules/pdfCanary.ts';
 import { reportHoneypotAttempt } from './modules/presenceAnalytics.ts';
 import { getLocalVisitorDeviceId } from './firebaseSync.ts';
+import {
+  renderAdminBulkBar,
+  hideAdminBulkBar,
+  createBulkCheckboxHtml,
+} from './modules/adminBulkBar.ts';
 
 let inonuAppInitialized = false;
 
@@ -7108,14 +7113,12 @@ export function initInonuApp() {
     const card = document.getElementById('noteModalCard');
     const textarea = document.getElementById('noteModalTextarea') as HTMLTextAreaElement | null;
     if (textarea) textarea.value = state.notes[state.modalSlotKey] || '';
-    if (originEl && window.__INONU_FX__?.openSharedElement(modal, card, { originEl }, () => textarea?.focus())) {
+    if (originEl && window.__INONU_FX__?.openSharedElement(modal, card, { originEl })) {
       syncModalScrollLock();
       window.__INONU_BACK_NAV__?.sync('open');
       return;
     }
-    openAnimatedModal(modal, card, () => {
-      textarea?.focus();
-    });
+    openAnimatedModal(modal, card);
   }
 
   function closeNoteModal() {
@@ -7922,9 +7925,6 @@ export function initInonuApp() {
         void pwdWrap.offsetWidth;
         pwdWrap.classList.add('ios-stagger-item');
       }
-      requestAnimationFrame(() => {
-        if (pwdInp) pwdInp.focus();
-      });
     } else {
       if (pwdInp) {
         pwdInp.value = '';
@@ -9299,6 +9299,805 @@ export function initInonuApp() {
     deleteConfirmMatId: ''
   };
 
+  // ==================== BULK SELECT & BULK ACTIONS (CORE ADMIN LISTS) ====================
+  const coreBulkState = {
+    scope: '' as '' | 'announcements' | 'materials' | 'cancellations' | 'students' | 'exams',
+    selected: new Set<string>(),
+    popover: '' as '' | 'prog' | 'group',
+    busy: false,
+  };
+
+  const CORE_BULK_META: Record<
+    'announcements' | 'materials' | 'cancellations' | 'students' | 'exams',
+    { listId: string; btnId: string }
+  > = {
+    announcements: { listId: 'adminAnnouncementsList', btnId: 'btnBulkAnnToggle' },
+    materials: { listId: 'adminMaterialsList', btnId: 'btnBulkMatToggle' },
+    cancellations: { listId: 'adminCancelledList', btnId: 'btnBulkCancelToggle' },
+    students: { listId: 'adminStudentsList', btnId: 'btnBulkStudentToggle' },
+    exams: { listId: 'adminExamsList', btnId: 'btnBulkExamToggle' },
+  };
+
+  function getCoreBulkVisibleIds(scope: 'announcements' | 'materials' | 'cancellations' | 'students' | 'exams'): string[] {
+    const listEl = document.getElementById(CORE_BULK_META[scope].listId);
+    if (!listEl) return [];
+    return Array.from(listEl.querySelectorAll<HTMLElement>('[data-bulk-id]'))
+      .map((el) => el.dataset.bulkId || '')
+      .filter(Boolean);
+  }
+
+  function syncCoreBulkToggleButtons() {
+    const isEn = state.lang === 'en';
+    (Object.keys(CORE_BULK_META) as Array<keyof typeof CORE_BULK_META>).forEach((sc) => {
+      const btn = document.getElementById(CORE_BULK_META[sc].btnId);
+      if (!btn) return;
+      const isAct = coreBulkState.scope === sc;
+      btn.textContent = isAct ? (isEn ? 'Cancel' : 'Vazgeç') : (isEn ? 'Select' : 'Seç');
+      btn.classList.toggle('is-active', isAct);
+    });
+  }
+
+  function applyCoreBulkRowVisuals(scope: 'announcements' | 'materials' | 'cancellations' | 'students' | 'exams') {
+    const listEl = document.getElementById(CORE_BULK_META[scope].listId);
+    if (!listEl) return;
+    const isActive = coreBulkState.scope === scope;
+    listEl.classList.toggle('admin-bulk-list-active', isActive);
+    listEl.querySelectorAll<HTMLElement>('[data-bulk-id]').forEach((row) => {
+      const id = row.dataset.bulkId || '';
+      const isSel = isActive && coreBulkState.selected.has(id);
+      row.classList.toggle('is-bulk-selected', isSel);
+      let wrap = row.querySelector<HTMLElement>(':scope > .admin-bulk-check-wrap');
+      if (isActive) {
+        if (!wrap) {
+          wrap = document.createElement('div');
+          wrap.className = 'admin-bulk-check-wrap';
+          row.prepend(wrap);
+        }
+        wrap.innerHTML = createBulkCheckboxHtml(isSel);
+      } else if (wrap) {
+        wrap.remove();
+      }
+    });
+  }
+
+  function exitCoreBulkMode(rerenderList = false) {
+    const prev = coreBulkState.scope;
+    coreBulkState.scope = '';
+    coreBulkState.selected.clear();
+    coreBulkState.popover = '';
+    coreBulkState.busy = false;
+    syncCoreBulkToggleButtons();
+    if (prev) {
+      applyCoreBulkRowVisuals(prev);
+      hideAdminBulkBar(`core:${prev}`);
+      if (rerenderList) {
+        if (prev === 'announcements') renderAdminAnnouncementsList(false);
+        else if (prev === 'materials') renderAdminMaterialsList(false);
+        else if (prev === 'cancellations') renderAdminCancelledList(false);
+        else if (prev === 'students') renderAdminStudentsList();
+        else if (prev === 'exams') renderAdminExamsList();
+      }
+    }
+  }
+
+  function syncCoreBulkBar() {
+    const sc = coreBulkState.scope;
+    if (!sc) {
+      hideAdminBulkBar();
+      return;
+    }
+    const isEn = state.lang === 'en';
+    const visibleIds = getCoreBulkVisibleIds(sc);
+    const visibleSet = new Set(visibleIds);
+    Array.from(coreBulkState.selected).forEach((id) => {
+      if (!visibleSet.has(id)) coreBulkState.selected.delete(id);
+    });
+    const selCount = coreBulkState.selected.size;
+    const lockedProg = getActiveAuthSession()?.programAdminLockedProg || '';
+
+    const onToggleSelectAll = () => {
+      if (selCount >= visibleIds.length && visibleIds.length > 0) {
+        coreBulkState.selected.clear();
+      } else {
+        visibleIds.forEach((id) => coreBulkState.selected.add(id));
+      }
+      triggerHaptic('selection');
+      applyCoreBulkRowVisuals(sc);
+      syncCoreBulkBar();
+    };
+
+    const actions: any[] = [];
+    let popover: any = null;
+
+    if (sc === 'announcements') {
+      actions.push({
+        id: 'ann_ext_24',
+        label: isEn ? '+24h' : '+24 Saat',
+        tone: 'amber',
+        onRun: () => runBulkExtendAnnouncements(24 * 60 * 60 * 1000, '+24 saat'),
+      });
+      actions.push({
+        id: 'ann_ext_7d',
+        label: isEn ? '+7 Days' : '+7 Gün',
+        tone: 'amber',
+        onRun: () => runBulkExtendAnnouncements(7 * 24 * 60 * 60 * 1000, '+7 gün'),
+      });
+      if (!lockedProg) {
+        actions.push({
+          id: 'ann_prog',
+          label: isEn ? 'Move Program ▾' : 'Programa Taşı ▾',
+          tone: 'blue',
+          onRun: () => {
+            coreBulkState.popover = coreBulkState.popover === 'prog' ? '' : 'prog';
+            syncCoreBulkBar();
+          },
+        });
+      }
+      actions.push({
+        id: 'ann_toggle_active',
+        label: isEn ? 'Show / Hide' : 'Aktif / Gizle',
+        tone: 'neutral',
+        onRun: () => runBulkToggleAnnouncementsActive(),
+      });
+      actions.push({
+        id: 'ann_del',
+        label: isEn ? 'Delete' : 'Sil',
+        confirmLabel: isEn ? 'Confirm Delete' : 'Emin misin? Sil',
+        tone: 'rose',
+        onRun: () => runBulkDeleteAnnouncements(),
+      });
+      if (coreBulkState.popover === 'prog' && !lockedProg) {
+        popover = {
+          id: 'ann_prog_pop',
+          title: isEn ? 'Move selected to:' : 'Seçilenleri taşı:',
+          options: [
+            { label: 'TR + EN', value: '' },
+            { label: 'TR', value: 'tr' },
+            { label: 'EN', value: 'en' },
+          ],
+          onSelect: (val: string) => runBulkMoveAnnouncementsProg(val),
+        };
+      }
+    } else if (sc === 'materials') {
+      if (!lockedProg) {
+        actions.push({
+          id: 'mat_prog',
+          label: isEn ? 'Move Program ▾' : 'Programa Taşı ▾',
+          tone: 'blue',
+          onRun: () => {
+            coreBulkState.popover = coreBulkState.popover === 'prog' ? '' : 'prog';
+            syncCoreBulkBar();
+          },
+        });
+      }
+      actions.push({
+        id: 'mat_del',
+        label: isEn ? 'Delete PDFs' : 'Sil',
+        confirmLabel: isEn ? 'Confirm Delete' : 'Emin misin? Sil',
+        tone: 'rose',
+        onRun: () => runBulkDeleteMaterials(),
+      });
+      if (coreBulkState.popover === 'prog' && !lockedProg) {
+        popover = {
+          id: 'mat_prog_pop',
+          title: isEn ? 'Move PDFs to:' : "PDF'leri programa taşı:",
+          options: [
+            { label: 'TR', value: 'tr' },
+            { label: 'EN', value: 'en' },
+          ],
+          onSelect: (val: string) => runBulkMoveMaterialsProg(val === 'en' ? 'en' : 'tr'),
+        };
+      }
+    } else if (sc === 'cancellations') {
+      actions.push({
+        id: 'cancel_restore',
+        label: isEn ? 'Restore Lessons' : 'İptali Kaldır (Geri Al)',
+        confirmLabel: isEn ? 'Confirm Restore' : 'Emin misin? Geri Al',
+        tone: 'emerald',
+        onRun: () => runBulkRestoreCancelled(),
+      });
+    } else if (sc === 'students') {
+      actions.push({
+        id: 'stu_prog',
+        label: isEn ? 'TR / EN ▾' : 'Programa Taşı ▾',
+        tone: 'blue',
+        onRun: () => {
+          coreBulkState.popover = coreBulkState.popover === 'prog' ? '' : 'prog';
+          syncCoreBulkBar();
+        },
+      });
+      actions.push({
+        id: 'stu_group',
+        label: isEn ? 'Group ▾' : 'Grup Taşı ▾',
+        tone: 'violet',
+        onRun: () => {
+          coreBulkState.popover = coreBulkState.popover === 'group' ? '' : 'group';
+          syncCoreBulkBar();
+        },
+      });
+      actions.push({
+        id: 'stu_active_on',
+        label: isEn ? 'Activate' : 'Aktifleştir',
+        tone: 'emerald',
+        onRun: () => runBulkSetStudentsActive(true),
+      });
+      actions.push({
+        id: 'stu_active_off',
+        label: isEn ? 'Deactivate' : 'Pasifleştir',
+        tone: 'amber',
+        onRun: () => runBulkSetStudentsActive(false),
+      });
+      actions.push({
+        id: 'stu_del',
+        label: isEn ? 'Delete Custom' : 'Özel Sil',
+        confirmLabel: isEn ? 'Confirm Delete' : 'Emin misin? Sil',
+        tone: 'rose',
+        onRun: () => runBulkDeleteCustomStudents(),
+      });
+      if (coreBulkState.popover === 'prog') {
+        popover = {
+          id: 'stu_prog_pop',
+          title: isEn ? 'Move students to:' : 'Öğrencileri programa taşı:',
+          options: [
+            { label: 'TR', value: 'tr' },
+            { label: 'EN', value: 'en' },
+          ],
+          onSelect: (val: string) => runBulkMoveStudentsProg(val === 'en' ? 'en' : 'tr'),
+        };
+      } else if (coreBulkState.popover === 'group') {
+        popover = {
+          id: 'stu_group_pop',
+          title: isEn ? 'Assign MBU Group:' : 'MBU Grubu ata:',
+          options: ['I', 'II', 'III', 'IV', 'V'].map((g) => ({ label: `Grup ${g}`, value: g })),
+          onSelect: (val: string) => runBulkMoveStudentsGroup(val),
+        };
+      }
+    } else if (sc === 'exams') {
+      if (!lockedProg) {
+        actions.push({
+          id: 'exam_prog',
+          label: isEn ? 'Move Program ▾' : 'Programa Taşı ▾',
+          tone: 'blue',
+          onRun: () => {
+            coreBulkState.popover = coreBulkState.popover === 'prog' ? '' : 'prog';
+            syncCoreBulkBar();
+          },
+        });
+      }
+      actions.push({
+        id: 'exam_del',
+        label: isEn ? 'Delete' : 'Sil',
+        confirmLabel: isEn ? 'Confirm Delete' : 'Emin misin? Sil',
+        tone: 'rose',
+        onRun: () => runBulkDeleteExams(),
+      });
+      if (coreBulkState.popover === 'prog' && !lockedProg) {
+        popover = {
+          id: 'exam_prog_pop',
+          title: isEn ? 'Move exams to:' : 'Sınavları programa taşı:',
+          options: [
+            { label: 'TR + EN', value: '' },
+            { label: 'TR', value: 'tr' },
+            { label: 'EN', value: 'en' },
+          ],
+          onSelect: (val: string) => runBulkMoveExamsProg(val),
+        };
+      }
+    }
+
+    renderAdminBulkBar({
+      scope: `core:${sc}`,
+      selectedCount: selCount,
+      totalCount: visibleIds.length,
+      busy: coreBulkState.busy,
+      isEn,
+      onToggleSelectAll,
+      onExit: () => {
+        triggerHaptic('selection');
+        exitCoreBulkMode(false);
+      },
+      actions,
+      popover,
+    });
+  }
+
+  function decorateCoreBulkRows(scope: 'announcements' | 'materials' | 'cancellations' | 'students' | 'exams') {
+    syncCoreBulkToggleButtons();
+    applyCoreBulkRowVisuals(scope);
+    if (coreBulkState.scope === scope) {
+      syncCoreBulkBar();
+    }
+  }
+
+  function toggleCoreBulkScope(scope: 'announcements' | 'materials' | 'cancellations' | 'students' | 'exams') {
+    triggerHaptic('selection');
+    if (coreBulkState.scope === scope) {
+      exitCoreBulkMode(false);
+      return;
+    }
+    const prev = coreBulkState.scope;
+    coreBulkState.scope = scope;
+    coreBulkState.selected.clear();
+    coreBulkState.popover = '';
+    coreBulkState.busy = false;
+    if (prev) applyCoreBulkRowVisuals(prev);
+    syncCoreBulkToggleButtons();
+    applyCoreBulkRowVisuals(scope);
+    syncCoreBulkBar();
+  }
+
+  async function runBulkDeleteAnnouncements() {
+    const api = window.__INONU_AUTH__;
+    const secret = ensureAdminSecretReady();
+    if (!api || !secret) return;
+    const ids = Array.from(coreBulkState.selected);
+    if (!ids.length) return;
+    coreBulkState.busy = true;
+    syncCoreBulkBar();
+    const secArg = secret === 'active' ? undefined : secret;
+    let okCount = 0;
+    const deletedIds = new Set<string>();
+    for (const id of ids) {
+      try {
+        await api.deleteAnnouncement(id, secArg);
+        deletedIds.add(id);
+        okCount++;
+      } catch (err) {
+        console.warn('Bulk delete announcement error:', id, err);
+      }
+    }
+    adminState.announcements = (adminState.announcements || []).filter((a) => !deletedIds.has(a.id));
+    const nowMs = Date.now();
+    activeAnnouncementsList = (adminState.announcements || []).filter((a) => a && a.active && (!a.expiresAtMs || a.expiresAtMs > nowMs));
+    exitCoreBulkMode(false);
+    renderAdminAnnouncementsList(false);
+    runWithStaggerSuppressed(() => renderDailyAnnouncements());
+    syncAdminHubSummary();
+    if (okCount > 0) {
+      recordAdminCloudAudit('notice', 'Toplu duyuru silindi', `${okCount} duyuru silindi`);
+      void queueAutoPushDataJsonToGitHub(false);
+    }
+    showToast(state.lang === 'en' ? `${okCount} announcements deleted.` : `${okCount} duyuru silindi.`);
+  }
+
+  async function runBulkExtendAnnouncements(addMs: number, label: string) {
+    const api = window.__INONU_AUTH__;
+    const secret = ensureAdminSecretReady();
+    if (!api || !secret) return;
+    const ids = new Set(coreBulkState.selected);
+    const targets = (adminState.announcements || []).filter((a) => ids.has(a.id));
+    if (!targets.length) return;
+    coreBulkState.busy = true;
+    coreBulkState.popover = '';
+    syncCoreBulkBar();
+    const secArg = secret === 'active' ? undefined : secret;
+    const nowMs = Date.now();
+    let okCount = 0;
+    for (const ann of targets) {
+      const baseMs = ann.expiresAtMs && Number(ann.expiresAtMs) > nowMs ? Number(ann.expiresAtMs) : nowMs;
+      try {
+        const updated = await api.saveAnnouncement({ ...ann, expiresAtMs: baseMs + addMs, active: true }, secArg);
+        if (updated && updated.id) {
+          const idx = adminState.announcements.findIndex((x) => x.id === updated.id);
+          if (idx >= 0) adminState.announcements[idx] = updated;
+          okCount++;
+        }
+      } catch (err) {
+        console.warn('Bulk extend announcement error:', ann.id, err);
+      }
+    }
+    activeAnnouncementsList = (adminState.announcements || []).filter((a) => a && a.active && (!a.expiresAtMs || a.expiresAtMs > Date.now()));
+    exitCoreBulkMode(false);
+    renderAdminAnnouncementsList(false);
+    runWithStaggerSuppressed(() => renderDailyAnnouncements());
+    syncAdminHubSummary();
+    if (okCount > 0) {
+      recordAdminCloudAudit('notice', `Toplu duyuru süresi uzatıldı (${label})`, `${okCount} duyuru`);
+      void queueAutoPushDataJsonToGitHub(false);
+    }
+    showToast(state.lang === 'en' ? `${okCount} announcements extended.` : `${okCount} duyurunun süresi ${label} uzatıldı.`);
+  }
+
+  async function runBulkMoveAnnouncementsProg(targetProg: string) {
+    const api = window.__INONU_AUTH__;
+    const secret = ensureAdminSecretReady();
+    if (!api || !secret) return;
+    const ids = new Set(coreBulkState.selected);
+    const targets = (adminState.announcements || []).filter((a) => ids.has(a.id));
+    if (!targets.length) return;
+    coreBulkState.busy = true;
+    coreBulkState.popover = '';
+    syncCoreBulkBar();
+    const secArg = secret === 'active' ? undefined : secret;
+    let okCount = 0;
+    for (const ann of targets) {
+      try {
+        const updated = await api.saveAnnouncement({ ...ann, targetProg }, secArg);
+        if (updated && updated.id) {
+          const idx = adminState.announcements.findIndex((x) => x.id === updated.id);
+          if (idx >= 0) adminState.announcements[idx] = updated;
+          okCount++;
+        }
+      } catch (err) {
+        console.warn('Bulk move announcement error:', ann.id, err);
+      }
+    }
+    activeAnnouncementsList = (adminState.announcements || []).filter((a) => a && a.active && (!a.expiresAtMs || a.expiresAtMs > Date.now()));
+    exitCoreBulkMode(false);
+    renderAdminAnnouncementsList(false);
+    runWithStaggerSuppressed(() => renderDailyAnnouncements());
+    const progLbl = targetProg ? targetProg.toUpperCase() : 'TR+EN';
+    if (okCount > 0) {
+      recordAdminCloudAudit('notice', `Toplu duyuru taşındı (${progLbl})`, `${okCount} duyuru`);
+      void queueAutoPushDataJsonToGitHub(false);
+    }
+    showToast(state.lang === 'en' ? `${okCount} announcements moved to ${progLbl}.` : `${okCount} duyuru ${progLbl} programına taşındı.`);
+  }
+
+  async function runBulkToggleAnnouncementsActive() {
+    const api = window.__INONU_AUTH__;
+    const secret = ensureAdminSecretReady();
+    if (!api || !secret) return;
+    const ids = new Set(coreBulkState.selected);
+    const targets = (adminState.announcements || []).filter((a) => ids.has(a.id));
+    if (!targets.length) return;
+    const anyActive = targets.some((a) => a.active);
+    const nextActive = !anyActive;
+    coreBulkState.busy = true;
+    syncCoreBulkBar();
+    const secArg = secret === 'active' ? undefined : secret;
+    let okCount = 0;
+    for (const ann of targets) {
+      try {
+        const updated = await api.saveAnnouncement({ ...ann, active: nextActive }, secArg);
+        if (updated && updated.id) {
+          const idx = adminState.announcements.findIndex((x) => x.id === updated.id);
+          if (idx >= 0) adminState.announcements[idx] = updated;
+          okCount++;
+        }
+      } catch (err) {
+        console.warn('Bulk toggle announcement error:', ann.id, err);
+      }
+    }
+    activeAnnouncementsList = (adminState.announcements || []).filter((a) => a && a.active && (!a.expiresAtMs || a.expiresAtMs > Date.now()));
+    exitCoreBulkMode(false);
+    renderAdminAnnouncementsList(false);
+    runWithStaggerSuppressed(() => renderDailyAnnouncements());
+    syncAdminHubSummary();
+    showToast(nextActive ? `${okCount} duyuru yayına alındı.` : `${okCount} duyuru gizlendi.`);
+  }
+
+  async function runBulkDeleteMaterials() {
+    const api = window.__INONU_AUTH__;
+    const secret = ensureAdminSecretReady();
+    if (!api || !secret) return;
+    const ids = new Set(coreBulkState.selected);
+    const targets = (adminState.materials || []).filter((m) => ids.has(m.id));
+    if (!targets.length) return;
+    coreBulkState.busy = true;
+    syncCoreBulkBar();
+    const secArg = secret === 'active' ? undefined : secret;
+    const deletedIds = new Set<string>();
+    let okCount = 0;
+    for (const mat of targets) {
+      try {
+        await api.deleteLessonMaterial(mat.id, secArg, mat.pdfUrl || '');
+        deletedIds.add(mat.id);
+        okCount++;
+      } catch (err) {
+        console.warn('Bulk delete material error:', mat.id, err);
+      }
+    }
+    const nextMats = (adminState.materials || []).filter((m) => !deletedIds.has(m.id));
+    adminState.materials = nextMats;
+    applyLoadedLessonMaterialsList(nextMats);
+    exitCoreBulkMode(false);
+    renderAdminMaterialsList(false);
+    syncAdminHubSummary();
+    if (okCount > 0) {
+      recordAdminCloudAudit('material', "Toplu ders PDF'i silindi", `${okCount} PDF silindi`);
+      void queueAutoPushDataJsonToGitHub(false);
+    }
+    showToast(state.lang === 'en' ? `${okCount} PDFs deleted.` : `${okCount} PDF silindi.`);
+  }
+
+  async function runBulkMoveMaterialsProg(targetProg: 'tr' | 'en') {
+    const api = window.__INONU_AUTH__;
+    const secret = ensureAdminSecretReady();
+    if (!api || !secret) return;
+    const ids = new Set(coreBulkState.selected);
+    const targets = (adminState.materials || []).filter((m) => ids.has(m.id));
+    if (!targets.length) return;
+    coreBulkState.busy = true;
+    coreBulkState.popover = '';
+    syncCoreBulkBar();
+    const secArg = secret === 'active' ? undefined : secret;
+    let okCount = 0;
+    for (const mat of targets) {
+      try {
+        const saved = await api.saveLessonMaterial({ ...mat, targetProg }, secArg);
+        const idx = adminState.materials.findIndex((x) => x.id === mat.id);
+        if (idx >= 0) adminState.materials[idx] = saved || { ...mat, targetProg };
+        okCount++;
+      } catch (err) {
+        console.warn('Bulk move material error:', mat.id, err);
+      }
+    }
+    applyLoadedLessonMaterialsList(adminState.materials);
+    exitCoreBulkMode(false);
+    renderAdminMaterialsList(false);
+    if (okCount > 0) {
+      recordAdminCloudAudit('material', `Toplu PDF taşındı (${targetProg.toUpperCase()})`, `${okCount} PDF`);
+      void queueAutoPushDataJsonToGitHub(false);
+    }
+    showToast(`${okCount} PDF ${targetProg.toUpperCase()} programına taşındı.`);
+  }
+
+  async function runBulkRestoreCancelled() {
+    const api = window.__INONU_AUTH__;
+    const secret = ensureAdminSecretReady();
+    if (!api || !secret) return;
+    const ids = new Set(coreBulkState.selected);
+    const source = Array.isArray(adminState.cancelledLessons) && adminState.cancelledLessons.length > 0
+      ? adminState.cancelledLessons
+      : (cancelledLessonsList || []);
+    const targets = source.filter((c) => ids.has(c.id));
+    if (!targets.length) return;
+    coreBulkState.busy = true;
+    syncCoreBulkBar();
+    const secArg = secret === 'active' ? undefined : secret;
+    const removedIds = new Set<string>();
+    let okCount = 0;
+    for (const item of targets) {
+      try {
+        await api.deleteCancelledLesson(item.id, secArg);
+        removedIds.add(item.id);
+        okCount++;
+      } catch (err) {
+        console.warn('Bulk restore cancelled error:', item.id, err);
+      }
+    }
+    const nextList = (cancelledLessonsList || []).filter((x) => !removedIds.has(x.id));
+    applyLoadedCancelledLessonsList(nextList);
+    exitCoreBulkMode(false);
+    renderAdminCancelledList(false);
+    renderAdminCancelDaySlots('none');
+    syncAdminHubSummary();
+    if (okCount > 0) {
+      recordAdminCloudAudit('cancel', 'Toplu ders iptali kaldırıldı', `${okCount} ders geri alındı`);
+      void queueAutoPushDataJsonToGitHub(false);
+    }
+    showToast(state.lang === 'en' ? `${okCount} cancellations restored.` : `${okCount} ders iptali kaldırıldı.`);
+  }
+
+  function getSelectedStudentObjects() {
+    const ids = coreBulkState.selected;
+    return (adminState.students || []).filter((st) => {
+      const k = String(st.authHash || st.cloudKey || st.studentId || '');
+      return k && ids.has(k);
+    });
+  }
+
+  async function runBulkUpdateStudents(
+    patchFn: (st: any) => any,
+    auditTitle: string,
+    toastText: (ok: number, skipped: number) => string
+  ) {
+    const api = window.__INONU_AUTH__;
+    const secret = ensureAdminSecretReady();
+    if (!api || !secret) return;
+    const targets = getSelectedStudentObjects();
+    if (!targets.length) return;
+    coreBulkState.busy = true;
+    coreBulkState.popover = '';
+    syncCoreBulkBar();
+    const secArg = secret === 'active' ? undefined : secret;
+    let okCount = 0;
+    let skipped = 0;
+    for (const st of targets) {
+      const next = patchFn(st);
+      try {
+        await api.adminSaveStudentSettings({
+          cloudKey: next.cloudKey,
+          authHash: next.authHash,
+          studentId: next.studentId,
+          last4: next.last4,
+          fullName: String(next.fullName || '').trim().toLocaleUpperCase('tr-TR'),
+          myMbuGroup: next.myMbuGroup || '',
+          myLabGroup: next.myLabGroup || '',
+          otherGroupMode: next.otherGroupMode === 'hide' ? 'hide' : 'dim',
+          lang: next.lang === 'en' ? 'en' : 'tr',
+          source: next.source,
+          active: next.active !== false,
+        }, secArg);
+        const idx = adminState.students.findIndex((x) =>
+          (st.authHash && x.authHash === st.authHash) || (st.cloudKey && x.cloudKey === st.cloudKey)
+        );
+        if (idx >= 0) {
+          adminState.students[idx] = { ...adminState.students[idx], ...next, updatedAtMs: Date.now() };
+        }
+        okCount++;
+      } catch (err) {
+        skipped++;
+        console.warn('Bulk update student error:', st.fullName, err);
+      }
+    }
+    exitCoreBulkMode(false);
+    renderAdminStudentsList();
+    if (okCount > 0) {
+      recordAdminCloudAudit('student', auditTitle, `${okCount} öğrenci güncellendi`);
+      void queueAutoPushDataJsonToGitHub(false);
+    }
+    showToast(toastText(okCount, skipped));
+  }
+
+  function runBulkMoveStudentsProg(lang: 'tr' | 'en') {
+    return runBulkUpdateStudents(
+      (st) => ({ ...st, lang }),
+      `Toplu öğrenci taşındı (${lang.toUpperCase()})`,
+      (ok) => `${ok} öğrenci ${lang.toUpperCase()} programına taşındı.`
+    );
+  }
+
+  function runBulkMoveStudentsGroup(group: string) {
+    return runBulkUpdateStudents(
+      (st) => ({ ...st, myMbuGroup: group }),
+      `Toplu öğrenci grubu güncellendi (MBU ${group})`,
+      (ok) => `${ok} öğrenci Grup ${group} olarak güncellendi.`
+    );
+  }
+
+  function runBulkSetStudentsActive(active: boolean) {
+    return runBulkUpdateStudents(
+      (st) => ({ ...st, active }),
+      active ? 'Toplu öğrenci aktifleştirildi' : 'Toplu öğrenci pasifleştirildi',
+      (ok, skipped) =>
+        `${ok} öğrenci ${active ? 'aktifleştirildi' : 'pasifleştirildi'}${skipped > 0 ? ` (${skipped} atlandı)` : ''}.`
+    );
+  }
+
+  async function runBulkDeleteCustomStudents() {
+    const api = window.__INONU_AUTH__;
+    const secret = ensureAdminSecretReady();
+    if (!api || !secret) return;
+    const targets = getSelectedStudentObjects();
+    if (!targets.length) return;
+    const customTargets = targets.filter((st) => st.source === 'custom');
+    const allowSkipped = targets.length - customTargets.length;
+    if (customTargets.length === 0) {
+      showToast('Sadece sonradan eklenen (Özel) öğrenciler silinebilir.');
+      return;
+    }
+    coreBulkState.busy = true;
+    syncCoreBulkBar();
+    const secArg = secret === 'active' ? undefined : secret;
+    const deletedKeys = new Set<string>();
+    let okCount = 0;
+    for (const st of customTargets) {
+      try {
+        await api.deleteCustomStudent(st.cloudKey || st.authHash, secArg);
+        deletedKeys.add(String(st.authHash || st.cloudKey || st.studentId || ''));
+        okCount++;
+      } catch (err) {
+        console.warn('Bulk delete custom student error:', st.fullName, err);
+      }
+    }
+    adminState.students = (adminState.students || []).filter((st) => {
+      const k = String(st.authHash || st.cloudKey || st.studentId || '');
+      return !deletedKeys.has(k);
+    });
+    exitCoreBulkMode(false);
+    renderAdminStudentsList();
+    syncAdminHubSummary();
+    if (okCount > 0) {
+      recordAdminCloudAudit('student', 'Toplu özel öğrenci silindi', `${okCount} öğrenci silindi`);
+      void queueAutoPushDataJsonToGitHub(false);
+    }
+    showToast(
+      allowSkipped > 0
+        ? `${okCount} özel öğrenci silindi (${allowSkipped} Dönem I kaydı korundu).`
+        : `${okCount} özel öğrenci silindi.`
+    );
+  }
+
+  async function runBulkDeleteExams() {
+    const api = window.__INONU_AUTH__;
+    const secret = ensureAdminSecretReady();
+    if (!api || !secret) return;
+    const ids = new Set(coreBulkState.selected);
+    const source = Array.isArray(adminState.exams) && adminState.exams.length > 0 ? adminState.exams : (managedExamsList || []);
+    const targets = source.filter((ex) => ids.has(ex.id));
+    if (!targets.length) return;
+    coreBulkState.busy = true;
+    syncCoreBulkBar();
+    const secArg = secret === 'active' ? undefined : secret;
+    const deletedIds = new Set<string>();
+    let okCount = 0;
+    for (const ex of targets) {
+      try {
+        await api.deleteExamCountdown(ex.id, secArg);
+        deletedIds.add(ex.id);
+        okCount++;
+      } catch (err) {
+        console.warn('Bulk delete exam error:', ex.id, err);
+      }
+    }
+    applyLoadedExamCountdownsList((managedExamsList || []).filter((x) => !deletedIds.has(x.id)));
+    exitCoreBulkMode(false);
+    renderAdminExamsList();
+    showToast(state.lang === 'en' ? `${okCount} exams deleted.` : `${okCount} sınav silindi.`);
+  }
+
+  async function runBulkMoveExamsProg(targetProg: string) {
+    const api = window.__INONU_AUTH__;
+    const secret = ensureAdminSecretReady();
+    if (!api || !secret) return;
+    const ids = new Set(coreBulkState.selected);
+    const source = Array.isArray(adminState.exams) && adminState.exams.length > 0 ? adminState.exams : (managedExamsList || []);
+    const targets = source.filter((ex) => ids.has(ex.id));
+    if (!targets.length) return;
+    coreBulkState.busy = true;
+    coreBulkState.popover = '';
+    syncCoreBulkBar();
+    const secArg = secret === 'active' ? undefined : secret;
+    const updatedMap = new Map<string, any>();
+    let okCount = 0;
+    for (const ex of targets) {
+      try {
+        const saved = await api.saveExamCountdown({ ...ex, targetProg }, secArg);
+        if (saved && saved.id) {
+          updatedMap.set(saved.id, saved);
+          okCount++;
+        }
+      } catch (err) {
+        console.warn('Bulk move exam error:', ex.id, err);
+      }
+    }
+    const nextList = source.map((ex) => updatedMap.get(ex.id) || ex);
+    applyLoadedExamCountdownsList(nextList);
+    exitCoreBulkMode(false);
+    renderAdminExamsList();
+    const progLbl = targetProg ? targetProg.toUpperCase() : 'TR+EN';
+    showToast(`${okCount} sınav ${progLbl} programına taşındı.`);
+  }
+
+  function bindCoreBulkControls() {
+    (Object.keys(CORE_BULK_META) as Array<keyof typeof CORE_BULK_META>).forEach((sc) => {
+      const { listId, btnId } = CORE_BULK_META[sc];
+      const toggleBtn = document.getElementById(btnId);
+      if (toggleBtn && !toggleBtn.dataset.bulkBound) {
+        toggleBtn.dataset.bulkBound = '1';
+        toggleBtn.addEventListener('click', () => toggleCoreBulkScope(sc));
+      }
+      const listEl = document.getElementById(listId);
+      if (listEl && !listEl.dataset.bulkBound) {
+        listEl.dataset.bulkBound = '1';
+        listEl.addEventListener(
+          'click',
+          (e) => {
+            if (coreBulkState.scope !== sc) return;
+            const target = e.target as HTMLElement | null;
+            const row = target?.closest<HTMLElement>('[data-bulk-id]');
+            if (!row || !listEl.contains(row)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const id = row.dataset.bulkId || '';
+            if (!id) return;
+            if (coreBulkState.selected.has(id)) {
+              coreBulkState.selected.delete(id);
+            } else {
+              coreBulkState.selected.add(id);
+            }
+            triggerHaptic('selection');
+            applyCoreBulkRowVisuals(sc);
+            syncCoreBulkBar();
+          },
+          true
+        );
+      }
+    });
+  }
+
   // Feature 7: Recent Admin Actions + One-Tap Undo History
   const ADMIN_HISTORY_KEY = 'adminRecentHistoryV1';
   function loadAdminHistory() {
@@ -9470,7 +10269,16 @@ export function initInonuApp() {
   function syncAdminUnlockBarUI() {
     const bar = document.getElementById('adminReunlockBar');
     if (!bar) return;
-    bar.classList.add('hidden');
+    const session = getActiveAuthSession();
+    const stuList = Array.isArray(adminState.students) ? adminState.students : [];
+    const hasLockedRoster = Boolean(
+      session &&
+      session.isAdmin &&
+      !session.adminSecret &&
+      stuList.length > 0 &&
+      stuList.some((st: any) => /^DÖNEM I •••|^ÖZEL ÖĞRENCİ •••/.test(String(st?.fullName || '')))
+    );
+    bar.classList.toggle('hidden', !hasLockedRoster);
     const isHidden = bar.classList.contains('hidden');
     const uInp = document.getElementById('adminUnlockUsernameInput') as HTMLInputElement | null;
     const pInp = document.getElementById('adminUnlockPwdInput') as HTMLInputElement | null;
@@ -10129,6 +10937,10 @@ export function initInonuApp() {
         adminStudentsSubScrollPositions[adminState.studentsSubTab || 'roster'] = scrollBody.scrollTop;
       }
     }
+    if (prevTab !== nextTab) {
+      exitCoreBulkMode(false);
+      hideAdminBulkBar();
+    }
     const targetAdminScrollTop = nextTab === 'students'
       ? (adminStudentsSubScrollPositions[adminState.studentsSubTab || 'roster'] ?? adminTabScrollPositions[nextTab] ?? 0)
       : (adminTabScrollPositions[nextTab] || 0);
@@ -10646,6 +11458,7 @@ export function initInonuApp() {
     items.forEach((ex, idx) => {
       const row = document.createElement('div');
       row.className = 'ios-pill-control rounded-2xl p-3.5 flex items-start justify-between gap-2.5 flex-wrap admin-stagger-item';
+      row.dataset.bulkId = String(ex.id || '');
       row.style.setProperty('--admin-delay', `${Math.min(idx, 10) * 28}ms`);
       const progLbl = ex.targetProg ? ex.targetProg.toUpperCase() : 'TR+EN';
       row.innerHTML = `
@@ -10704,6 +11517,7 @@ export function initInonuApp() {
       });
       listEl.appendChild(row);
     });
+    decorateCoreBulkRows('exams');
     restoreAncestorScrollTops(savedScrolls);
   }
 
@@ -11192,6 +12006,7 @@ export function initInonuApp() {
     filteredAnns.forEach((ann, idx) => {
       const row = document.createElement('div');
       row.className = 'ios-pill-control rounded-2xl p-3.5 space-y-2 admin-stagger-item';
+      row.dataset.bulkId = String(ann.id || '');
       row.style.setProperty('--admin-delay', `${Math.min(idx, 10) * 28}ms`);
 
       const toneBadgeCls =
@@ -11370,6 +12185,7 @@ export function initInonuApp() {
       row.appendChild(actions);
       listEl.appendChild(row);
     });
+    decorateCoreBulkRows('announcements');
     restoreAncestorScrollTops(savedScrolls);
   }
 
@@ -11559,6 +12375,7 @@ export function initInonuApp() {
       card.className = idx < 18
         ? 'ios-pill-control rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2.5 flex-wrap admin-stagger-item'
         : 'ios-pill-control rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2.5 flex-wrap';
+      card.dataset.bulkId = String(st.authHash || st.cloudKey || st.studentId || '');
       if (idx < 18) {
         card.style.setProperty('--admin-delay', `${Math.min(idx, 10) * 18}ms`);
       }
@@ -11610,6 +12427,7 @@ export function initInonuApp() {
       frag.appendChild(card);
     });
     listEl.appendChild(frag);
+    decorateCoreBulkRows('students');
     restoreAncestorScrollTops(savedScrolls);
   }
 
@@ -11961,6 +12779,7 @@ export function initInonuApp() {
 
       const row = document.createElement('div');
       row.className = `ios-pill-control slot-card-cancelled rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2.5 ${isJustAdded ? 'admin-cancel-pop' : (animKey ? '' : 'admin-stagger-item')}`;
+      row.dataset.bulkId = String(item.id || '');
       if (!isJustAdded && !animKey) {
         row.style.setProperty('--admin-delay', `${Math.min(idx, 10) * 28}ms`);
       }
@@ -12039,6 +12858,7 @@ export function initInonuApp() {
       frag.appendChild(row);
     });
     listEl.appendChild(frag);
+    decorateCoreBulkRows('cancellations');
     restoreAncestorScrollTops(savedScrolls);
   }
 
@@ -12535,6 +13355,7 @@ export function initInonuApp() {
       const row = document.createElement('div');
       row.className = 'admin-mat-row ios-pill-control rounded-2xl px-3.5 py-3 flex flex-col gap-2.5 admin-stagger-item';
       row.dataset.matId = String(mat.id || '');
+      row.dataset.bulkId = String(mat.id || '');
       row.style.setProperty('--admin-delay', `${Math.min(idx, 10) * 28}ms`);
       row.innerHTML = `
         <div class="min-w-0 w-full space-y-0.5">
@@ -12632,6 +13453,7 @@ export function initInonuApp() {
       });
       listEl.appendChild(row);
     });
+    decorateCoreBulkRows('materials');
     restoreAncestorScrollTops(savedScrolls);
   }
 
@@ -12708,6 +13530,8 @@ export function initInonuApp() {
         renderAdminStudentsList();
       }
       syncAdminHubSummary();
+      syncAdminUnlockBarUI();
+      window.dispatchEvent(new CustomEvent('inonu-admin-data-loaded'));
     } finally {
       if (icon) icon.classList.remove('animate-spin-ios');
     }
@@ -12762,6 +13586,7 @@ export function initInonuApp() {
     const sbNow = document.getElementById('adminModalScrollBody');
     const hubTopNow = adminTabScrollPositions[adminState.activeTab || 'hub'] || 0;
     if (sbNow) sbNow.scrollTop = hubTopNow;
+    bindCoreBulkControls();
     requestAnimationFrame(() => syncAllAdminSegmentedIndicators(false));
     (window as any).__INONU_ADMIN_SECURITY__?.syncAllUI?.();
     void refreshAdminCloudData('all', { includeAccess: true });
@@ -12777,6 +13602,9 @@ export function initInonuApp() {
         adminStudentsSubScrollPositions[adminState.studentsSubTab || 'roster'] = scrollBody.scrollTop;
       }
     }
+    (window as any).__INONU_ADMIN_CMD__?.close?.(true);
+    exitCoreBulkMode(false);
+    hideAdminBulkBar(undefined, true);
     syncAdminPwdFormFieldState(false);
     const cardEl = document.getElementById('adminModalCard');
     if (cardEl) {
@@ -13165,12 +13993,6 @@ export function initInonuApp() {
         const prevId = authPendingAdminId;
         clearAuthError();
         setAuthLoginStep('id', prevId);
-        requestAnimationFrame(() => {
-          if (authInputEl) {
-            authInputEl.focus();
-            authInputEl.setSelectionRange(authInputEl.value.length, authInputEl.value.length);
-          }
-        });
       });
     }
     if (btnToggleAdminPwdVis && authPwdInputEl) {
@@ -13734,7 +14556,6 @@ export function initInonuApp() {
     document.getElementById('btnClearSearch')?.addEventListener('click', () => {
       if (searchInputEl) {
         searchInputEl.value = '';
-        searchInputEl.focus();
       }
       renderSearchView();
       syncSearchBarState();
@@ -14001,9 +14822,6 @@ export function initInonuApp() {
         if (expInp) expInp.value = '';
         switchAdminTab('announcements', true);
         syncAdminAnnFormUI(false);
-        setTimeout(() => {
-          if (tInp) tInp.focus();
-        }, 220);
       });
     }
 
@@ -14748,7 +15566,6 @@ export function initInonuApp() {
             : `${slot.date} (${slot.time || ''}) dersi hakkında: `;
         }
         syncAdminAnnFormUI(false);
-        setTimeout(() => { if (mInp) mInp.focus(); }, 200);
       });
     }
 
@@ -14786,7 +15603,6 @@ export function initInonuApp() {
           setAdminAnnTargetOpen(true);
         }
         syncAdminAnnFormUI(false);
-        setTimeout(() => { if (tInp) tInp.focus(); }, 220);
       });
     }
     const btnAdminAnnQuickHide = document.getElementById('btnAdminAnnQuickHide');
@@ -14886,7 +15702,6 @@ export function initInonuApp() {
         if (tm) tm.value = dispTime;
         if (n) n.value = exam.note || '';
         syncAdminExamFormUI(false);
-        setTimeout(() => { if (n) n.focus(); }, 220);
       });
     }
     const btnAdminExamQuickAnnounce = document.getElementById('btnAdminExamQuickAnnounce');
@@ -14912,7 +15727,6 @@ export function initInonuApp() {
           mInp.value = `${formatDateLong(exam.date)}${dispTime ? ` • ${dispTime}` : ''}${exam.note ? `\n${exam.note}` : ''}`;
         }
         syncAdminAnnFormUI(false);
-        setTimeout(() => { if (mInp) mInp.focus(); }, 220);
       });
     }
     const btnAdminExamQuickDelete = document.getElementById('btnAdminExamQuickDelete');
@@ -16087,7 +16901,6 @@ export function initInonuApp() {
       btnClearAdminStudentFilter.addEventListener('click', () => {
         if (adminStudentFilterInput) {
           adminStudentFilterInput.value = '';
-          adminStudentFilterInput.focus();
         }
         renderAdminStudentsList();
       });
@@ -17121,6 +17934,107 @@ export function initInonuApp() {
           updatedAtMs: Number(st.updatedAtMs) || 0,
         };
       },
+      getAdminCommandData: () => ({
+        announcements: Array.isArray(adminState.announcements) && adminState.announcements.length > 0
+          ? adminState.announcements
+          : (activeAnnouncementsList || []),
+        materials: Array.isArray(adminState.materials) && adminState.materials.length > 0
+          ? adminState.materials
+          : (lessonMaterialsMap ? Object.values(lessonMaterialsMap).flat() : []),
+        cancelledLessons: Array.isArray(adminState.cancelledLessons) && adminState.cancelledLessons.length > 0
+          ? adminState.cancelledLessons
+          : (cancelledLessonsList || []),
+        exams: Array.isArray(adminState.exams) && adminState.exams.length > 0
+          ? adminState.exams
+          : (managedExamsList || []),
+        students: Array.isArray(adminState.students) ? adminState.students : [],
+      }),
+      ensureAdminCommandDataLoaded: () => {
+        const ses = getActiveAuthSession();
+        if (!ses || (!ses.isAdmin && !ses.isProgramAdmin)) return;
+        const needAny =
+          adminCloudDirty.announcements ||
+          adminCloudDirty.materials ||
+          adminCloudDirty.cancellations ||
+          (ses.isAdmin && (adminCloudDirty.students || !Array.isArray(adminState.students) || adminState.students.length === 0));
+        if (needAny) {
+          void refreshAdminCloudData('all');
+        }
+      },
+      openAdminAnnouncementById: (annId: string) => {
+        const target = (adminState.announcements || activeAnnouncementsList || []).find((a: any) => a.id === annId);
+        if (!target) return;
+        adminState.editingAnnId = target.id;
+        adminState.annTone = target.tone || 'info';
+        adminState.annActive = target.active !== false;
+        adminState.annTargetScope = target.targetStudentHash ? 'student' : 'group';
+        adminState.annTargetGroup = target.targetGroup || '';
+        adminState.annTargetLab = target.targetLab || '';
+        adminState.annTargetProg = target.targetProg || '';
+        adminState.annTargetStudentHash = target.targetStudentHash || '';
+        adminState.annTargetStudentLabel = target.targetStudentLabel || '';
+        adminState.annExpiresAtMs = Number(target.expiresAtMs) || 0;
+        adminState.annPublishAtMs = Number(target.publishAtMs) || 0;
+        const tInp = document.getElementById('adminAnnTitleInput');
+        const mInp = document.getElementById('adminAnnMsgInput');
+        if (tInp) tInp.value = target.title || '';
+        if (mInp) mInp.value = target.message || '';
+        const expInp = document.getElementById('adminAnnExpiresInput');
+        if (expInp) expInp.value = formatDateTimeLocalInput(adminState.annExpiresAtMs);
+        const pubInp = document.getElementById('adminAnnPublishAtInput');
+        if (pubInp) pubInp.value = formatDateTimeLocalInput(adminState.annPublishAtMs);
+        syncAdminAnnPublishAtDisplay();
+        syncAdminAnnFormUI();
+        document.getElementById('adminAnnForm')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      },
+      openAdminStudentByHashOrId: (opts: { authHash?: string; studentId?: string; query?: string }) => {
+        if (!canAccessAdminTab('students')) return;
+        switchAdminTab('students', true);
+        switchAdminStudentsSubTab('roster', false);
+        const list = Array.isArray(adminState.students) ? adminState.students : [];
+        const match = list.find(
+          (st: any) =>
+            (opts?.authHash && st.authHash === opts.authHash) ||
+            (opts?.studentId && st.studentId === opts.studentId)
+        );
+        const filterInp = document.getElementById('adminStudentFilterInput');
+        if (filterInp && opts?.query) {
+          filterInp.value = opts.query;
+          renderAdminStudentsList();
+        }
+        if (match) {
+          openStudentEditorInAdmin(match);
+        }
+      },
+      openAdminExamById: (examId: string) => {
+        const list = Array.isArray(adminState.exams) && adminState.exams.length > 0 ? adminState.exams : (managedExamsList || []);
+        const ex = list.find((x: any) => x.id === examId);
+        if (!ex) return;
+        adminState.editingExamId = ex.id;
+        adminState.examProg = ex.targetProg || '';
+        const t = document.getElementById('adminExamTitleInput');
+        const d = document.getElementById('adminExamDateInput');
+        const tm = document.getElementById('adminExamTimeInput');
+        const n = document.getElementById('adminExamNoteInput');
+        if (t) t.value = ex.title || '';
+        if (d) d.value = ex.date || '';
+        if (tm) tm.value = ex.time || '';
+        if (n) n.value = ex.note || '';
+        syncAdminExamFormUI();
+      },
+      openAdminMaterialById: (matId: string) => {
+        const list = Array.isArray(adminState.materials) && adminState.materials.length > 0
+          ? adminState.materials
+          : (lessonMaterialsMap ? Object.values(lessonMaterialsMap).flat() : []);
+        const mat = list.find((m: any) => m.id === matId);
+        if (!mat) return;
+        const row = document.querySelector<HTMLElement>(`#adminMaterialsList [data-mat-id="${matId}"]`);
+        if (row) {
+          row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          row.classList.add('is-bulk-selected');
+          setTimeout(() => row.classList.remove('is-bulk-selected'), 1400);
+        }
+      },
       getScheduleDays: (prog?: 'tr' | 'en') => {
         if (prog === 'en') return SCHEDULE_DAYS_EN;
         if (prog === 'tr') return SCHEDULE_DAYS_TR;
@@ -17428,7 +18342,6 @@ export function initInonuApp() {
               : `${slot.date} (${slot.time || ''}) dersi hakkında: `;
           }
           syncAdminAnnFormUI(false);
-          setTimeout(() => { if (mInp) mInp.focus(); }, 200);
           return true;
         }
 

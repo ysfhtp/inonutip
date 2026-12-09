@@ -21,6 +21,11 @@ import {
 } from './liveStore.ts';
 import { hashStudentId, normalizeStudentId } from '../studentAllowlist.ts';
 import { renderRevealableStudentIdHtml } from './adminBiometricAndLock.ts';
+import {
+  renderAdminBulkBar,
+  hideAdminBulkBar,
+  createBulkCheckboxHtml,
+} from './adminBulkBar.ts';
 
 let initialized = false;
 
@@ -194,7 +199,10 @@ export function initAdminExtras(): void {
         </div>
       </div>
       <div class="space-y-2.5">
-        <h4 class="px-1 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Gelen İletiler</h4>
+        <div class="flex items-center justify-between gap-2 px-1">
+          <h4 class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Gelen İletiler</h4>
+          <button id="btnBulkFbToggle" type="button" class="admin-bulk-toggle-btn ios-press px-2.5 py-0.5 rounded-full ios-pill-control text-[10.5px] font-bold transition">Seç</button>
+        </div>
         <div id="adminFeedbackList" class="space-y-2.5"></div>
       </div>
     </div>
@@ -224,7 +232,10 @@ export function initAdminExtras(): void {
       </form>
       <div class="space-y-2.5">
         <div class="flex items-center justify-between gap-2 px-1">
-          <h4 class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Aktif &amp; Geçmiş Anketler</h4>
+          <div class="flex items-center gap-2">
+            <h4 class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Aktif &amp; Geçmiş Anketler</h4>
+            <button id="btnBulkPollToggle" type="button" class="admin-bulk-toggle-btn ios-press px-2.5 py-0.5 rounded-full ios-pill-control text-[10.5px] font-bold transition">Seç</button>
+          </div>
           <button id="btnAdminPollsExportCsv" type="button" class="ios-press px-2.5 py-1 rounded-full ios-pill-control text-[10.5px] font-semibold text-blue-600 dark:text-blue-400">CSV İndir</button>
         </div>
         <div id="adminPollsList" class="space-y-2"></div>
@@ -305,7 +316,10 @@ export function initAdminExtras(): void {
         <button type="submit" class="ios-press vibrant-cta-amber w-full min-h-[42px] py-2.5 rounded-2xl text-xs sm:text-sm font-semibold transition">Değişikliği Kaydet</button>
       </form>
       <div class="space-y-2.5">
-        <h4 class="px-1 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Kayıtlı Değişiklikler</h4>
+        <div class="flex items-center justify-between gap-2 px-1">
+          <h4 class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Kayıtlı Değişiklikler</h4>
+          <button id="btnBulkOvToggle" type="button" class="admin-bulk-toggle-btn ios-press px-2.5 py-0.5 rounded-full ios-pill-control text-[10.5px] font-bold transition">Seç</button>
+        </div>
         <div id="adminOverridesList" class="space-y-2"></div>
       </div>
     </div>
@@ -343,7 +357,10 @@ export function initAdminExtras(): void {
         <button type="submit" class="ios-press vibrant-cta-emerald w-full min-h-[42px] py-2.5 rounded-2xl text-xs sm:text-sm font-semibold transition">Ek Dersi Kaydet</button>
       </form>
       <div class="space-y-2.5">
-        <h4 class="px-1 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Eklenen Telafi / Ek Dersler</h4>
+        <div class="flex items-center justify-between gap-2 px-1">
+          <h4 class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Eklenen Telafi / Ek Dersler</h4>
+          <button id="btnBulkExToggle" type="button" class="admin-bulk-toggle-btn ios-press px-2.5 py-0.5 rounded-full ios-pill-control text-[10.5px] font-bold transition">Seç</button>
+        </div>
         <div id="adminExtraLessonsList" class="space-y-2"></div>
       </div>
     </div>
@@ -1225,7 +1242,6 @@ export function initAdminExtras(): void {
     inp.placeholder = `Seçenek ${existingCount + 1}`;
     inp.className = 'w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40 admin-card-reveal';
     pollOptsWrap.appendChild(inp);
-    inp.focus();
   });
 
   document.getElementById('adminPollForm')?.addEventListener('submit', async (e) => {
@@ -1435,7 +1451,7 @@ export function initAdminExtras(): void {
             const isResolved = fb.status === 'resolved';
             const delay = Math.min(idx * 42, 300);
             return `
-              <div class="ios-pill-control rounded-2xl p-3.5 space-y-2.5 admin-stagger-item" style="--admin-delay:${delay}ms">
+              <div data-bulk-id="${escapeHtml(fb.id)}" class="ios-pill-control rounded-2xl p-3.5 space-y-2.5 admin-stagger-item" style="--admin-delay:${delay}ms">
                 <div class="flex items-center justify-between gap-2 flex-wrap">
                   <div class="flex items-center gap-1.5 flex-wrap">
                     <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${catCls}">${escapeHtml(fb.category || 'Genel')}</span>
@@ -1470,7 +1486,7 @@ export function initAdminExtras(): void {
             const total = p.counts.reduce((a, b) => a + b, 0);
             const delay = Math.min(idx * 42, 300);
             return `
-              <div class="ios-pill-control rounded-2xl p-3 space-y-2 admin-stagger-item" style="--admin-delay:${delay}ms">
+              <div data-bulk-id="${escapeHtml(p.id)}" class="ios-pill-control rounded-2xl p-3 space-y-2 admin-stagger-item" style="--admin-delay:${delay}ms">
                 <div class="flex items-start justify-between gap-2">
                   <div class="min-w-0">
                     <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${p.active ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-slate-500/15 text-slate-500'}">${p.active ? 'Aktif' : 'Kapalı'}</span>
@@ -1516,7 +1532,7 @@ export function initAdminExtras(): void {
                     ? `<span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300">Bitiş: ${escapeHtml(formatQuickDt(o.endAtMs))}</span>`
                     : '';
             return `
-            <div class="ios-pill-control rounded-2xl p-3 flex items-center justify-between gap-2 admin-stagger-item" style="--admin-delay:${Math.min(idx * 40, 280)}ms">
+            <div data-bulk-id="${escapeHtml(o.id)}" class="ios-pill-control rounded-2xl p-3 flex items-center justify-between gap-2 admin-stagger-item" style="--admin-delay:${Math.min(idx * 40, 280)}ms">
               <div class="min-w-0">
                 <div class="flex items-center gap-1.5 flex-wrap">
                   <p class="text-xs font-bold text-slate-900 dark:text-white">${escapeHtml(o.date)} • ${o.slotNo}. Ders (${o.targetProg.toUpperCase()})</p>
@@ -1541,7 +1557,7 @@ export function initAdminExtras(): void {
         exList.innerHTML = snap.extraLessons
           .map(
             (ex, idx) => `
-            <div class="ios-pill-control rounded-2xl p-3 flex items-center justify-between gap-2 admin-stagger-item" style="--admin-delay:${Math.min(idx * 40, 280)}ms">
+            <div data-bulk-id="${escapeHtml(ex.id)}" class="ios-pill-control rounded-2xl p-3 flex items-center justify-between gap-2 admin-stagger-item" style="--admin-delay:${Math.min(idx * 40, 280)}ms">
               <div class="min-w-0">
                 <p class="text-xs font-bold text-slate-900 dark:text-white truncate">${escapeHtml(ex.title)}</p>
                 <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${escapeHtml(`${ex.date} • ${ex.time} (${ex.targetProg.toUpperCase()})${ex.location ? ` · ${ex.location}` : ''}`)}</p>
@@ -1553,10 +1569,326 @@ export function initAdminExtras(): void {
           .join('');
       }
     }
+    syncExtrasBulkAfterRender();
     if (savedScrollTop > 0 && Math.abs(scrollBody.scrollTop - savedScrollTop) > 2) {
       scrollBody.scrollTop = savedScrollTop;
     }
   };
+
+  // ==================== BULK SELECT & BULK ACTIONS (EXTRAS LISTS) ====================
+  type ExtrasBulkScope = '' | 'feedback' | 'polls' | 'overrides' | 'extra-lessons';
+  const extrasBulk = {
+    scope: '' as ExtrasBulkScope,
+    selected: new Set<string>(),
+    busy: false,
+  };
+  const EXTRAS_BULK_META: Record<Exclude<ExtrasBulkScope, ''>, { listId: string; btnId: string }> = {
+    feedback: { listId: 'adminFeedbackList', btnId: 'btnBulkFbToggle' },
+    polls: { listId: 'adminPollsList', btnId: 'btnBulkPollToggle' },
+    overrides: { listId: 'adminOverridesList', btnId: 'btnBulkOvToggle' },
+    'extra-lessons': { listId: 'adminExtraLessonsList', btnId: 'btnBulkExToggle' },
+  };
+
+  const syncExtrasBulkToggleBtns = () => {
+    const isEn = getBridge()?.getState().lang === 'en';
+    (Object.keys(EXTRAS_BULK_META) as Array<Exclude<ExtrasBulkScope, ''>>).forEach((sc) => {
+      const btn = document.getElementById(EXTRAS_BULK_META[sc].btnId);
+      if (!btn) return;
+      const act = extrasBulk.scope === sc;
+      btn.textContent = act ? (isEn ? 'Cancel' : 'Vazgeç') : (isEn ? 'Select' : 'Seç');
+      btn.classList.toggle('is-active', act);
+    });
+  };
+
+  const applyExtrasBulkVisuals = (sc: Exclude<ExtrasBulkScope, ''>) => {
+    const listEl = document.getElementById(EXTRAS_BULK_META[sc].listId);
+    if (!listEl) return;
+    const isActive = extrasBulk.scope === sc;
+    listEl.classList.toggle('admin-bulk-list-active', isActive);
+    listEl.querySelectorAll<HTMLElement>('[data-bulk-id]').forEach((row) => {
+      const id = row.dataset.bulkId || '';
+      const isSel = isActive && extrasBulk.selected.has(id);
+      row.classList.toggle('is-bulk-selected', isSel);
+      let wrap = row.querySelector<HTMLElement>(':scope > .admin-bulk-check-wrap');
+      if (isActive) {
+        if (!wrap) {
+          wrap = document.createElement('div');
+          wrap.className = 'admin-bulk-check-wrap';
+          row.prepend(wrap);
+        }
+        wrap.innerHTML = createBulkCheckboxHtml(isSel);
+      } else if (wrap) {
+        wrap.remove();
+      }
+    });
+  };
+
+  const exitExtrasBulkMode = () => {
+    const prev = extrasBulk.scope;
+    extrasBulk.scope = '';
+    extrasBulk.selected.clear();
+    extrasBulk.busy = false;
+    syncExtrasBulkToggleBtns();
+    if (prev) {
+      applyExtrasBulkVisuals(prev);
+      hideAdminBulkBar(`extras:${prev}`);
+    }
+  };
+
+  const syncExtrasBulkBar = () => {
+    const sc = extrasBulk.scope;
+    if (!sc) return;
+    const listEl = document.getElementById(EXTRAS_BULK_META[sc].listId);
+    const visibleIds = listEl
+      ? Array.from(listEl.querySelectorAll<HTMLElement>('[data-bulk-id]')).map((r) => r.dataset.bulkId || '').filter(Boolean)
+      : [];
+    const visSet = new Set(visibleIds);
+    Array.from(extrasBulk.selected).forEach((id) => {
+      if (!visSet.has(id)) extrasBulk.selected.delete(id);
+    });
+    const isEn = getBridge()?.getState().lang === 'en';
+    const actions: Array<{
+      id: string;
+      label: string;
+      tone?: 'neutral' | 'blue' | 'amber' | 'emerald' | 'rose' | 'violet';
+      confirmLabel?: string;
+      onRun: () => Promise<void>;
+    }> = [];
+
+    if (sc === 'feedback') {
+      actions.push({
+        id: 'fb_resolve',
+        label: isEn ? 'Mark Resolved' : 'Çözüldü İşaretle',
+        tone: 'emerald',
+        onRun: async () => {
+          const ids = Array.from(extrasBulk.selected);
+          extrasBulk.busy = true;
+          syncExtrasBulkBar();
+          let ok = 0;
+          for (const id of ids) {
+            try {
+              await updateStudentFeedback(id, { status: 'resolved' });
+              ok++;
+            } catch { /* ignore */ }
+          }
+          exitExtrasBulkMode();
+          getBridge()?.showToast(`${ok} ileti çözüldü olarak işaretlendi.`);
+        },
+      });
+      actions.push({
+        id: 'fb_del',
+        label: isEn ? 'Delete' : 'Sil',
+        confirmLabel: isEn ? 'Confirm Delete' : 'Emin misin? Sil',
+        tone: 'rose',
+        onRun: async () => {
+          const ids = Array.from(extrasBulk.selected);
+          extrasBulk.busy = true;
+          syncExtrasBulkBar();
+          let ok = 0;
+          for (const id of ids) {
+            try {
+              await deleteStudentFeedback(id);
+              ok++;
+            } catch { /* ignore */ }
+          }
+          exitExtrasBulkMode();
+          getBridge()?.showToast(`${ok} ileti silindi.`);
+        },
+      });
+    } else if (sc === 'polls') {
+      actions.push({
+        id: 'poll_close',
+        label: isEn ? 'Close Polls' : 'Kapat',
+        tone: 'amber',
+        onRun: async () => {
+          const ids = new Set(extrasBulk.selected);
+          const targets = getLiveStore().polls.filter((p) => ids.has(p.id));
+          extrasBulk.busy = true;
+          syncExtrasBulkBar();
+          let ok = 0;
+          for (const p of targets) {
+            try {
+              await saveLivePoll({
+                id: p.id,
+                question: p.question,
+                options: p.options,
+                targetProg: p.targetProg,
+                active: false,
+              });
+              ok++;
+            } catch { /* ignore */ }
+          }
+          exitExtrasBulkMode();
+          getBridge()?.showToast(`${ok} anket kapatıldı.`);
+        },
+      });
+      actions.push({
+        id: 'poll_del',
+        label: isEn ? 'Delete' : 'Sil',
+        confirmLabel: isEn ? 'Confirm Delete' : 'Emin misin? Sil',
+        tone: 'rose',
+        onRun: async () => {
+          const ids = Array.from(extrasBulk.selected);
+          extrasBulk.busy = true;
+          syncExtrasBulkBar();
+          let ok = 0;
+          for (const id of ids) {
+            try {
+              await deleteLivePoll(id);
+              ok++;
+            } catch { /* ignore */ }
+          }
+          exitExtrasBulkMode();
+          getBridge()?.showToast(`${ok} anket silindi.`);
+        },
+      });
+    } else if (sc === 'overrides') {
+      const extendOv = async (addMs: number, lbl: string) => {
+        const ids = new Set(extrasBulk.selected);
+        const targets = getLiveStore().overrides.filter((o) => ids.has(o.id));
+        extrasBulk.busy = true;
+        syncExtrasBulkBar();
+        const now = Date.now();
+        let ok = 0;
+        for (const o of targets) {
+          const base = o.endAtMs && o.endAtMs > now ? o.endAtMs : now;
+          try {
+            await saveLessonOverride({ ...o, endAtMs: base + addMs });
+            ok++;
+          } catch { /* ignore */ }
+        }
+        exitExtrasBulkMode();
+        getBridge()?.showToast(`${ok} değişikliğin süresi ${lbl} uzatıldı.`);
+      };
+      actions.push({
+        id: 'ov_24h',
+        label: isEn ? '+24h' : '+24 Saat',
+        tone: 'amber',
+        onRun: () => extendOv(24 * 60 * 60 * 1000, '+24 saat'),
+      });
+      actions.push({
+        id: 'ov_7d',
+        label: isEn ? '+7 Days' : '+7 Gün',
+        tone: 'amber',
+        onRun: () => extendOv(7 * 24 * 60 * 60 * 1000, '+7 gün'),
+      });
+      actions.push({
+        id: 'ov_del',
+        label: isEn ? 'Remove' : 'Kaldır',
+        confirmLabel: isEn ? 'Confirm Remove' : 'Emin misin? Kaldır',
+        tone: 'rose',
+        onRun: async () => {
+          const ids = Array.from(extrasBulk.selected);
+          extrasBulk.busy = true;
+          syncExtrasBulkBar();
+          let ok = 0;
+          for (const id of ids) {
+            try {
+              await deleteLessonOverride(id);
+              ok++;
+            } catch { /* ignore */ }
+          }
+          exitExtrasBulkMode();
+          getBridge()?.showToast(`${ok} ders değişikliği kaldırıldı.`);
+        },
+      });
+    } else if (sc === 'extra-lessons') {
+      actions.push({
+        id: 'ex_del',
+        label: isEn ? 'Delete' : 'Sil',
+        confirmLabel: isEn ? 'Confirm Delete' : 'Emin misin? Sil',
+        tone: 'rose',
+        onRun: async () => {
+          const ids = Array.from(extrasBulk.selected);
+          extrasBulk.busy = true;
+          syncExtrasBulkBar();
+          let ok = 0;
+          for (const id of ids) {
+            try {
+              await deleteExtraLesson(id);
+              ok++;
+            } catch { /* ignore */ }
+          }
+          exitExtrasBulkMode();
+          getBridge()?.showToast(`${ok} ek ders silindi.`);
+        },
+      });
+    }
+
+    renderAdminBulkBar({
+      scope: `extras:${sc}`,
+      selectedCount: extrasBulk.selected.size,
+      totalCount: visibleIds.length,
+      busy: extrasBulk.busy,
+      isEn,
+      onToggleSelectAll: () => {
+        if (extrasBulk.selected.size >= visibleIds.length && visibleIds.length > 0) {
+          extrasBulk.selected.clear();
+        } else {
+          visibleIds.forEach((id) => extrasBulk.selected.add(id));
+        }
+        getBridge()?.triggerHaptic('selection');
+        applyExtrasBulkVisuals(sc);
+        syncExtrasBulkBar();
+      },
+      onExit: () => {
+        getBridge()?.triggerHaptic('selection');
+        exitExtrasBulkMode();
+      },
+      actions,
+    });
+  };
+
+  function syncExtrasBulkAfterRender() {
+    syncExtrasBulkToggleBtns();
+    if (extrasBulk.scope) {
+      applyExtrasBulkVisuals(extrasBulk.scope);
+      syncExtrasBulkBar();
+    }
+  }
+
+  (Object.keys(EXTRAS_BULK_META) as Array<Exclude<ExtrasBulkScope, ''>>).forEach((sc) => {
+    const { listId, btnId } = EXTRAS_BULK_META[sc];
+    document.getElementById(btnId)?.addEventListener('click', () => {
+      getBridge()?.triggerHaptic('selection');
+      if (extrasBulk.scope === sc) {
+        exitExtrasBulkMode();
+        return;
+      }
+      const prev = extrasBulk.scope;
+      extrasBulk.scope = sc;
+      extrasBulk.selected.clear();
+      extrasBulk.busy = false;
+      if (prev) applyExtrasBulkVisuals(prev);
+      syncExtrasBulkToggleBtns();
+      applyExtrasBulkVisuals(sc);
+      syncExtrasBulkBar();
+    });
+
+    const listEl = document.getElementById(listId);
+    listEl?.addEventListener(
+      'click',
+      (e) => {
+        if (extrasBulk.scope !== sc) return;
+        const row = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-bulk-id]');
+        if (!row || !listEl.contains(row)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const id = row.dataset.bulkId || '';
+        if (!id) return;
+        if (extrasBulk.selected.has(id)) extrasBulk.selected.delete(id);
+        else extrasBulk.selected.add(id);
+        getBridge()?.triggerHaptic('selection');
+        applyExtrasBulkVisuals(sc);
+        syncExtrasBulkBar();
+      },
+      true
+    );
+  });
+
+  window.addEventListener('inonu-admin-tab-changed', () => {
+    if (extrasBulk.scope) exitExtrasBulkMode();
+  });
 
   // Delegated actions for delete/toggle/feedback
   scrollBody.addEventListener('click', async (e) => {

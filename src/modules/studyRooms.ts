@@ -2124,7 +2124,6 @@ export function initStudyRooms(): void {
       lobbyTab = 'create';
       lobbyError = '';
       render();
-      (document.getElementById('srRoomNameInput') as HTMLInputElement | null)?.focus();
     });
 
     document.getElementById('srJoinCodeForm')?.addEventListener('submit', (e) => {

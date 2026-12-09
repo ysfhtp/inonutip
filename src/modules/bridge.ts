@@ -137,6 +137,18 @@ export interface InonuBridge {
   getAdminStudents?: () => AdminStudentRecord[];
   resolveFullStudentId?: (opts: { authHash?: string; last4?: string; studentName?: string }) => Promise<string>;
   getEditingStudent?: () => AdminStudentRecord | null;
+  getAdminCommandData?: () => {
+    announcements: any[];
+    materials: any[];
+    cancelledLessons: any[];
+    exams: any[];
+    students: any[];
+  };
+  ensureAdminCommandDataLoaded?: () => void;
+  openAdminAnnouncementById?: (annId: string) => void;
+  openAdminStudentByHashOrId?: (opts: { authHash?: string; studentId?: string; query?: string }) => void;
+  openAdminExamById?: (examId: string) => void;
+  openAdminMaterialById?: (matId: string) => void;
   getScheduleDays: (prog?: 'tr' | 'en') => BridgeScheduleDay[];
   getAllMaterials: () => BridgeMaterialItem[];
   openMaterial: (mat: BridgeMaterialItem) => void;
@@ -235,6 +247,10 @@ declare global {
     };
     __INONU_ANALYTICS_MAP__?: {
       close: () => void;
+    };
+    __INONU_ADMIN_CMD__?: {
+      open: (initialQuery?: string) => void;
+      close: () => boolean;
     };
     __INONU_WIDGETS__?: {
       open: () => void;

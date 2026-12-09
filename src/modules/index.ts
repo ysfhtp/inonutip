@@ -8,6 +8,7 @@ import { initQuotaMonitor } from './quotaMonitor.ts';
 import { initAdminPowerSuiteRuntime } from './adminPowerSuite.ts';
 import { initCommitteeScores } from './committeeScores.ts';
 import { initAdminBiometricAndLock } from './adminBiometricAndLock.ts';
+import { initAdminCommandPalette } from './adminCommandPalette.ts';
 
 export function initModularMenus(): void {
   initLiveStore();
@@ -18,6 +19,7 @@ export function initModularMenus(): void {
     initQuotaMonitor();
     initAdminPowerSuiteRuntime();
     initAdminBiometricAndLock();
+    initAdminCommandPalette();
     initCommitteeScores();
     initLazyModules();
     scheduleDeferredEnhancements();

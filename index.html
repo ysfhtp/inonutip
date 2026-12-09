@@ -1332,7 +1332,10 @@
 
           <div class="space-y-2.5">
             <div class="flex items-center justify-between gap-2 flex-wrap px-1">
-              <h4 id="adminAnnListHeading" class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Kayıtlı Duyurular</h4>
+              <div class="flex items-center gap-2">
+                <h4 id="adminAnnListHeading" class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Kayıtlı Duyurular</h4>
+                <button id="btnBulkAnnToggle" type="button" class="admin-bulk-toggle-btn ios-press px-2.5 py-0.5 rounded-full ios-pill-control text-[10.5px] font-bold transition">Seç</button>
+              </div>
               <div id="adminAnnListFilterChips" class="segmented-pill-bar ios-pill-control p-0.5 rounded-full inline-flex items-center text-[11px]">
                 <div id="adminAnnListFilterIndicator" class="segmented-pill-indicator"></div>
                 <button type="button" data-ann-list-filter="" class="px-2.5 py-1 rounded-full font-semibold text-slate-900 dark:text-white transition-colors">Tümü</button>
@@ -1412,6 +1415,7 @@
               <div class="flex items-center gap-2">
                 <h4 id="adminCancelledListHeading" class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">İptal Edilen Dersler</h4>
                 <span id="adminCancelledCountBadge" class="hidden px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-300 tabular-nums">0</span>
+                <button id="btnBulkCancelToggle" type="button" class="admin-bulk-toggle-btn ios-press px-2.5 py-0.5 rounded-full ios-pill-control text-[10.5px] font-bold transition">Seç</button>
               </div>
               <div id="adminCancelledListFilterChips" class="segmented-pill-bar ios-pill-control p-0.5 rounded-full inline-flex items-center text-[11px]">
                 <div id="adminCancelledListFilterIndicator" class="segmented-pill-indicator"></div>
@@ -1519,7 +1523,10 @@
 
           <div class="space-y-2.5">
             <div class="flex items-center justify-between gap-2 flex-wrap px-1">
-              <h4 id="adminMatListHeading" class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Yüklenen Ders PDF'leri</h4>
+              <div class="flex items-center gap-2">
+                <h4 id="adminMatListHeading" class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Yüklenen Ders PDF'leri</h4>
+                <button id="btnBulkMatToggle" type="button" class="admin-bulk-toggle-btn ios-press px-2.5 py-0.5 rounded-full ios-pill-control text-[10.5px] font-bold transition">Seç</button>
+              </div>
               <div id="adminMatListFilterChips" class="segmented-pill-bar ios-pill-control p-0.5 rounded-full inline-flex items-center text-[11px]">
                 <div id="adminMatListFilterIndicator" class="segmented-pill-indicator"></div>
                 <button type="button" data-mat-list-filter="" class="px-2.5 py-1 rounded-full font-semibold text-slate-900 dark:text-white transition-colors">Tümü</button>
@@ -1616,7 +1623,10 @@
                 <button type="button" data-filter-sgroup="IV" class="group-chip min-h-[34px] px-3 shrink-0">Grup IV</button>
                 <button type="button" data-filter-sgroup="V" class="group-chip min-h-[34px] px-3 shrink-0">Grup V</button>
               </div>
-              <p id="adminStudentsCountLabel" class="text-[11px] font-medium text-slate-500 dark:text-slate-400 px-1 tabular-nums"></p>
+              <div class="flex items-center justify-between gap-2 px-1">
+                <p id="adminStudentsCountLabel" class="text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums"></p>
+                <button id="btnBulkStudentToggle" type="button" class="admin-bulk-toggle-btn ios-press px-2.5 py-0.5 rounded-full ios-pill-control text-[10.5px] font-bold transition shrink-0">Seç</button>
+              </div>
               <div id="adminStudentsList" class="space-y-2"></div>
             </div>
           </div>
@@ -1957,7 +1967,10 @@
           </form>
 
           <div class="space-y-2">
-            <h4 id="adminExamsListHeading" class="px-1 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Yönetilen Sınavlar</h4>
+            <div class="flex items-center justify-between gap-2 px-1">
+              <h4 id="adminExamsListHeading" class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Yönetilen Sınavlar</h4>
+              <button id="btnBulkExamToggle" type="button" class="admin-bulk-toggle-btn ios-press px-2.5 py-0.5 rounded-full ios-pill-control text-[10.5px] font-bold transition">Seç</button>
+            </div>
             <div id="adminExamsList" class="space-y-2"></div>
           </div>
         </div>

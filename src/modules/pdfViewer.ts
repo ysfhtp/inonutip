@@ -240,10 +240,6 @@ function toggleJumpPopover(forceOpen?: boolean): void {
 
   pop.classList.remove('hidden');
   showPageHud(currentVisiblePage, totalRenderedPages, 0);
-  window.setTimeout(() => {
-    inp.focus();
-    inp.select();
-  }, 30);
 }
 
 function detectAndShowCurrentPage(holdMs = 3000): void {

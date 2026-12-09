@@ -2280,6 +2280,17 @@ export function initAdminPowerSuiteUI(): void {
     if (latestAnalyticsSummary) renderAnalyticsPane(latestAnalyticsSummary);
   });
 
+  window.addEventListener('inonu-open-analytics-search', (ev: Event) => {
+    const q = String((ev as CustomEvent<{ query?: string }>).detail?.query || '').trim();
+    analyticsOnlySuspicious = false;
+    analyticsOnlyLoggedIn = false;
+    analyticsSearchQuery = q;
+    analyticsVisibleLimit = 30;
+    const inp = document.getElementById('inpAnalyticsSearch') as HTMLInputElement | null;
+    if (inp) inp.value = q;
+    if (latestAnalyticsSummary) renderAnalyticsPane(latestAnalyticsSummary);
+  });
+
   document.getElementById('btnAnalyticsLoadMore')?.addEventListener('click', () => {
     analyticsVisibleLimit += 30;
     getBridge()?.triggerHaptic('selection');

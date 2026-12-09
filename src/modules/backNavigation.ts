@@ -82,6 +82,7 @@ function getActiveLayerCount(): number {
   const bridge = getBridge();
   let count = 0;
 
+  if (isModuleOverlayOpen('adminCommandOverlay')) count++;
   if (isModuleOverlayOpen('adminAnalyticsMapModal')) count++;
   if (isStandardModalOpen('adminDateTimeModal')) count++;
   if (isStandardModalOpen('adminSlotQuickModal')) count++;
@@ -129,6 +130,10 @@ function closeTopmostLayer(includeTabs = true): boolean {
   if (!bridge) return false;
 
   // 1. Nested topmost overlays, pickers & WhatsApp-style quick context menu
+  if (isModuleOverlayOpen('adminCommandOverlay') && window.__INONU_ADMIN_CMD__) {
+    window.__INONU_ADMIN_CMD__.close();
+    return true;
+  }
   if (isModuleOverlayOpen('adminAnalyticsMapModal') && window.__INONU_ANALYTICS_MAP__) {
     window.__INONU_ANALYTICS_MAP__.close();
     return true;

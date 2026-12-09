@@ -214,9 +214,6 @@ export function initMaintenanceGate(): void {
       const show = devBlockAdminForm.classList.contains('hidden');
       devBlockAdminForm.classList.toggle('hidden', !show);
       devBlockAdminErr.classList.add('hidden');
-      if (show) {
-        setTimeout(() => devBlockAdminIdInp.focus(), 60);
-      }
     }
   });
   document.getElementById('btnDevBlockFormClose')?.addEventListener('click', () => {
@@ -346,7 +343,6 @@ export function initMaintenanceGate(): void {
       void secretForm.offsetWidth;
       secretForm.classList.add('admin-card-reveal');
       getBridge()?.triggerHaptic('selection');
-      setTimeout(() => idInput.focus(), 60);
     } else {
       resetSecretForm();
     }
@@ -391,7 +387,6 @@ export function initMaintenanceGate(): void {
     pwdInput.disabled = true;
     pwdInput.value = '';
     setError('');
-    idInput.focus();
   });
 
   const formatRemainingClock = (remainMs: number): string => {
@@ -719,7 +714,6 @@ export function initMaintenanceGate(): void {
       userInput.disabled = false;
       pwdInput.disabled = false;
       pwdInput.value = '';
-      pwdInput.focus();
       bridge?.triggerHaptic('selection');
       return;
     }
