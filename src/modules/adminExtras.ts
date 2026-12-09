@@ -20,6 +20,7 @@ import {
   type BannerTone,
 } from './liveStore.ts';
 import { hashStudentId, normalizeStudentId } from '../studentAllowlist.ts';
+import { renderRevealableStudentIdHtml } from './adminBiometricAndLock.ts';
 
 let initialized = false;
 
@@ -1343,6 +1344,7 @@ export function initAdminExtras(): void {
   const renderAdminLists = (force = false) => {
     const modalEl = document.getElementById('adminModal');
     if (!force && (!modalEl || modalEl.classList.contains('hidden'))) return;
+    const savedScrollTop = scrollBody.scrollTop;
     const snap = getLiveStore();
 
     // Hub counts
@@ -1407,7 +1409,7 @@ export function initAdminExtras(): void {
             (h, idx) => `
             <div class="ios-pill-control rounded-2xl px-3 py-2.5 flex items-center justify-between gap-2 admin-stagger-item" style="--admin-delay:${Math.min(idx * 35, 240)}ms">
               <div class="min-w-0">
-                <p class="text-xs font-bold text-slate-900 dark:text-white truncate">${escapeHtml(allowedLabels[idx] || '••••')}</p>
+                <p class="text-xs font-bold text-slate-900 dark:text-white truncate">${renderRevealableStudentIdHtml({ maskedText: allowedLabels[idx] || '••••', authHash: h, className: 'font-mono text-xs font-bold text-slate-900 dark:text-white tabular-nums' })}</p>
                 <p class="text-[10px] font-mono text-slate-400 truncate">Hash: ${escapeHtml(h.slice(0, 12))}…</p>
               </div>
               <button type="button" data-maint-del-hash="${escapeHtml(h)}" class="ios-press px-3 py-1 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 text-[11px] font-semibold shrink-0">Kaldır</button>
@@ -1550,6 +1552,9 @@ export function initAdminExtras(): void {
           )
           .join('');
       }
+    }
+    if (savedScrollTop > 0 && Math.abs(scrollBody.scrollTop - savedScrollTop) > 2) {
+      scrollBody.scrollTop = savedScrollTop;
     }
   };
 

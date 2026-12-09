@@ -1282,7 +1282,12 @@ export function initStudyRooms(): void {
     tickIntervalId = window.setInterval(updateLiveTickElements, 1000);
   };
 
+  const viewScrollTops: Record<string, number> = {};
+
   const render = () => {
+    if (lastRenderKey) {
+      viewScrollTops[lastRenderKey] = bodyEl.scrollTop;
+    }
     syncStaticLabels();
     const session = getSession();
     const en = isEn();
@@ -1771,6 +1776,9 @@ export function initStudyRooms(): void {
         void sendRoomCheer(em, msg);
       });
 
+      const savedRoomScroll = viewScrollTops[roomRenderKey] || 0;
+      bodyEl.scrollTop = savedRoomScroll;
+
       return;
     }
 
@@ -2085,6 +2093,8 @@ export function initStudyRooms(): void {
         }
       </div>
     `;
+    const savedLobbyScroll = viewScrollTops[lobbyRenderKey] || 0;
+    bodyEl.scrollTop = savedLobbyScroll;
 
     const lobbySegBar = document.getElementById('srLobbySegBar');
     const lobbySegInd = document.getElementById('srLobbySegIndicator');

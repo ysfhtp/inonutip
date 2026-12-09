@@ -717,13 +717,14 @@ export function registerScrollCards(root: ParentNode = document): void {
     }
     const rect = el.getBoundingClientRect();
     if (isPending) {
-      if (rect.height > 0 && rect.top <= vh + 40 && rect.bottom >= -40) {
+      if (rect.height > 0 && rect.top <= vh + 40) {
         revealEl(el);
       }
       return;
     }
     el.dataset.fxScrollBound = '1';
-    if (rect.top <= vh * 1.05 || rect.height === 0) return;
+    // Never hide cards that are already above, inside, or when user returned to a scrolled page position
+    if ((window.scrollY || 0) > 20 || rect.top <= vh * 1.05 || rect.height === 0) return;
     el.classList.add('ios-scroll-card', 'is-scroll-pending');
     cardRevealObserver?.observe(el);
   });
@@ -752,10 +753,21 @@ function initScrollCardReveal(): void {
     }, 60);
   };
 
+  const revealAboveFoldImmediately = () => {
+    const vh = window.innerHeight || 800;
+    mainEl.querySelectorAll<HTMLElement>('.is-scroll-pending').forEach((el) => {
+      if (el.closest('section.hidden')) return;
+      const rect = el.getBoundingClientRect();
+      if (rect.height > 0 && rect.top <= vh + 60) {
+        el.classList.remove('ios-scroll-card', 'is-scroll-pending', 'is-scroll-visible');
+        cardRevealObserver?.unobserve(el);
+      }
+    });
+  };
+
   let scrollScanScheduled = false;
   const schedulePendingRevealOnScroll = () => {
     if (scrollScanScheduled) return;
-    // Fast-path O(1) bailout when no offscreen cards are waiting to be revealed
     const pending = mainEl.querySelectorAll<HTMLElement>('.is-scroll-pending');
     if (pending.length === 0) return;
     scrollScanScheduled = true;
@@ -782,6 +794,7 @@ function initScrollCardReveal(): void {
   const mo = new MutationObserver(scheduleFullScan);
   mo.observe(mainEl, { childList: true, subtree: true });
   window.addEventListener('inonu-ui-sync', scheduleFullScan);
+  window.addEventListener('inonu-tab-changed', revealAboveFoldImmediately);
   window.addEventListener('scroll', schedulePendingRevealOnScroll, { passive: true });
   scheduleFullScan();
 }

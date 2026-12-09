@@ -79,6 +79,7 @@ export function initPdfArchive(): void {
   let currentItems: BridgeMaterialItem[] = [];
 
   const renderList = () => {
+    const savedListScroll = listEl.scrollTop;
     const bridge = getBridge();
     const isEn = bridge?.getState().lang === 'en';
     titleEl.textContent = isEn ? 'Lesson PDF Archive' : 'Kurul PDF Arşivi';
@@ -177,6 +178,9 @@ export function initPdfArchive(): void {
         `;
       })
       .join('');
+    if (savedListScroll > 0 && Math.abs(listEl.scrollTop - savedListScroll) > 2) {
+      listEl.scrollTop = savedListScroll;
+    }
   };
 
   const cardEl = document.getElementById('pdfArchiveCard');

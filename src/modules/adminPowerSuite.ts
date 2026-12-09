@@ -31,6 +31,7 @@ import {
 } from './presenceAnalytics.ts';
 import { inspectPdfFileForCanary, type CanaryInspectionResult } from './pdfCanary.ts';
 import { disposeGoogleLocationMap, renderGoogleLocationMap } from './googleMapsViewer.ts';
+import { renderRevealableStudentIdHtml } from './adminBiometricAndLock.ts';
 
 let runtimeInitialized = false;
 let uiInitialized = false;
@@ -876,7 +877,7 @@ export function initAdminPowerSuiteUI(): void {
             <div class="ios-pill-control rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 admin-stagger-item" style="--admin-delay:${Math.min(idx, 8) * 24}ms">
               <div class="min-w-0">
                 <p class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">${escapeHtml(toUpperTr(a.name))}</p>
-                <p class="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">${escapeHtml(a.maskedId)} · ${escapeHtml(progUpper)} ADMİN</p>
+                <p class="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums flex items-center gap-1 flex-wrap">${renderRevealableStudentIdHtml({ maskedText: a.maskedId, authHash: a.authHash, last4: a.last4, studentName: a.name, className: 'font-mono text-[11px] text-slate-600 dark:text-slate-300 tabular-nums' })} <span>· ${escapeHtml(progUpper)} ADMİN</span></p>
               </div>
               <button type="button" data-pa-remove="${escapeHtml(a.authHash)}" class="ios-press px-3 py-1 rounded-full bg-rose-500/15 hover:bg-rose-500/25 text-rose-600 dark:text-rose-400 text-[11px] font-semibold shrink-0">Kaldır</button>
             </div>
@@ -1116,6 +1117,7 @@ export function initAdminPowerSuiteUI(): void {
   const renderPowerLists = (force = false) => {
     const modalEl = document.getElementById('adminModal');
     if (!force && (!modalEl || modalEl.classList.contains('hidden'))) return;
+    const savedScrollTop = scrollBody.scrollTop;
     const activeTab = getBridge()?.getAdminActiveTab?.() || 'hub';
     const store = getLiveStore();
     const cfg = getProgramAdminsConfig();
@@ -1188,6 +1190,9 @@ export function initAdminPowerSuiteUI(): void {
           })
           .join('');
       }
+    }
+    if (savedScrollTop > 0 && Math.abs(scrollBody.scrollTop - savedScrollTop) > 2) {
+      scrollBody.scrollTop = savedScrollTop;
     }
   };
 
@@ -1639,6 +1644,7 @@ export function initAdminPowerSuiteUI(): void {
   };
 
   const renderAnalyticsPane = (summary: VisitorAnalyticsSummary) => {
+    const savedScrollTop = scrollBody.scrollTop;
     latestAnalyticsSummary = summary;
     const errEl = document.getElementById('adminAnalyticsError');
     if (errEl) {
@@ -1806,7 +1812,7 @@ export function initAdminPowerSuiteUI(): void {
                   </div>
                   ${
                     b.lastStudentName || b.lastMaskedId
-                      ? `<p class="text-[11px] font-medium text-slate-600 dark:text-slate-300">Son kullanan: ${escapeHtml(toUpperTr(b.lastStudentName || 'Öğrenci'))} ${b.lastMaskedId ? `<span class="font-mono">(${escapeHtml(b.lastMaskedId)})</span>` : ''}</p>`
+                      ? `<p class="text-[11px] font-medium text-slate-600 dark:text-slate-300 flex items-center gap-1 flex-wrap"><span>Son kullanan: ${escapeHtml(toUpperTr(b.lastStudentName || 'Öğrenci'))}</span> ${b.lastMaskedId ? renderRevealableStudentIdHtml({ maskedText: b.lastMaskedId, studentName: b.lastStudentName, className: 'font-mono text-[10.5px] text-slate-700 dark:text-slate-200 tabular-nums' }) : ''}</p>`
                       : `<p class="text-[11px] text-slate-500 dark:text-slate-400">Misafir oturumu olarak görüldü</p>`
                   }
                   <p class="text-[10.5px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">ID: ${escapeHtml(b.deviceId.slice(0, 12))}…${b.lastIp ? ` · IP: ${escapeHtml(b.lastIp)}` : ''}</p>
@@ -1897,12 +1903,30 @@ export function initAdminPowerSuiteUI(): void {
                 ? 'Öğrenci'
                 : 'Misafir';
 
-        const subMetaParts: string[] = [roleText];
-        if (v.maskedId) subMetaParts.push(v.maskedId);
-        else if (lastKnownLogin?.maskedId) subMetaParts.push(lastKnownLogin.maskedId);
-        if (v.prog) subMetaParts.push(v.prog.toUpperCase());
-        if (v.mbu) subMetaParts.push(`MBU ${v.mbu}`);
-        if (v.lab) subMetaParts.push(`LAB ${v.lab}`);
+        const subMetaHtmlParts: string[] = [escapeHtml(roleText)];
+        if (v.maskedId) {
+          subMetaHtmlParts.push(
+            renderRevealableStudentIdHtml({
+              maskedText: v.maskedId,
+              authHash: v.studentHash,
+              last4: v.last4,
+              studentName: v.studentName,
+              className: 'font-mono text-[10.5px] text-slate-600 dark:text-slate-300 tabular-nums',
+            }),
+          );
+        } else if (lastKnownLogin?.maskedId) {
+          subMetaHtmlParts.push(
+            renderRevealableStudentIdHtml({
+              maskedText: lastKnownLogin.maskedId,
+              authHash: lastKnownLogin.studentHash,
+              studentName: lastKnownLogin.studentName,
+              className: 'font-mono text-[10.5px] text-slate-600 dark:text-slate-300 tabular-nums',
+            }),
+          );
+        }
+        if (v.prog) subMetaHtmlParts.push(escapeHtml(v.prog.toUpperCase()));
+        if (v.mbu) subMetaHtmlParts.push(escapeHtml(`MBU ${v.mbu}`));
+        if (v.lab) subMetaHtmlParts.push(escapeHtml(`LAB ${v.lab}`));
 
         const statusDot = isLive
           ? `<span class="inline-block w-2 h-2 rounded-full ${v.inBackground ? 'bg-amber-500' : 'bg-emerald-500'} shrink-0" title="${v.inBackground ? 'Aktif (Arka Planda)' : 'Aktif'}"></span>`
@@ -1958,7 +1982,7 @@ export function initAdminPowerSuiteUI(): void {
                       ${v.suspiciousHistory
                         .map(
                           (h) => `<div class="flex items-center justify-between gap-2 text-[10.5px]">
-                            <span class="font-semibold truncate">${h.role === 'program_admin' ? 'Program Admin' : 'Ana Yönetici'}${h.idLast4 ? ` · •••${escapeHtml(h.idLast4)}` : ''}${h.ip ? ` · ${escapeHtml(h.ip)}` : ''}</span>
+                            <span class="font-semibold flex items-center gap-1 flex-wrap min-w-0"><span>${h.role === 'program_admin' ? 'Program Admin' : 'Ana Yönetici'}</span>${h.idLast4 ? `<span>·</span>${renderRevealableStudentIdHtml({ maskedText: `•••••••${h.idLast4}`, last4: h.idLast4, className: 'font-mono text-[10.5px] text-slate-700 dark:text-slate-200 tabular-nums' })}` : ''}${h.ip ? `<span>· ${escapeHtml(h.ip)}</span>` : ''}</span>
                             <span class="text-slate-400 tabular-nums shrink-0">${escapeHtml(formatDtShort(h.atMs))}</span>
                           </div>`,
                         )
@@ -1973,7 +1997,7 @@ export function initAdminPowerSuiteUI(): void {
                       ${v.recentLogins
                         .map(
                           (l) => `<div class="flex items-center justify-between gap-2">
-                            <span class="font-semibold truncate">${escapeHtml(toUpperTr(l.studentName))} <span class="font-mono text-slate-400">${escapeHtml(l.maskedId)}</span></span>
+                            <span class="font-semibold flex items-center gap-1.5 flex-wrap min-w-0"><span class="truncate">${escapeHtml(toUpperTr(l.studentName))}</span> ${renderRevealableStudentIdHtml({ maskedText: l.maskedId, authHash: l.studentHash, studentName: l.studentName, className: 'font-mono text-[10.5px] text-slate-500 dark:text-slate-300 tabular-nums' })}</span>
                             <span class="text-[10px] text-slate-400 tabular-nums shrink-0">${escapeHtml(formatDtShort(l.atMs))}</span>
                           </div>`,
                         )
@@ -2035,7 +2059,7 @@ export function initAdminPowerSuiteUI(): void {
                   ${statusDot}
                   <span class="text-xs font-extrabold text-slate-900 dark:text-white truncate">${escapeHtml(displayTitle)}</span>
                 </div>
-                <div class="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 truncate pl-3.5">${escapeHtml(subMetaParts.join(' · '))}</div>
+                <div class="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 pl-3.5 flex items-center gap-1 flex-wrap">${subMetaHtmlParts.join('<span class="opacity-60">·</span>')}</div>
               </div>
               <span class="text-[10.5px] font-semibold ${isLive ? (v.inBackground ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400') : 'text-slate-400'} tabular-nums shrink-0">${escapeHtml(statusRightText)}</span>
             </div>
@@ -2075,6 +2099,9 @@ export function initAdminPowerSuiteUI(): void {
         `;
       })
       .join('');
+    if (savedScrollTop > 0 && Math.abs(scrollBody.scrollTop - savedScrollTop) > 2) {
+      scrollBody.scrollTop = savedScrollTop;
+    }
   };
 
   document.getElementById('btnAnalyticsRefresh')?.addEventListener('click', () => {
@@ -2128,7 +2155,7 @@ export function initAdminPowerSuiteUI(): void {
           </div>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] text-slate-700 dark:text-slate-200">
-          <div>Öğrenci: <strong class="text-slate-900 dark:text-white">${escapeHtml(toUpperTr(res.studentName || 'Bilinmiyor'))}</strong>${res.last4 ? ` <span class="font-mono text-slate-500">(•••${escapeHtml(res.last4)})</span>` : ''}</div>
+          <div class="flex items-center gap-1 flex-wrap">Öğrenci: <strong class="text-slate-900 dark:text-white">${escapeHtml(toUpperTr(res.studentName || 'Bilinmiyor'))}</strong>${res.last4 ? renderRevealableStudentIdHtml({ maskedText: `•••••••${res.last4}`, last4: res.last4, studentName: res.studentName || '', className: 'font-mono text-[10.5px] text-slate-600 dark:text-slate-300 tabular-nums' }) : ''}</div>
           <div>Tarih: <strong class="tabular-nums">${escapeHtml(res.downloadedAtMs ? formatDtShort(res.downloadedAtMs) : '—')}</strong></div>
           <div>Materyal: <strong>${escapeHtml(res.materialTitle || fileName)}</strong></div>
           <div class="font-mono text-[10.5px] truncate">Cihaz ID: <strong>${escapeHtml(res.deviceId || '—')}</strong></div>
@@ -2478,6 +2505,7 @@ export function initAdminPowerSuiteUI(): void {
       hpClearBtn.disabled = false;
       if (res.ok) {
         if (latestAnalyticsSummary) renderAnalyticsPane(latestAnalyticsSummary);
+        void (window as unknown as { __INONU_ADMIN_SECURITY__?: { refreshCloudSecurityLogs?: (f?: boolean) => Promise<void> } }).__INONU_ADMIN_SECURITY__?.refreshCloudSecurityLogs?.(true);
         getBridge()?.triggerHaptic('selection');
         getBridge()?.showToast('Şüpheli girişim uyarısı temizlendi.');
       } else {

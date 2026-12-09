@@ -1,880 +1,79 @@
 import { getBridge } from './bridge.ts';
+import {
+  manageHoneypotAdmin,
+  refreshAdminAnalytics,
+  reportHoneypotAttempt,
+  type VisitorAnalyticsSummary,
+} from './presenceAnalytics.ts';
 
-export type AdminLockTimeoutMinutes = 0 | 5 | 15 | 30;
-export type AdminLockReason = 'timeout' | 'manual' | 'none';
-
-export interface BiometricPasskeyMeta {
-  credentialIdB64: string;
-  studentHash: string;
-  role: 'admin' | 'program-admin';
-  maskedLast4: string;
-  name: string;
-  group: string;
-  prog: 'tr' | 'en';
-  cloudKey: string;
-  rpId: string;
-  deviceLabel: string;
-  createdAtMs: number;
-  publicKeySpkiB64?: string;
-  alg?: number;
+export interface BruteForceState {
+  failedInWindow: number;
+  strikeLevel: number; // 0 = none, 1 = 30s, 2 = 2m, 3+ = 10m
+  lockedUntilMs: number;
+  lockDurationMs: number;
+  lastFailAtMs: number;
 }
 
-interface BiometricVaultPayload {
-  writeSecret: string;
-  programAdminPwdSig?: string;
-  studentHash: string;
-  role: 'admin' | 'program-admin';
-  createdAtMs: number;
-}
-
-interface StoredVaultRecord {
+export interface FailedAdminLoginEntry {
   id: string;
-  aesKey: CryptoKey;
-  ivB64: string;
-  cipherB64: string;
-  updatedAtMs: number;
+  ts: number;
+  role: 'admin' | 'program_admin';
+  idLast4: string;
+  deviceType: string;
+  browser: string;
+  source: 'login' | 'cloud';
+  ip?: string;
+  geoLabel?: string;
+  cloudDeviceId?: string;
 }
 
-export interface BiometricAuthResult {
-  ok: boolean;
-  error?: string;
-  payload?: BiometricVaultPayload;
-  meta?: BiometricPasskeyMeta;
+export interface RevealableStudentIdOpts {
+  maskedText: string;
+  authHash?: string;
+  last4?: string;
+  studentName?: string;
+  fullId?: string;
+  className?: string;
 }
 
-const DB_NAME = 'inonu_tip_biometric_db_v1';
-const STORE_NAME = 'vault';
-const VAULT_RECORD_KEY = 'admin_passkey';
-
-const LS_BIO_META = 'inonu_tip_biometric_meta_v1';
-const LS_LOCK_MINUTES = 'inonu_tip_admin_lock_minutes_v1';
-const LS_LAST_ACTIVITY = 'inonu_tip_admin_last_activity_v1';
-const LS_LOCKED_FLAG = 'inonu_tip_admin_locked_v1';
-const LS_LOCK_REASON = 'inonu_tip_admin_lock_reason_v1';
+const LS_BRUTEFORCE = 'inonu_tip_auth_bruteforce_v1';
+const LS_FAILED_ADMIN_LOG = 'inonu_tip_failed_admin_log_v1';
+const LS_FAILED_ADMIN_SEEN_AT = 'inonu_tip_failed_admin_seen_at_v1';
 const AUTH_SESSION_LS_KEY = 'inonu_tip_d1_ios_v3_authSession';
+
+const LEGACY_REMOVED_KEYS = [
+  'inonu_tip_biometric_meta_v1',
+  'inonu_tip_admin_lock_minutes_v1',
+  'inonu_tip_admin_last_activity_v1',
+  'inonu_tip_admin_locked_v1',
+  'inonu_tip_admin_lock_reason_v1',
+] as const;
+
+const MAX_ATTEMPTS_PER_STRIKE = 5;
+const STRIKE_DURATIONS_MS = [30_000, 120_000, 600_000] as const; // 30s -> 2m -> 10m
+const BRUTEFORCE_RESET_IDLE_MS = 30 * 60 * 1000; // 30 min clean window resets escalation
+const MAX_LOCAL_FAILED_LOGS = 50;
 
 let initialized = false;
 let countdownTimerId: number | null = null;
-let lastActivityWriteMs = 0;
-let lastActivityMemMs = 0;
-let uiSyncIntervalBound = false;
-
-// ==================== BASE64URL & BYTES HELPERS ====================
-function toB64Url(buf: ArrayBuffer | Uint8Array): string {
-  const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
-  let bin = '';
-  for (let i = 0; i < bytes.length; i += 1) {
-    bin += String.fromCharCode(bytes[i]);
-  }
-  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
-}
-
-function fromB64Url(b64url: string): Uint8Array {
-  const clean = String(b64url || '').replace(/-/g, '+').replace(/_/g, '/');
-  const pad = '='.repeat((4 - (clean.length % 4)) % 4);
-  const bin = atob(clean + pad);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i += 1) {
-    out[i] = bin.charCodeAt(i);
-  }
-  return out;
-}
-
-function toExactArrayBuffer(bytes: Uint8Array): ArrayBuffer {
-  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-}
-
-function constantTimeEqual(a: Uint8Array, b: Uint8Array): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i += 1) {
-    diff |= a[i] ^ b[i];
-  }
-  return diff === 0;
-}
-
-/** Convert DER-encoded ECDSA P-256 signature to raw 64-byte IEEE P1363 (r || s) for WebCrypto verify */
-function derEcdsaToP1363(der: Uint8Array, coordSize = 32): Uint8Array | null {
-  if (der.length < 8 || der[0] !== 0x30) return null;
-  let offset = 2;
-  if (der[1] & 0x80) {
-    const lenBytes = der[1] & 0x7f;
-    if (lenBytes === 0 || lenBytes > 2 || offset + lenBytes > der.length) return null;
-    offset = 2 + lenBytes;
-  }
-  if (der[offset] !== 0x02) return null;
-  const rLen = der[offset + 1];
-  const rStart = offset + 2;
-  const rEnd = rStart + rLen;
-  if (rEnd >= der.length || der[rEnd] !== 0x02) return null;
-  const sLen = der[rEnd + 1];
-  const sStart = rEnd + 2;
-  const sEnd = sStart + sLen;
-  if (sEnd > der.length) return null;
-
-  const out = new Uint8Array(coordSize * 2);
-  const copyTrimmed = (src: Uint8Array, destOffset: number) => {
-    let i = 0;
-    while (i < src.length - 1 && src[i] === 0x00) i += 1;
-    const trimmed = src.subarray(i);
-    if (trimmed.length > coordSize) return false;
-    out.set(trimmed, destOffset + (coordSize - trimmed.length));
-    return true;
-  };
-  if (!copyTrimmed(der.subarray(rStart, rEnd), 0)) return null;
-  if (!copyTrimmed(der.subarray(sStart, sEnd), coordSize)) return null;
-  return out;
-}
+let uiListenersBound = false;
+let cloudSuspiciousEntries: FailedAdminLoginEntry[] = [];
+let cloudSuspiciousDeviceIds: string[] = [];
+let lastCloudSecuritySyncAt = 0;
 
 function getLang(): 'tr' | 'en' {
   return getBridge()?.getState().lang === 'en' ? 'en' : 'tr';
 }
 
-function detectCompactDeviceLabel(): string {
-  const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
-  if (/iPhone/i.test(ua)) return 'iPhone (FaceID / TouchID)';
-  if (/iPad/i.test(ua) || (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1)) {
-    return 'iPad (FaceID / TouchID)';
-  }
-  if (/Android/i.test(ua)) return 'Android (Parmak İzi / Yüz)';
-  if (/Macintosh|Mac OS X/i.test(ua)) return 'Mac (Touch ID)';
-  if (/Windows/i.test(ua)) return 'Windows Hello';
-  return 'Bu Cihaz';
+function escapeHtml(raw: string): string {
+  return String(raw || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
-// ==================== INDEXEDDB NON-EXPORTABLE VAULT ====================
-function openVaultDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    if (typeof indexedDB === 'undefined') {
-      reject(new Error('IndexedDB unavailable'));
-      return;
-    }
-    const req = indexedDB.open(DB_NAME, 1);
-    req.onupgradeneeded = () => {
-      const db = req.result;
-      if (!db.objectStoreNames.contains(STORE_NAME)) {
-        db.createObjectStore(STORE_NAME, { keyPath: 'id' });
-      }
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error || new Error('IndexedDB open failed'));
-  });
-}
-
-async function readVaultRecord(): Promise<StoredVaultRecord | null> {
-  try {
-    const db = await openVaultDb();
-    return await new Promise<StoredVaultRecord | null>((resolve) => {
-      const tx = db.transaction(STORE_NAME, 'readonly');
-      const store = tx.objectStore(STORE_NAME);
-      const req = store.get(VAULT_RECORD_KEY);
-      req.onsuccess = () => {
-        db.close();
-        const val = req.result as StoredVaultRecord | undefined;
-        resolve(val && val.aesKey && val.ivB64 && val.cipherB64 ? val : null);
-      };
-      req.onerror = () => {
-        db.close();
-        resolve(null);
-      };
-    });
-  } catch {
-    return null;
-  }
-}
-
-async function writeVaultRecord(payload: BiometricVaultPayload): Promise<boolean> {
-  if (typeof crypto === 'undefined' || !crypto.subtle) return false;
-  try {
-    const existing = await readVaultRecord().catch(() => null);
-    const aesKey =
-      existing?.aesKey ||
-      (await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']));
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-    const encoded = new TextEncoder().encode(JSON.stringify(payload));
-    const cipherBuf = await crypto.subtle.encrypt(
-      { name: 'AES-GCM', iv: toExactArrayBuffer(iv) },
-      aesKey,
-      toExactArrayBuffer(encoded)
-    );
-
-    const record: StoredVaultRecord = {
-      id: VAULT_RECORD_KEY,
-      aesKey,
-      ivB64: toB64Url(iv),
-      cipherB64: toB64Url(cipherBuf),
-      updatedAtMs: Date.now(),
-    };
-    const db = await openVaultDb();
-    return await new Promise<boolean>((resolve) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      tx.objectStore(STORE_NAME).put(record);
-      tx.oncomplete = () => {
-        db.close();
-        resolve(true);
-      };
-      tx.onerror = () => {
-        db.close();
-        resolve(false);
-      };
-    });
-  } catch {
-    return false;
-  }
-}
-
-async function decryptVaultRecord(): Promise<BiometricVaultPayload | null> {
-  try {
-    const rec = await readVaultRecord();
-    if (!rec) return null;
-    const iv = fromB64Url(rec.ivB64);
-    const cipher = fromB64Url(rec.cipherB64);
-    const plainBuf = await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: toExactArrayBuffer(iv) },
-      rec.aesKey,
-      toExactArrayBuffer(cipher)
-    );
-    const parsed = JSON.parse(new TextDecoder('utf-8').decode(plainBuf)) as BiometricVaultPayload;
-    if (!parsed || typeof parsed.writeSecret !== 'string' || !/^[a-f0-9]{64}$/i.test(parsed.writeSecret)) {
-      return null;
-    }
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-async function clearVaultRecord(): Promise<void> {
-  try {
-    const db = await openVaultDb();
-    await new Promise<void>((resolve) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      tx.objectStore(STORE_NAME).delete(VAULT_RECORD_KEY);
-      tx.oncomplete = () => {
-        db.close();
-        resolve();
-      };
-      tx.onerror = () => {
-        db.close();
-        resolve();
-      };
-    });
-  } catch {
-    // Ignore cleanup errors
-  }
-}
-
-// ==================== METADATA STORE ====================
-export function getBiometricMeta(): BiometricPasskeyMeta | null {
-  try {
-    const raw = localStorage.getItem(LS_BIO_META);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as BiometricPasskeyMeta;
-    if (!parsed || typeof parsed.credentialIdB64 !== 'string' || typeof parsed.studentHash !== 'string') {
-      return null;
-    }
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-function saveBiometricMeta(meta: BiometricPasskeyMeta | null): void {
-  try {
-    if (!meta) {
-      localStorage.removeItem(LS_BIO_META);
-    } else {
-      localStorage.setItem(LS_BIO_META, JSON.stringify(meta));
-    }
-  } catch {
-    // ignore storage quota
-  }
-}
-
-export function isWebAuthnSupported(): boolean {
-  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
-  return Boolean(
-    window.isSecureContext &&
-      typeof window.PublicKeyCredential !== 'undefined' &&
-      navigator.credentials &&
-      typeof navigator.credentials.create === 'function' &&
-      typeof navigator.credentials.get === 'function'
-  );
-}
-
-export async function isPlatformBiometricAvailable(): Promise<boolean> {
-  if (!isWebAuthnSupported()) return false;
-  try {
-    const fn = window.PublicKeyCredential?.isUserVerifyingPlatformAuthenticatorAvailable;
-    if (typeof fn === 'function') {
-      return await fn.call(window.PublicKeyCredential);
-    }
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function isSameRpOrigin(meta: BiometricPasskeyMeta | null): boolean {
-  if (!meta) return false;
-  const host = typeof window !== 'undefined' ? window.location.hostname : '';
-  return Boolean(host && meta.rpId === host);
-}
-
-export function hasRegisteredBiometricForHash(studentHash?: string): boolean {
-  const meta = getBiometricMeta();
-  if (!meta || !isSameRpOrigin(meta) || !isWebAuthnSupported()) return false;
-  if (studentHash) {
-    return meta.studentHash.toLowerCase() === studentHash.trim().toLowerCase();
-  }
-  return true;
-}
-
-// ==================== WEBAUTHN REGISTER & AUTHENTICATE ====================
-export async function registerAdminBiometric(input: {
-  studentHash: string;
-  role: 'admin' | 'program-admin';
-  maskedLast4: string;
-  name: string;
-  group: string;
-  prog: 'tr' | 'en';
-  cloudKey: string;
-  writeSecret: string;
-  programAdminPwdSig?: string;
-}): Promise<{ ok: boolean; error?: string; meta?: BiometricPasskeyMeta }> {
-  if (!isWebAuthnSupported()) {
-    return { ok: false, error: 'unsupported' };
-  }
-  const cleanSecret = String(input.writeSecret || '').trim().toLowerCase();
-  if (!/^[a-f0-9]{64}$/.test(cleanSecret)) {
-    return { ok: false, error: 'missing_secret' };
-  }
-
-  const rpId = window.location.hostname;
-  const challenge = crypto.getRandomValues(new Uint8Array(32));
-  const userIdBytes = new TextEncoder().encode(input.studentHash.slice(0, 32) || 'inonu-admin').slice(0, 32);
-  const displayTitle =
-    input.role === 'admin'
-      ? `Yönetici (••••${input.maskedLast4 || '2038'})`
-      : `Admin (••••${input.maskedLast4 || '••••'})`;
-
-  try {
-    const credential = (await navigator.credentials.create({
-      publicKey: {
-        challenge: toExactArrayBuffer(challenge),
-        rp: {
-          name: 'İnönü Tıp Dönem I',
-          id: rpId,
-        },
-        user: {
-          id: toExactArrayBuffer(userIdBytes),
-          name: `inonu-tip-${input.role}-${input.maskedLast4 || 'admin'}`,
-          displayName: displayTitle,
-        },
-        pubKeyCredParams: [
-          { type: 'public-key', alg: -7 }, // ES256 (FaceID / TouchID / Android Keystore)
-          { type: 'public-key', alg: -257 }, // RS256 fallback
-        ],
-        authenticatorSelection: {
-          authenticatorAttachment: 'platform',
-          residentKey: 'preferred',
-          userVerification: 'required',
-        },
-        timeout: 60000,
-        attestation: 'none',
-      },
-    })) as PublicKeyCredential | null;
-
-    if (!credential || !credential.rawId) {
-      return { ok: false, error: 'cancelled' };
-    }
-
-    const resp = credential.response as AuthenticatorAttestationResponse & {
-      getPublicKey?: () => ArrayBuffer | null;
-      getPublicKeyAlgorithm?: () => number;
-    };
-
-    let publicKeySpkiB64: string | undefined;
-    let alg: number | undefined;
-    try {
-      const spki = typeof resp.getPublicKey === 'function' ? resp.getPublicKey() : null;
-      if (spki) {
-        publicKeySpkiB64 = toB64Url(spki);
-        alg = typeof resp.getPublicKeyAlgorithm === 'function' ? resp.getPublicKeyAlgorithm() : -7;
-      }
-    } catch {
-      // Optional on older Safari/WebViews
-    }
-
-    const vaultSaved = await writeVaultRecord({
-      writeSecret: cleanSecret,
-      programAdminPwdSig: input.programAdminPwdSig || '',
-      studentHash: input.studentHash,
-      role: input.role,
-      createdAtMs: Date.now(),
-    });
-    if (!vaultSaved) {
-      return { ok: false, error: 'vault_write_failed' };
-    }
-
-    const meta: BiometricPasskeyMeta = {
-      credentialIdB64: toB64Url(credential.rawId),
-      studentHash: input.studentHash,
-      role: input.role,
-      maskedLast4: input.maskedLast4,
-      name: input.name,
-      group: input.group,
-      prog: input.prog,
-      cloudKey: input.cloudKey,
-      rpId,
-      deviceLabel: detectCompactDeviceLabel(),
-      createdAtMs: Date.now(),
-      ...(publicKeySpkiB64 ? { publicKeySpkiB64, alg } : {}),
-    };
-    saveBiometricMeta(meta);
-    syncBiometricSettingsUI();
-    syncAuthBiometricButtonsUI();
-    return { ok: true, meta };
-  } catch (err) {
-    const name = err instanceof DOMException ? err.name : '';
-    if (name === 'NotAllowedError' || name === 'AbortError') {
-      return { ok: false, error: 'cancelled' };
-    }
-    if (name === 'SecurityError') {
-      return { ok: false, error: 'security_context' };
-    }
-    return { ok: false, error: err instanceof Error ? err.message : 'failed' };
-  }
-}
-
-export async function authenticateWithAdminBiometric(expectedStudentHash?: string): Promise<BiometricAuthResult> {
-  if (!isWebAuthnSupported()) {
-    return { ok: false, error: 'unsupported' };
-  }
-  const meta = getBiometricMeta();
-  if (!meta) {
-    return { ok: false, error: 'not_registered' };
-  }
-  if (!isSameRpOrigin(meta)) {
-    return { ok: false, error: 'rp_mismatch' };
-  }
-  if (expectedStudentHash && meta.studentHash.toLowerCase() !== expectedStudentHash.trim().toLowerCase()) {
-    return { ok: false, error: 'hash_mismatch' };
-  }
-
-  const vaultCheck = await readVaultRecord();
-  if (!vaultCheck) {
-    return { ok: false, error: 'vault_missing' };
-  }
-
-  const challenge = crypto.getRandomValues(new Uint8Array(32));
-  const expectedChallengeB64 = toB64Url(challenge);
-  const credRawId = fromB64Url(meta.credentialIdB64);
-
-  try {
-    const assertion = (await navigator.credentials.get({
-      publicKey: {
-        challenge: toExactArrayBuffer(challenge),
-        rpId: meta.rpId,
-        allowCredentials: [
-          {
-            id: toExactArrayBuffer(credRawId),
-            type: 'public-key',
-            transports: ['internal', 'hybrid'],
-          },
-        ],
-        userVerification: 'required',
-        timeout: 60000,
-      },
-    })) as PublicKeyCredential | null;
-
-    if (!assertion || !assertion.response) {
-      return { ok: false, error: 'cancelled' };
-    }
-
-    // 1) Verify credential ID matches stored record
-    const returnedIdBytes = new Uint8Array(assertion.rawId);
-    if (!constantTimeEqual(returnedIdBytes, credRawId)) {
-      return { ok: false, error: 'cred_mismatch' };
-    }
-
-    const resp = assertion.response as AuthenticatorAssertionResponse;
-
-    // 2) Verify clientDataJSON type, origin, and fresh random challenge
-    const clientDataText = new TextDecoder('utf-8').decode(resp.clientDataJSON);
-    const clientData = JSON.parse(clientDataText) as {
-      type?: string;
-      challenge?: string;
-      origin?: string;
-    };
-    if (
-      clientData.type !== 'webauthn.get' ||
-      clientData.origin !== window.location.origin ||
-      clientData.challenge !== expectedChallengeB64
-    ) {
-      return { ok: false, error: 'client_data_invalid' };
-    }
-
-    // 3) Verify authenticatorData rpIdHash + UP (0x01) + UV (0x04) flags
-    const authData = new Uint8Array(resp.authenticatorData);
-    if (authData.length < 37) {
-      return { ok: false, error: 'auth_data_invalid' };
-    }
-    const rpIdDigest = new Uint8Array(
-      await crypto.subtle.digest('SHA-256', toExactArrayBuffer(new TextEncoder().encode(meta.rpId)))
-    );
-    if (!constantTimeEqual(authData.subarray(0, 32), rpIdDigest)) {
-      return { ok: false, error: 'rpid_mismatch' };
-    }
-    const flags = authData[32];
-    const userPresent = (flags & 0x01) !== 0;
-    const userVerified = (flags & 0x04) !== 0;
-    if (!userPresent || !userVerified) {
-      return { ok: false, error: 'uv_required' };
-    }
-
-    // 4) Cryptographically verify assertion signature when SPKI public key is available
-    if (meta.publicKeySpkiB64 && typeof crypto !== 'undefined' && crypto.subtle) {
-      const clientDataHash = new Uint8Array(await crypto.subtle.digest('SHA-256', resp.clientDataJSON));
-      const signedPayload = new Uint8Array(authData.length + clientDataHash.length);
-      signedPayload.set(authData, 0);
-      signedPayload.set(clientDataHash, authData.length);
-
-      const spkiBytes = fromB64Url(meta.publicKeySpkiB64);
-      const rawSig = new Uint8Array(resp.signature);
-      if (meta.alg === -257) {
-        const key = await crypto.subtle.importKey(
-          'spki',
-          toExactArrayBuffer(spkiBytes),
-          { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
-          false,
-          ['verify']
-        );
-        const sigOk = await crypto.subtle.verify(
-          'RSASSA-PKCS1-v1_5',
-          key,
-          toExactArrayBuffer(rawSig),
-          toExactArrayBuffer(signedPayload)
-        );
-        if (!sigOk) return { ok: false, error: 'signature_invalid' };
-      } else {
-        const key = await crypto.subtle.importKey(
-          'spki',
-          toExactArrayBuffer(spkiBytes),
-          { name: 'ECDSA', namedCurve: 'P-256' },
-          false,
-          ['verify']
-        );
-        const p1363Sig = derEcdsaToP1363(rawSig, 32) || rawSig;
-        const sigOk = await crypto.subtle.verify(
-          { name: 'ECDSA', hash: 'SHA-256' },
-          key,
-          toExactArrayBuffer(p1363Sig),
-          toExactArrayBuffer(signedPayload)
-        );
-        if (!sigOk) return { ok: false, error: 'signature_invalid' };
-      }
-    }
-
-    // 5) Unwrap the non-exportable AES-GCM vault
-    const payload = await decryptVaultRecord();
-    if (!payload) {
-      return { ok: false, error: 'vault_corrupt' };
-    }
-    return { ok: true, payload, meta };
-  } catch (err) {
-    const name = err instanceof DOMException ? err.name : '';
-    if (name === 'NotAllowedError' || name === 'AbortError') {
-      return { ok: false, error: 'cancelled' };
-    }
-    return { ok: false, error: err instanceof Error ? err.message : 'failed' };
-  }
-}
-
-export async function removeAdminBiometric(): Promise<void> {
-  saveBiometricMeta(null);
-  await clearVaultRecord();
-  syncBiometricSettingsUI();
-  syncAuthBiometricButtonsUI();
-  syncLockOverlayBiometricUI();
-}
-
-export async function syncBiometricSecretOnPasswordUpdate(
-  studentHash: string,
-  newWriteSecret: string,
-  programAdminPwdSig?: string
-): Promise<void> {
-  const meta = getBiometricMeta();
-  if (!meta || meta.studentHash.toLowerCase() !== studentHash.toLowerCase()) return;
-  const cleanSecret = String(newWriteSecret || '').trim().toLowerCase();
-  if (!/^[a-f0-9]{64}$/.test(cleanSecret)) return;
-  await writeVaultRecord({
-    writeSecret: cleanSecret,
-    programAdminPwdSig: programAdminPwdSig || '',
-    studentHash: meta.studentHash,
-    role: meta.role,
-    createdAtMs: Date.now(),
-  });
-}
-
-// ==================== 15-MINUTE AUTO-LOCK & COUNTDOWN ====================
-export function getAdminLockTimeoutMinutes(): AdminLockTimeoutMinutes {
-  try {
-    const raw = localStorage.getItem(LS_LOCK_MINUTES);
-    if (raw === null) return 15;
-    const n = Number(raw);
-    if (n === 0 || n === 5 || n === 15 || n === 30) return n;
-  } catch {
-    // ignore
-  }
-  return 15;
-}
-
-export function setAdminLockTimeoutMinutes(minutes: AdminLockTimeoutMinutes): void {
-  const val: AdminLockTimeoutMinutes = minutes === 0 || minutes === 5 || minutes === 30 ? minutes : 15;
-  try {
-    localStorage.setItem(LS_LOCK_MINUTES, String(val));
-  } catch {
-    // ignore
-  }
-  if (val === 0) {
-    // If disabled while unlocked, keep active; if locked, user still unlocks manually
-  } else {
-    recordAdminActivity(true);
-  }
-  syncBiometricSettingsUI();
-  syncCountdownUI();
-}
-
-export function isAdminSessionLockedFlag(): boolean {
-  try {
-    return localStorage.getItem(LS_LOCKED_FLAG) === '1';
-  } catch {
-    return false;
-  }
-}
-
-export function getAdminLockReason(): AdminLockReason {
-  try {
-    const r = localStorage.getItem(LS_LOCK_REASON);
-    if (r === 'timeout' || r === 'manual') return r;
-  } catch {
-    // ignore
-  }
-  return 'none';
-}
-
-function readStoredLastActivityMs(): number {
-  if (lastActivityMemMs > 0) return lastActivityMemMs;
-  try {
-    const n = Number(localStorage.getItem(LS_LAST_ACTIVITY) || 0);
-    if (Number.isFinite(n) && n > 0) {
-      lastActivityMemMs = n;
-      return n;
-    }
-  } catch {
-    // ignore
-  }
-  return 0;
-}
-
-export function recordAdminActivity(force = false): void {
-  const bridge = getBridge();
-  const ses = bridge?.getSession();
-  if (!ses || (!ses.isAdmin && !ses.isProgramAdmin)) return;
-  if (isAdminSessionLockedFlag()) return;
-
-  const now = Date.now();
-  lastActivityMemMs = now;
-  if (force || now - lastActivityWriteMs >= 2000) {
-    lastActivityWriteMs = now;
-    try {
-      localStorage.setItem(LS_LAST_ACTIVITY, String(now));
-    } catch {
-      // ignore
-    }
-  }
-  if (force) syncCountdownUI();
-}
-
-export function getAdminLockRemainingMs(): number {
-  const timeoutMin = getAdminLockTimeoutMinutes();
-  if (timeoutMin <= 0) return Number.POSITIVE_INFINITY;
-  const timeoutMs = timeoutMin * 60 * 1000;
-  const lastMs = readStoredLastActivityMs();
-  if (!lastMs) return timeoutMs;
-  return Math.max(0, timeoutMs - (Date.now() - lastMs));
-}
-
-function readRawAuthSession(): Record<string, any> | null {
-  try {
-    const raw = localStorage.getItem(AUTH_SESSION_LS_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
-function writeRawAuthSession(nextObj: Record<string, any>): void {
-  try {
-    localStorage.setItem(AUTH_SESSION_LS_KEY, JSON.stringify(nextObj));
-  } catch {
-    // ignore
-  }
-}
-
-export function lockAdminSession(reason: 'timeout' | 'manual' = 'manual'): void {
-  const saved = readRawAuthSession();
-  const bridge = getBridge();
-  const curSes = bridge?.getSession();
-  const isAlreadyLocked = isAdminSessionLockedFlag();
-  if (!saved && !curSes) return;
-
-  const lockedRole: 'admin' | 'program-admin' =
-    saved?.isAdmin || curSes?.isAdmin || saved?.lockedAdminRole === 'admin' ? 'admin' : 'program-admin';
-  const hasPrivilegedSession = Boolean(
-    saved?.isAdmin || saved?.programAdminVerified || saved?.lockedAdminRole || curSes?.isAdmin || curSes?.isProgramAdmin
-  );
-  if (!hasPrivilegedSession) return;
-
-  try {
-    localStorage.setItem(LS_LOCKED_FLAG, '1');
-    localStorage.setItem(LS_LOCK_REASON, reason);
-  } catch {
-    // ignore
-  }
-
-  // Wipe secret from active memory and persisted authSession while locked
-  try {
-    window.__INONU_AUTH__?.clearAdminWriteSecret?.();
-  } catch {
-    // ignore
-  }
-
-  if (saved) {
-    writeRawAuthSession({
-      ...saved,
-      adminSecret: '',
-      programAdminVerified: false,
-      adminLocked: true,
-      lockedAdminRole: lockedRole,
-    });
-  }
-
-  if (!isAlreadyLocked) {
-    const isEn = getLang() === 'en';
-    bridge?.triggerHaptic('warning');
-    bridge?.showToast(
-      reason === 'timeout'
-        ? isEn
-          ? 'Admin access auto-locked after inactivity.'
-          : 'İşlem yapılmadığı için yönetici yetkisi otomatik kilitlendi.'
-        : isEn
-          ? 'Admin session locked.'
-          : 'Yönetici oturumu kilitlendi.'
-    );
-  }
-
-  try {
-    window.dispatchEvent(new CustomEvent('inonu-admin-lock-changed', { detail: { locked: true, reason } }));
-  } catch {
-    // ignore
-  }
-  syncCountdownUI();
-  syncLockOverlayUI();
-}
-
-export function unlockAdminSessionWithVerifiedData(opts: {
-  role: 'admin' | 'program-admin';
-  writeSecret: string;
-  programAdminPwdSig?: string;
-}): boolean {
-  const cleanSecret = String(opts.writeSecret || '').trim().toLowerCase();
-  if (!/^[a-f0-9]{64}$/.test(cleanSecret)) return false;
-
-  const saved = readRawAuthSession();
-  if (!saved) return false;
-
-  const nextSession: Record<string, any> = {
-    ...saved,
-    adminLocked: false,
-    adminSecret: cleanSecret,
-    isAdmin: opts.role === 'admin',
-    at: saved.at || Date.now(),
-  };
-  if (opts.role === 'program-admin') {
-    nextSession.programAdminVerified = true;
-    if (opts.programAdminPwdSig) {
-      nextSession.programAdminPwdSig = opts.programAdminPwdSig;
-    }
-  }
-  delete nextSession.lockedAdminRole;
-  writeRawAuthSession(nextSession);
-
-  try {
-    localStorage.setItem(LS_LOCKED_FLAG, '0');
-    localStorage.setItem(LS_LOCK_REASON, 'none');
-    const now = Date.now();
-    lastActivityMemMs = now;
-    lastActivityWriteMs = now;
-    localStorage.setItem(LS_LAST_ACTIVITY, String(now));
-  } catch {
-    // ignore
-  }
-
-  try {
-    window.__INONU_AUTH__?.setAdminWriteSecret?.(cleanSecret);
-  } catch {
-    // ignore
-  }
-
-  try {
-    window.dispatchEvent(new CustomEvent('inonu-admin-lock-changed', { detail: { locked: false, reason: 'unlocked' } }));
-  } catch {
-    // ignore
-  }
-
-  syncCountdownUI();
-  syncLockOverlayUI();
-  syncBiometricSettingsUI();
-  return true;
-}
-
-export function clearAdminLockOnLogout(): void {
-  lastActivityMemMs = 0;
-  lastActivityWriteMs = 0;
-  try {
-    localStorage.removeItem(LS_LOCKED_FLAG);
-    localStorage.removeItem(LS_LOCK_REASON);
-    localStorage.removeItem(LS_LAST_ACTIVITY);
-  } catch {
-    // ignore
-  }
-  syncCountdownUI();
-  syncLockOverlayUI();
-  syncAuthBiometricButtonsUI();
-}
-
-export function startFreshUnlockedAdminTimer(): void {
-  const now = Date.now();
-  lastActivityMemMs = now;
-  lastActivityWriteMs = now;
-  try {
-    localStorage.setItem(LS_LOCKED_FLAG, '0');
-    localStorage.setItem(LS_LOCK_REASON, 'none');
-    localStorage.setItem(LS_LAST_ACTIVITY, String(now));
-  } catch {
-    // ignore
-  }
-  syncCountdownUI();
-  syncLockOverlayUI();
-  syncBiometricSettingsUI();
-  syncAuthBiometricButtonsUI();
-}
-
-// ==================== UI SYNC HELPERS ====================
 function formatMmSs(ms: number): string {
   const totalSec = Math.max(0, Math.ceil(ms / 1000));
   const m = Math.floor(totalSec / 60);
@@ -882,653 +81,845 @@ function formatMmSs(ms: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-export function syncCountdownUI(): void {
-  const strip = document.getElementById('adminCountdownStrip');
-  const txtEl = document.getElementById('adminCountdownText');
-  const fillEl = document.getElementById('adminCountdownFill');
-  const lockBtn = document.getElementById('btnAdminLockNow');
-  const extendBtn = document.getElementById('btnAdminExtendTimer');
-  const cardBadge = document.getElementById('adminCardLockStatusBadge');
-
-  const bridge = getBridge();
-  const ses = bridge?.getSession();
-  const isUnlockedAdmin = Boolean(ses && (ses.isAdmin || ses.isProgramAdmin));
-  const raw = readRawAuthSession();
-  const isLockedAdmin = Boolean(!isUnlockedAdmin && (isAdminSessionLockedFlag() || raw?.adminLocked));
-  const timeoutMin = getAdminLockTimeoutMinutes();
-  const isEn = getLang() === 'en';
-
-  if (cardBadge) {
-    if (isLockedAdmin) {
-      cardBadge.classList.remove('hidden');
-      cardBadge.textContent = isEn ? 'Locked' : 'Kilitli';
-      cardBadge.className =
-        'px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-300 tabular-nums shrink-0';
-    } else if (isUnlockedAdmin && timeoutMin > 0) {
-      const rem = getAdminLockRemainingMs();
-      cardBadge.classList.remove('hidden');
-      cardBadge.textContent = formatMmSs(rem);
-      cardBadge.className =
-        rem <= 60_000
-          ? 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-300 tabular-nums shrink-0'
-          : rem <= 180_000
-            ? 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 tabular-nums shrink-0'
-            : 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 tabular-nums shrink-0';
-    } else {
-      cardBadge.classList.add('hidden');
-    }
-  }
-
-  if (!strip) return;
-
-  if (!isUnlockedAdmin) {
-    strip.classList.add('hidden');
-    return;
-  }
-
-  strip.classList.remove('hidden');
-  strip.classList.toggle('is-no-timeout', timeoutMin <= 0);
-
-  if (timeoutMin <= 0) {
-    if (txtEl) txtEl.textContent = isEn ? 'Auto-lock: Off' : 'Otomatik Kilit: Kapalı';
-    if (fillEl) {
-      fillEl.style.width = '100%';
-      fillEl.classList.remove('is-warning', 'is-critical');
-    }
-    if (extendBtn) extendBtn.classList.add('hidden');
-    if (lockBtn) lockBtn.textContent = isEn ? 'Lock' : 'Kilitle';
-    return;
-  }
-
-  const totalMs = timeoutMin * 60 * 1000;
-  const remMs = getAdminLockRemainingMs();
-  const pct = Math.max(0, Math.min(100, (remMs / totalMs) * 100));
-
-  if (txtEl) {
-    txtEl.textContent = isEn
-      ? `Auto-lock: ${formatMmSs(remMs)}`
-      : `Otomatik Kilit: ${formatMmSs(remMs)}`;
-  }
-  if (fillEl) {
-    fillEl.style.width = `${pct.toFixed(2)}%`;
-    fillEl.classList.toggle('is-warning', remMs <= 180_000 && remMs > 60_000);
-    fillEl.classList.toggle('is-critical', remMs <= 60_000);
-  }
-  strip.classList.toggle('is-warning', remMs <= 180_000 && remMs > 60_000);
-  strip.classList.toggle('is-critical', remMs <= 60_000);
-  if (extendBtn) {
-    extendBtn.classList.toggle('hidden', remMs > totalMs - 15_000);
-    extendBtn.textContent = isEn ? 'Reset' : 'Sıfırla';
-  }
-  if (lockBtn) lockBtn.textContent = isEn ? 'Lock' : 'Kilitle';
+export function formatDurationLabel(ms: number, isEn: boolean): string {
+  const sec = Math.round(ms / 1000);
+  if (sec < 60) return isEn ? `${sec} sec` : `${sec} sn`;
+  const min = Math.round(sec / 60);
+  return isEn ? `${min} min` : `${min} dk`;
 }
 
-export function syncLockOverlayUI(): void {
-  const overlay = document.getElementById('adminSessionLockOverlay');
-  const scrollBody = document.getElementById('adminModalScrollBody') as (HTMLElement & { inert?: boolean }) | null;
-  if (!overlay) return;
-
-  const bridge = getBridge();
-  const ses = bridge?.getSession();
-  const raw = readRawAuthSession();
-  const isUnlockedAdmin = Boolean(ses && (ses.isAdmin || ses.isProgramAdmin));
-  const shouldLock = Boolean(!isUnlockedAdmin && (isAdminSessionLockedFlag() || raw?.adminLocked));
-  const isEn = getLang() === 'en';
-
-  overlay.classList.toggle('hidden', !shouldLock);
-  if (scrollBody) {
-    if (shouldLock) {
-      scrollBody.setAttribute('aria-hidden', 'true');
-      scrollBody.inert = true;
-    } else {
-      scrollBody.removeAttribute('aria-hidden');
-      scrollBody.inert = false;
-    }
+function formatLogDateTime(ts: number): string {
+  if (!ts || !Number.isFinite(ts)) return '—';
+  try {
+    return new Intl.DateTimeFormat('tr-TR', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    }).format(new Date(ts));
+  } catch {
+    return new Date(ts).toLocaleString();
   }
+}
 
-  if (shouldLock) {
-    const titleEl = document.getElementById('adminLockOverlayTitle');
-    const descEl = document.getElementById('adminLockOverlayDesc');
-    const pwdInp = document.getElementById('adminLockOverlayPwdInput') as HTMLInputElement | null;
-    const submitBtn = document.getElementById('btnAdminLockOverlayUnlock');
-    const reason = getAdminLockReason();
-    const mins = getAdminLockTimeoutMinutes();
-    if (titleEl) titleEl.textContent = isEn ? 'Admin Session Locked' : 'Yönetici Oturumu Kilitlendi';
-    if (descEl) {
-      if (reason === 'timeout') {
-        descEl.textContent = isEn
-          ? `Security lock activated after ${mins} minutes of inactivity.`
-          : `${mins} dakika işlem yapılmadığı için güvenlik kilidi devreye girdi.`;
-      } else {
-        descEl.textContent = isEn
-          ? 'Unlock with FaceID / fingerprint or enter your admin password.'
-          : 'FaceID / parmak izi ile veya yönetici şifrenizle kilidi açın.';
+function formatShortTime(ts: number): string {
+  if (!ts || !Number.isFinite(ts)) return '';
+  try {
+    return new Intl.DateTimeFormat('tr-TR', {
+      day: '2-digit',
+      month: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(new Date(ts));
+  } catch {
+    return '';
+  }
+}
+
+function detectDeviceAndBrowser(): { deviceType: string; browser: string } {
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+  const platform = typeof navigator !== 'undefined' ? navigator.platform || '' : '';
+  const maxTouch = typeof navigator !== 'undefined' ? navigator.maxTouchPoints || 0 : 0;
+
+  let deviceType = 'Masaüstü';
+  if (/iPhone/i.test(ua)) deviceType = 'iPhone (iOS)';
+  else if (/iPad/i.test(ua) || (platform === 'MacIntel' && maxTouch > 1)) deviceType = 'iPad (iPadOS)';
+  else if (/Android/i.test(ua)) {
+    const modelMatch = ua.match(/Android\s[\d.]+;\s*([^;)]+)/i);
+    const model = modelMatch?.[1]?.replace(/\s*Build\/.*$/i, '').trim();
+    deviceType = model && model.length <= 28 ? `Android (${model})` : 'Android Telefon';
+  } else if (/Macintosh|Mac OS X/i.test(ua)) deviceType = 'Mac (macOS)';
+  else if (/Windows/i.test(ua)) deviceType = 'Windows PC';
+  else if (/Linux/i.test(ua)) deviceType = 'Linux';
+
+  let browser = 'Tarayıcı';
+  if (/EdgA?|EdgiOS|Edge/i.test(ua)) browser = 'Microsoft Edge';
+  else if (/OPR|Opera/i.test(ua)) browser = 'Opera';
+  else if (/SamsungBrowser/i.test(ua)) browser = 'Samsung Internet';
+  else if (/CriOS/i.test(ua)) browser = 'Chrome (iOS)';
+  else if (/FxiOS|Firefox/i.test(ua)) browser = 'Firefox';
+  else if (/Chrome/i.test(ua) && !/Chromium/i.test(ua)) browser = 'Chrome';
+  else if (/Safari/i.test(ua)) browser = 'Safari';
+
+  return { deviceType, browser };
+}
+
+function cleanupLegacyRemovedSecurityStorage(): void {
+  try {
+    for (const k of LEGACY_REMOVED_KEYS) {
+      localStorage.removeItem(k);
+    }
+    const raw = localStorage.getItem(AUTH_SESSION_LS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && ('adminLocked' in parsed || 'lockedAdminRole' in parsed)) {
+        delete parsed.adminLocked;
+        delete parsed.lockedAdminRole;
+        localStorage.setItem(AUTH_SESSION_LS_KEY, JSON.stringify(parsed));
       }
     }
-    if (pwdInp) {
-      pwdInp.disabled = false;
-      pwdInp.placeholder = isEn ? 'Admin password...' : 'Yönetici şifresi...';
+  } catch {
+    // ignore
+  }
+  try {
+    if (typeof indexedDB !== 'undefined' && typeof indexedDB.deleteDatabase === 'function') {
+      indexedDB.deleteDatabase('inonu_tip_biometric_db_v1');
     }
-    if (submitBtn) submitBtn.textContent = isEn ? 'Unlock' : 'Kilidi Aç';
-    syncLockOverlayBiometricUI();
-  } else {
-    const pwdInp = document.getElementById('adminLockOverlayPwdInput') as HTMLInputElement | null;
-    if (pwdInp) {
-      pwdInp.value = '';
-      pwdInp.disabled = true;
-    }
-    const errEl = document.getElementById('adminLockOverlayError');
-    if (errEl) {
-      errEl.textContent = '';
-      errEl.classList.add('hidden');
-    }
+  } catch {
+    // ignore
   }
 }
 
-export function syncLockOverlayBiometricUI(): void {
-  const bioBtn = document.getElementById('btnAdminLockOverlayBiometric');
-  const bioLabel = document.getElementById('lblAdminLockOverlayBiometric');
-  if (!bioBtn) return;
-  const raw = readRawAuthSession();
-  const sesHash = String(raw?.hash || '');
-  const hasBio = hasRegisteredBiometricForHash(sesHash);
-  const isEn = getLang() === 'en';
-  bioBtn.classList.toggle('hidden', !hasBio);
-  if (bioLabel) {
-    bioLabel.textContent = isEn ? 'Unlock with FaceID / Fingerprint' : 'FaceID / Parmak İzi ile Kilidi Aç';
+// ==================== PROGRESSIVE BRUTE-FORCE LOCKOUT (30s -> 2m -> 10m) ====================
+function readBruteForceState(): BruteForceState {
+  const empty: BruteForceState = {
+    failedInWindow: 0,
+    strikeLevel: 0,
+    lockedUntilMs: 0,
+    lockDurationMs: 0,
+    lastFailAtMs: 0,
+  };
+  try {
+    const raw = localStorage.getItem(LS_BRUTEFORCE);
+    if (!raw) return empty;
+    const p = JSON.parse(raw) as Partial<BruteForceState>;
+    const now = Date.now();
+    const lastFailAtMs = Number(p.lastFailAtMs) || 0;
+    const lockedUntilMs = Number(p.lockedUntilMs) || 0;
+    if (lockedUntilMs <= now && lastFailAtMs > 0 && now - lastFailAtMs > BRUTEFORCE_RESET_IDLE_MS) {
+      localStorage.removeItem(LS_BRUTEFORCE);
+      return empty;
+    }
+    return {
+      failedInWindow: Math.max(0, Math.floor(Number(p.failedInWindow) || 0)),
+      strikeLevel: Math.max(0, Math.floor(Number(p.strikeLevel) || 0)),
+      lockedUntilMs,
+      lockDurationMs: Math.max(0, Math.floor(Number(p.lockDurationMs) || 0)),
+      lastFailAtMs,
+    };
+  } catch {
+    return empty;
   }
 }
 
-export function syncAuthBiometricButtonsUI(): void {
-  const meta = getBiometricMeta();
-  const validMeta = meta && isSameRpOrigin(meta) && isWebAuthnSupported() ? meta : null;
-  const isEn = getLang() === 'en';
-
-  const quickBtn = document.getElementById('btnAuthBiometricQuick');
-  const quickText = document.getElementById('lblAuthBiometricQuick');
-  const quickBadge = document.getElementById('badgeAuthBiometricQuickLast4');
-  if (quickBtn) {
-    quickBtn.classList.toggle('hidden', !validMeta);
-    if (validMeta) {
-      if (quickText) {
-        quickText.textContent = isEn ? 'Quick Sign In with FaceID / Fingerprint' : 'FaceID / Parmak İzi ile Yönetici Girişi';
-      }
-      if (quickBadge) {
-        quickBadge.textContent = `••••${validMeta.maskedLast4 || '2038'}`;
-      }
-    }
-  }
-
-  const step2Btn = document.getElementById('btnAuthStep2Biometric');
-  const step2Label = document.getElementById('lblAuthStep2Biometric');
-  if (step2Btn) {
-    const chipEl = document.getElementById('authStep2IdChip');
-    const chipLast4 = (chipEl?.textContent || '').replace(/\D+/g, '').slice(-4);
-    const matchesStep2 = Boolean(validMeta && (!chipLast4 || validMeta.maskedLast4 === chipLast4));
-    step2Btn.classList.toggle('hidden', !matchesStep2);
-    if (step2Label) {
-      step2Label.textContent = isEn ? 'Verify with FaceID / Fingerprint' : 'FaceID / Parmak İzi ile Doğrula';
-    }
+function writeBruteForceState(next: BruteForceState): void {
+  try {
+    localStorage.setItem(LS_BRUTEFORCE, JSON.stringify(next));
+  } catch {
+    // ignore
   }
 }
 
-export function syncBiometricSettingsUI(): void {
-  const card = document.getElementById('adminBiometricSecurityCard');
-  if (!card) return;
+export function getAuthBruteForceStatus(): {
+  locked: boolean;
+  remainingMs: number;
+  remainingSec: number;
+  durationMs: number;
+  strikeLevel: number;
+  failedInWindow: number;
+  remainingAttempts: number;
+} {
+  const st = readBruteForceState();
+  const now = Date.now();
+  const remainingMs = Math.max(0, st.lockedUntilMs - now);
+  const locked = remainingMs > 0;
+  return {
+    locked,
+    remainingMs,
+    remainingSec: locked ? Math.max(1, Math.ceil(remainingMs / 1000)) : 0,
+    durationMs: st.lockDurationMs || STRIKE_DURATIONS_MS[0],
+    strikeLevel: st.strikeLevel,
+    failedInWindow: st.failedInWindow,
+    remainingAttempts: Math.max(0, MAX_ATTEMPTS_PER_STRIKE - st.failedInWindow),
+  };
+}
 
+export function recordAuthLoginFailure(): {
+  lockedNow: boolean;
+  remainingMs: number;
+  remainingSec: number;
+  durationMs: number;
+  strikeLevel: number;
+  remainingAttempts: number;
+} {
+  const st = readBruteForceState();
+  const now = Date.now();
+  if (st.lockedUntilMs > now) {
+    const rem = st.lockedUntilMs - now;
+    syncBruteForceCountdownUI();
+    return {
+      lockedNow: true,
+      remainingMs: rem,
+      remainingSec: Math.max(1, Math.ceil(rem / 1000)),
+      durationMs: st.lockDurationMs || STRIKE_DURATIONS_MS[0],
+      strikeLevel: Math.max(1, st.strikeLevel),
+      remainingAttempts: 0,
+    };
+  }
+
+  const nextFails = st.failedInWindow + 1;
+  if (nextFails >= MAX_ATTEMPTS_PER_STRIKE) {
+    const nextStrike = Math.min(st.strikeLevel + 1, STRIKE_DURATIONS_MS.length);
+    const durMs = STRIKE_DURATIONS_MS[nextStrike - 1];
+    const nextState: BruteForceState = {
+      failedInWindow: 0,
+      strikeLevel: nextStrike,
+      lockedUntilMs: now + durMs,
+      lockDurationMs: durMs,
+      lastFailAtMs: now,
+    };
+    writeBruteForceState(nextState);
+    syncBruteForceCountdownUI();
+    return {
+      lockedNow: true,
+      remainingMs: durMs,
+      remainingSec: Math.ceil(durMs / 1000),
+      durationMs: durMs,
+      strikeLevel: nextStrike,
+      remainingAttempts: 0,
+    };
+  }
+
+  const nextState: BruteForceState = {
+    failedInWindow: nextFails,
+    strikeLevel: st.strikeLevel,
+    lockedUntilMs: 0,
+    lockDurationMs: st.lockDurationMs,
+    lastFailAtMs: now,
+  };
+  writeBruteForceState(nextState);
+  syncBruteForceCountdownUI();
+  return {
+    lockedNow: false,
+    remainingMs: 0,
+    remainingSec: 0,
+    durationMs: 0,
+    strikeLevel: st.strikeLevel,
+    remainingAttempts: Math.max(0, MAX_ATTEMPTS_PER_STRIKE - nextFails),
+  };
+}
+
+export function clearAuthBruteForceState(): void {
+  try {
+    localStorage.removeItem(LS_BRUTEFORCE);
+  } catch {
+    // ignore
+  }
+  syncBruteForceCountdownUI();
+}
+
+let wasAuthBruteForceLocked = false;
+
+export function syncBruteForceCountdownUI(): void {
+  const status = getAuthBruteForceStatus();
   const isEn = getLang() === 'en';
-  const bridge = getBridge();
-  const ses = bridge?.getSession();
-  const meta = getBiometricMeta();
-  const hasThisUserBio = Boolean(meta && isSameRpOrigin(meta) && ses?.hash && meta.studentHash === ses.hash);
-  const supported = isWebAuthnSupported();
 
-  const statusBadge = document.getElementById('badgeAdminBioStatus');
-  const bioDesc = document.getElementById('lblAdminBioDesc');
-  const regBtn = document.getElementById('btnAdminBioRegister');
-  const removeBtn = document.getElementById('btnAdminBioRemove');
+  const authBox = document.getElementById('authCooldownBox');
+  const authTitle = document.getElementById('authCooldownTitle');
+  const authTimer = document.getElementById('authCooldownTimer');
+  const authStage = document.getElementById('authCooldownStage');
+  const authFill = document.getElementById('authCooldownFill');
+  const authSubmit = document.getElementById('btnAuthSubmit') as HTMLButtonElement | null;
+  const authErrEl = document.getElementById('authErrorMsg');
 
-  if (statusBadge) {
-    if (!supported) {
-      statusBadge.textContent = isEn ? 'Unsupported' : 'Desteklenmiyor';
-      statusBadge.className =
-        'px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-500/15 text-slate-500 dark:text-slate-400 shrink-0';
-    } else if (hasThisUserBio) {
-      statusBadge.textContent = isEn ? 'Active on Device' : 'Bu Cihazda Aktif';
-      statusBadge.className =
-        'px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 shrink-0';
-    } else {
-      statusBadge.textContent = isEn ? 'Not Set' : 'Kurulmadı';
-      statusBadge.className =
-        'px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 shrink-0';
-    }
-  }
-
-  if (bioDesc) {
-    if (!supported) {
-      bioDesc.textContent = isEn
-        ? 'Biometric passkey requires HTTPS & a supported mobile/desktop browser.'
-        : 'Biyometrik giriş yalnızca HTTPS ve destekleyen modern cihazlarda çalışır.';
-    } else if (hasThisUserBio && meta) {
-      bioDesc.textContent = isEn
-        ? `Registered on ${meta.deviceLabel}. Unlocks admin panel with one tap.`
-        : `${meta.deviceLabel} üzerinde kayıtlı. Şifre yazmadan tek dokunuşla kilit açar.`;
-    } else {
-      bioDesc.textContent = isEn
-        ? 'Sign in and unlock admin tools using your phone FaceID or fingerprint.'
-        : 'Şifre girmeden telefonun FaceID veya parmak iziyle tek dokunuşta yönetici girişi yapın.';
-    }
-  }
-
-  if (regBtn) {
-    regBtn.classList.toggle('hidden', !supported);
-    regBtn.textContent = hasThisUserBio
+  const stageLabel =
+    status.strikeLevel <= 1
       ? isEn
-        ? 'Re-register'
-        : 'Yenile'
-      : isEn
-        ? 'Enable FaceID / TouchID'
-        : 'Bu Cihazı Kaydet';
-  }
-  if (removeBtn) {
-    removeBtn.classList.toggle('hidden', !hasThisUserBio);
-    removeBtn.textContent = isEn ? 'Remove' : 'Kaldır';
+        ? '1st Lock · 30 sec'
+        : '1. Kademe · 30 sn'
+      : status.strikeLevel === 2
+        ? isEn
+          ? '2nd Lock · 2 min'
+          : '2. Kademe · 2 dk'
+        : isEn
+          ? '3rd Lock · 10 min'
+          : '3. Kademe · 10 dk';
+
+  if (status.locked) {
+    wasAuthBruteForceLocked = true;
+    const pct = Math.max(0, Math.min(100, (status.remainingMs / Math.max(1, status.durationMs)) * 100));
+    const timeStr = formatMmSs(status.remainingMs);
+
+    if (authBox) {
+      authBox.classList.remove('hidden');
+      if (authTitle) {
+        authTitle.textContent = isEn
+          ? 'Too many failed attempts'
+          : 'Çok fazla hatalı deneme yapıldı';
+      }
+      if (authTimer) authTimer.textContent = timeStr;
+      if (authStage) authStage.textContent = stageLabel;
+      if (authFill) authFill.style.width = `${pct.toFixed(2)}%`;
+    }
+    if (authErrEl) authErrEl.classList.add('hidden');
+    if (authSubmit) {
+      if (!authSubmit.dataset.origText) {
+        authSubmit.dataset.origText = authSubmit.textContent || (isEn ? 'Sign In' : 'Giriş Yap');
+      }
+      authSubmit.disabled = true;
+      authSubmit.textContent = isEn ? `Wait (${timeStr})` : `Tekrar dene (${timeStr})`;
+    }
+    return;
   }
 
-  const curMin = getAdminLockTimeoutMinutes();
-  document.querySelectorAll<HTMLButtonElement>('[data-admin-lock-min]').forEach((btn) => {
-    const v = Number(btn.getAttribute('data-admin-lock-min'));
-    const active = v === curMin;
-    btn.classList.toggle('group-chip-active', active);
-    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-  });
+  if (authBox) authBox.classList.add('hidden');
+
+  if (wasAuthBruteForceLocked) {
+    wasAuthBruteForceLocked = false;
+    if (authSubmit) {
+      authSubmit.disabled = false;
+      const isPwdStep = !document.getElementById('authAdminPasswordWrap')?.classList.contains('hidden');
+      authSubmit.textContent = isPwdStep
+        ? isEn
+          ? 'Verify & Sign In'
+          : 'Doğrula ve Giriş Yap'
+        : isEn
+          ? 'Sign In'
+          : 'Giriş Yap';
+      delete authSubmit.dataset.origText;
+    }
+  }
 }
 
-// ==================== INITIALIZATION & EVENT BINDINGS ====================
-function startCountdownLoop(): void {
+// ==================== SUSPICIOUS / FAILED ADMIN LOGIN LOG ====================
+function readLocalFailedAdminLogs(): FailedAdminLoginEntry[] {
+  try {
+    const raw = localStorage.getItem(LS_FAILED_ADMIN_LOG);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (x): x is FailedAdminLoginEntry =>
+        Boolean(x && typeof x === 'object' && typeof x.ts === 'number' && typeof x.role === 'string')
+    );
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalFailedAdminLogs(list: FailedAdminLoginEntry[]): void {
+  try {
+    localStorage.setItem(LS_FAILED_ADMIN_LOG, JSON.stringify(list.slice(0, MAX_LOCAL_FAILED_LOGS)));
+  } catch {
+    // ignore
+  }
+}
+
+function readSeenAtMs(): number {
+  try {
+    const n = Number(localStorage.getItem(LS_FAILED_ADMIN_SEEN_AT) || 0);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function markFailedAdminLogsAsSeen(): void {
+  const all = getMergedFailedAdminLogs();
+  const newestTs = all.length > 0 ? Math.max(Date.now(), all[0].ts) : Date.now();
+  try {
+    localStorage.setItem(LS_FAILED_ADMIN_SEEN_AT, String(newestTs));
+  } catch {
+    // ignore
+  }
+  syncSecurityAlertBannersAndLog();
+}
+
+export function recordFailedAdminAttempt(input: {
+  role: 'admin' | 'program_admin';
+  idLast4?: string;
+  source?: 'login';
+}): void {
+  const { deviceType, browser } = detectDeviceAndBrowser();
+  const cleanLast4 = String(input.idLast4 || '').replace(/\D+/g, '').slice(-4);
+  const now = Date.now();
+  const entry: FailedAdminLoginEntry = {
+    id: `fl_${now}_${Math.random().toString(36).slice(2, 7)}`,
+    ts: now,
+    role: input.role === 'program_admin' ? 'program_admin' : 'admin',
+    idLast4: cleanLast4,
+    deviceType,
+    browser,
+    source: 'login',
+  };
+
+  const existing = readLocalFailedAdminLogs();
+  existing.unshift(entry);
+  writeLocalFailedAdminLogs(existing);
+
+  // Also send to Cloudflare Worker honeypot so main admin sees cross-device attempts
+  void reportHoneypotAttempt({
+    attemptedRole: entry.role,
+    attemptedIdLast4: cleanLast4,
+  });
+
+  syncSecurityAlertBannersAndLog();
+}
+
+function extractCloudFailedLogs(summary: VisitorAnalyticsSummary | null): {
+  entries: FailedAdminLoginEntry[];
+  deviceIds: string[];
+} {
+  if (!summary || !Array.isArray(summary.suspiciousVisitors)) {
+    return { entries: [], deviceIds: [] };
+  }
+  const entries: FailedAdminLoginEntry[] = [];
+  const deviceIds: string[] = [];
+
+  for (const v of summary.suspiciousVisitors) {
+    if (v.suspiciousAttempts <= 0) continue;
+    deviceIds.push(v.id);
+    const devLabel =
+      v.deviceBrandModel ||
+      (v.platform === 'ios' ? 'iPhone / iPad (iOS)' : v.platform === 'android' ? 'Android' : 'Masaüstü');
+    if (Array.isArray(v.suspiciousHistory) && v.suspiciousHistory.length > 0) {
+      v.suspiciousHistory.forEach((h, idx) => {
+        entries.push({
+          id: `cf_${v.id}_${h.atMs}_${idx}`,
+          ts: Number(h.atMs) || v.suspiciousLastAtMs || v.lastSeenAtMs,
+          role: h.role === 'program_admin' ? 'program_admin' : 'admin',
+          idLast4: String(h.idLast4 || v.last4 || '').slice(-4),
+          deviceType: h.device || devLabel,
+          browser: h.browser || v.browser || 'Tarayıcı',
+          source: 'cloud',
+          ip: h.ip || v.lastIp || '',
+          geoLabel: h.geoLabel || v.geoLabel || '',
+          cloudDeviceId: v.id,
+        });
+      });
+    } else if (v.suspiciousAttempts > 0) {
+      entries.push({
+        id: `cf_${v.id}_${v.suspiciousLastAtMs || v.lastSeenAtMs}`,
+        ts: v.suspiciousLastAtMs || v.lastSeenAtMs,
+        role: 'admin',
+        idLast4: String(v.last4 || '').slice(-4),
+        deviceType: devLabel,
+        browser: v.browser || 'Tarayıcı',
+        source: 'cloud',
+        ip: v.lastIp || '',
+        geoLabel: v.geoLabel || '',
+        cloudDeviceId: v.id,
+      });
+    }
+  }
+  return { entries, deviceIds };
+}
+
+export function getMergedFailedAdminLogs(): FailedAdminLoginEntry[] {
+  const local = readLocalFailedAdminLogs();
+  const combined = [...cloudSuspiciousEntries, ...local];
+  const seenKey = new Map<string, FailedAdminLoginEntry>();
+
+  for (const item of combined) {
+    const bucket = Math.floor(item.ts / 6000);
+    const key = `${item.role}|${item.idLast4}|${bucket}`;
+    const prev = seenKey.get(key);
+    if (!prev || (item.source === 'cloud' && prev.source !== 'cloud')) {
+      seenKey.set(key, item);
+    }
+  }
+
+  return Array.from(seenKey.values())
+    .sort((a, b) => b.ts - a.ts)
+    .slice(0, 60);
+}
+
+export async function refreshCloudFailedAdminLogs(force = false): Promise<void> {
+  const bridge = getBridge();
+  if (!bridge?.isAdmin()) return;
+  const now = Date.now();
+  if (!force && now - lastCloudSecuritySyncAt < 30_000) return;
+  lastCloudSecuritySyncAt = now;
+  try {
+    const summary = await refreshAdminAnalytics(force);
+    const extracted = extractCloudFailedLogs(summary);
+    cloudSuspiciousEntries = extracted.entries;
+    cloudSuspiciousDeviceIds = extracted.deviceIds;
+    syncSecurityAlertBannersAndLog();
+  } catch {
+    // Keep local entries visible even if cloud fetch fails
+  }
+}
+
+export async function clearAllFailedAdminLogs(): Promise<void> {
+  writeLocalFailedAdminLogs([]);
+  const idsToClear = [...cloudSuspiciousDeviceIds];
+  cloudSuspiciousEntries = [];
+  cloudSuspiciousDeviceIds = [];
+  try {
+    localStorage.setItem(LS_FAILED_ADMIN_SEEN_AT, String(Date.now()));
+  } catch {
+    // ignore
+  }
+  syncSecurityAlertBannersAndLog();
+
+  if (idsToClear.length > 0 && getBridge()?.isAdmin()) {
+    await Promise.allSettled(
+      idsToClear.map((deviceId) => manageHoneypotAdmin({ action: 'clear_device_alert', deviceId }))
+    );
+  }
+}
+
+export function openSecurityLogFromAlert(): void {
+  const bridge = getBridge();
+  if (!bridge?.isAdmin()) return;
+  bridge.triggerHaptic('selection');
+  const modalEl = document.getElementById('adminModal');
+  if (!modalEl || modalEl.classList.contains('hidden')) {
+    bridge.openAdminModal('site-settings');
+  } else {
+    bridge.switchAdminTab('site-settings', true);
+  }
+  markFailedAdminLogsAsSeen();
+  window.setTimeout(() => {
+    const card = document.getElementById('adminSecurityLogCard');
+    if (card) {
+      card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      card.classList.remove('security-log-flash');
+      void card.offsetWidth;
+      card.classList.add('security-log-flash');
+    }
+  }, 240);
+}
+
+// ==================== CLICK-TO-REVEAL MASKED STUDENT NUMBERS ====================
+export function renderRevealableStudentIdHtml(opts: RevealableStudentIdOpts): string {
+  const maskedText = String(opts.maskedText || '').trim();
+  if (!maskedText) return '';
+  const isSuperAdmin = Boolean(getBridge()?.isAdmin());
+  const looksMasked = /[•*]/.test(maskedText);
+  const cls = opts.className || 'font-mono tabular-nums';
+
+  if (!isSuperAdmin || !looksMasked) {
+    return `<span class="${escapeHtml(cls)}">${escapeHtml(maskedText)}</span>`;
+  }
+
+  const last4 = String(opts.last4 || maskedText.replace(/\D+/g, '').slice(-4)).slice(-4);
+  const authHash = String(opts.authHash || '').trim();
+  const studentName = String(opts.studentName || '').trim();
+  const fullId = String(opts.fullId || '').trim();
+
+  return `<button type="button" data-reveal-student-id="1" data-masked-text="${escapeHtml(maskedText)}" data-student-hash="${escapeHtml(authHash)}" data-student-last4="${escapeHtml(last4)}" data-student-name="${escapeHtml(studentName)}" data-student-full="${escapeHtml(fullId)}" data-revealed="0" title="Tam numarayı görmek için dokunun" class="admin-reveal-id-btn ${escapeHtml(cls)}"><span data-reveal-text>${escapeHtml(maskedText)}</span><svg class="admin-reveal-eye w-3 h-3 shrink-0 opacity-70" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg></button>`;
+}
+
+async function handleRevealStudentIdClick(btn: HTMLButtonElement): Promise<void> {
+  const bridge = getBridge();
+  if (!bridge?.isAdmin()) return;
+
+  const isRevealed = btn.getAttribute('data-revealed') === '1';
+  const maskedText = btn.getAttribute('data-masked-text') || '';
+  const textSpan = btn.querySelector<HTMLElement>('[data-reveal-text]');
+
+  if (isRevealed) {
+    btn.setAttribute('data-revealed', '0');
+    btn.classList.remove('is-revealed');
+    if (textSpan) textSpan.textContent = maskedText;
+    bridge.triggerHaptic('selection');
+    return;
+  }
+
+  let fullId = (btn.getAttribute('data-student-full') || '').trim();
+  if (!/^01\d{9}$/.test(fullId)) {
+    const authHash = btn.getAttribute('data-student-hash') || '';
+    const last4 = btn.getAttribute('data-student-last4') || '';
+    const studentName = btn.getAttribute('data-student-name') || '';
+    fullId = (await bridge.resolveFullStudentId?.({ authHash, last4, studentName })) || '';
+  }
+
+  if (/^01\d{9}$/.test(fullId)) {
+    btn.setAttribute('data-student-full', fullId);
+    btn.setAttribute('data-revealed', '1');
+    btn.classList.add('is-revealed');
+    const suffixMatch = maskedText.match(/(\s*[·\-–]\s*.+)$/);
+    const revealedDisplay = suffixMatch ? `${fullId}${suffixMatch[1]}` : fullId;
+    if (textSpan) textSpan.textContent = revealedDisplay;
+    bridge.triggerHaptic('light');
+  } else {
+    bridge.triggerHaptic('warning');
+    const isEn = getLang() === 'en';
+    bridge.showToast(
+      isEn
+        ? 'Full student ID not found in directory for this record.'
+        : 'Bu kaydın tam öğrenci numarası rehberde bulunamadı.'
+    );
+  }
+}
+
+export function syncSecurityAlertBannersAndLog(): void {
+  const bridge = getBridge();
+  const isSuperAdmin = Boolean(bridge?.isAdmin());
+  const isEn = getLang() === 'en';
+  const allLogs = getMergedFailedAdminLogs();
+  const seenAt = readSeenAtMs();
+  const unreadLogs = allLogs.filter((entry) => entry.ts > seenAt);
+  const unreadCount = unreadLogs.length;
+  const latest = unreadLogs[0] || allLogs[0] || null;
+
+  // 1) Compact Top Alert Banner on Main Screen (#adminSuspiciousTopBanner) — Super Admin only
+  const mainBanner = document.getElementById('adminSuspiciousTopBanner');
+  if (mainBanner) {
+    const showMain = isSuperAdmin && unreadCount > 0;
+    mainBanner.classList.toggle('hidden', !showMain);
+    if (showMain && latest) {
+      const titleEl = document.getElementById('adminSuspiciousTopTitle');
+      const metaEl = document.getElementById('adminSuspiciousTopMeta');
+      const roleStr =
+        latest.role === 'program_admin'
+          ? 'Program Admin'
+          : isEn
+            ? 'Main Admin'
+            : 'Yönetici';
+      if (titleEl) {
+        titleEl.textContent = isEn
+          ? `Suspicious login attempt detected (${unreadCount})`
+          : `Şüpheli giriş denemesi tespit edildi (${unreadCount})`;
+      }
+      if (metaEl) {
+        const timeStr = formatShortTime(latest.ts);
+        metaEl.textContent = `${roleStr} · ${latest.deviceType}${timeStr ? ` · ${timeStr}` : ''}`;
+      }
+    }
+  }
+
+  // 2) Compact Top Alert Banner inside Admin Hub (#adminHubSuspiciousBanner) — Super Admin only
+  const hubBanner = document.getElementById('adminHubSuspiciousBanner');
+  if (hubBanner) {
+    const showHub = isSuperAdmin && unreadCount > 0;
+    hubBanner.classList.toggle('hidden', !showHub);
+    if (showHub && latest) {
+      const hubTitle = document.getElementById('adminHubSuspiciousTitle');
+      const hubSub = document.getElementById('adminHubSuspiciousSub');
+      const roleStr = latest.role === 'program_admin' ? 'Admin' : 'Yönetici';
+      if (hubTitle) {
+        hubTitle.textContent = isEn
+          ? `Failed admin login detected (${unreadCount})`
+          : `Hatalı yönetici/admin girişi tespit edildi (${unreadCount})`;
+      }
+      if (hubSub) {
+        hubSub.textContent = isEn
+          ? `Latest: ${roleStr} · ${latest.deviceType} · Tap to review`
+          : `Son: ${roleStr} · ${latest.deviceType} (${latest.browser}) · İncelemek için dokun`;
+      }
+    }
+  }
+
+  // 3) Red Alert Badge on Hub "Site Ayarları" row (#badgeHubSecurityAlert)
+  const hubRowBadge = document.getElementById('badgeHubSecurityAlert');
+  if (hubRowBadge) {
+    const showBadge = isSuperAdmin && unreadCount > 0;
+    hubRowBadge.classList.toggle('hidden', !showBadge);
+    if (showBadge) {
+      hubRowBadge.textContent = isEn ? `${unreadCount} Alert` : `${unreadCount} Uyarı`;
+    }
+  }
+
+  // 4) Security Log Card inside Site Settings -> BÖLÜM 2: GÜVENLİK (#adminSecurityLogCard)
+  const logCard = document.getElementById('adminSecurityLogCard');
+  if (!logCard) return;
+  logCard.classList.toggle('hidden', !isSuperAdmin);
+  if (!isSuperAdmin) return;
+
+  const badgeEl = document.getElementById('badgeAdminSecurityLogCount');
+  const markReadBtn = document.getElementById('btnAdminSecurityMarkRead');
+  const clearBtn = document.getElementById('btnAdminSecurityClearLog');
+  const listEl = document.getElementById('adminSecurityLogList');
+
+  if (badgeEl) {
+    if (unreadCount > 0) {
+      badgeEl.textContent = isEn ? `${unreadCount} New Warning` : `${unreadCount} Yeni Uyarı`;
+      badgeEl.className =
+        'px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-600 text-white tabular-nums shrink-0 security-badge-pulse';
+    } else if (allLogs.length > 0) {
+      badgeEl.textContent = isEn ? `${allLogs.length} Record` : `${allLogs.length} Kayıt`;
+      badgeEl.className =
+        'px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-300 tabular-nums shrink-0';
+    } else {
+      badgeEl.textContent = isEn ? 'Clean' : 'Temiz';
+      badgeEl.className =
+        'px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 shrink-0';
+    }
+  }
+
+  if (markReadBtn) markReadBtn.classList.toggle('hidden', unreadCount === 0);
+  if (clearBtn) clearBtn.classList.toggle('hidden', allLogs.length === 0);
+
+  if (!listEl) return;
+  if (allLogs.length === 0) {
+    listEl.innerHTML = `<div class="ios-pill-control rounded-2xl px-3.5 py-3 text-center text-[11px] font-medium text-slate-500 dark:text-slate-400">${
+      isEn
+        ? 'No failed admin or program-admin login attempts recorded.'
+        : 'Henüz yönetici veya program admin hesabına hatalı şifre denemesi kaydedilmedi.'
+    }</div>`;
+    return;
+  }
+
+  listEl.innerHTML = allLogs
+    .slice(0, 25)
+    .map((entry) => {
+      const isUnread = entry.ts > seenAt;
+      const isProg = entry.role === 'program_admin';
+      const rolePill = isProg
+        ? `<span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-violet-500/15 text-violet-700 dark:text-violet-300 shrink-0">Program Admin</span>`
+        : `<span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-300 shrink-0">Ana Yönetici</span>`;
+      const sourceLabel =
+        entry.source === 'cloud'
+          ? isEn
+            ? 'Remote / Cloud'
+            : 'Bulut Kaydı'
+          : isEn
+            ? 'Login Screen'
+            : 'Giriş Ekranı';
+      const idHtml = entry.idLast4
+        ? renderRevealableStudentIdHtml({
+            maskedText: `•••••••${entry.idLast4}`,
+            last4: entry.idLast4,
+            className: 'font-mono text-[10.5px] font-bold text-slate-700 dark:text-slate-200 tabular-nums',
+          })
+        : '';
+      return `
+        <div class="rounded-2xl px-3 py-2.5 border transition ${
+          isUnread
+            ? 'bg-rose-500/10 border-rose-500/35'
+            : 'ios-pill-control border-slate-200/50 dark:border-slate-800/70'
+        } space-y-1">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div class="flex items-center gap-1.5 flex-wrap min-w-0">
+              ${isUnread ? '<span class="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0"></span>' : ''}
+              ${rolePill}
+              ${idHtml}
+              <span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-semibold bg-slate-500/10 text-slate-600 dark:text-slate-300">${escapeHtml(sourceLabel)}</span>
+            </div>
+            <span class="text-[10px] font-mono text-slate-500 dark:text-slate-400 tabular-nums shrink-0">${escapeHtml(formatLogDateTime(entry.ts))}</span>
+          </div>
+          <div class="flex items-center gap-x-2.5 gap-y-0.5 flex-wrap text-[10.5px] text-slate-600 dark:text-slate-300">
+            <span>Cihaz: <strong class="text-slate-800 dark:text-slate-100">${escapeHtml(entry.deviceType)}</strong></span>
+            <span>Tarayıcı: <strong class="text-slate-800 dark:text-slate-100">${escapeHtml(entry.browser)}</strong></span>
+            ${entry.ip ? `<span class="font-mono text-[10px] text-slate-500 dark:text-slate-400">IP: ${escapeHtml(entry.ip)}</span>` : ''}
+            ${entry.geoLabel ? `<span class="text-[10px] text-slate-500 dark:text-slate-400">${escapeHtml(entry.geoLabel)}</span>` : ''}
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+// ==================== TICKER & INITIALIZATION ====================
+function startTickerLoop(): void {
   if (countdownTimerId !== null) return;
   countdownTimerId = window.setInterval(() => {
-    const bridge = getBridge();
-    const ses = bridge?.getSession();
-    if (!ses || (!ses.isAdmin && !ses.isProgramAdmin)) {
-      syncCountdownUI();
-      return;
-    }
-    const timeoutMin = getAdminLockTimeoutMinutes();
-    if (timeoutMin > 0 && getAdminLockRemainingMs() <= 0) {
-      lockAdminSession('timeout');
-      return;
-    }
-    syncCountdownUI();
+    syncBruteForceCountdownUI();
   }, 1000);
-}
-
-function handleBiometricErrorToast(errCode?: string): void {
-  const isEn = getLang() === 'en';
-  const bridge = getBridge();
-  if (errCode === 'cancelled') {
-    bridge?.showToast(isEn ? 'Biometric verification cancelled.' : 'Biyometrik doğrulama iptal edildi.');
-  } else if (errCode === 'security_context' || errCode === 'unsupported') {
-    bridge?.showToast(
-      isEn
-        ? 'Biometric passkey requires opening the app directly in HTTPS browser.'
-        : 'FaceID / parmak izi için uygulamayı doğrudan tarayıcı sekmesinde (HTTPS) açın.'
-    );
-  } else if (errCode === 'rp_mismatch') {
-    bridge?.showToast(
-      isEn
-        ? 'Domain changed — please re-register FaceID / fingerprint in Site Settings.'
-        : 'Alan adı değiştiği için Site Ayarları üzerinden FaceID / parmak izini yeniden kaydedin.'
-    );
-  } else {
-    bridge?.showToast(
-      isEn ? 'Biometric unlock failed. Please use your password.' : 'Biyometrik kilit açılamadı, şifrenizle giriş yapın.'
-    );
-  }
 }
 
 export function initAdminBiometricAndLock(): void {
   if (initialized) return;
   initialized = true;
 
-  // Check if previous session expired while tab was closed
-  const raw = readRawAuthSession();
-  if (raw && (raw.isAdmin || raw.programAdminVerified) && !raw.adminLocked) {
-    const timeoutMin = getAdminLockTimeoutMinutes();
-    if (timeoutMin > 0) {
-      const lastMs = readStoredLastActivityMs();
-      if (lastMs > 0 && Date.now() - lastMs >= timeoutMin * 60 * 1000) {
-        lockAdminSession('timeout');
-      } else if (!lastMs) {
-        recordAdminActivity(true);
-      }
-    }
-  }
+  cleanupLegacyRemovedSecurityStorage();
+  startTickerLoop();
 
-  startCountdownLoop();
+  if (!uiListenersBound) {
+    uiListenersBound = true;
 
-  if (!uiSyncIntervalBound) {
-    uiSyncIntervalBound = true;
-    const onUserActivity = () => {
-      recordAdminActivity(false);
-    };
-    window.addEventListener('pointerdown', onUserActivity, { passive: true });
-    window.addEventListener('keydown', onUserActivity, { passive: true });
-    window.addEventListener('input', onUserActivity, { passive: true });
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
-        const timeoutMin = getAdminLockTimeoutMinutes();
-        const ses = getBridge()?.getSession();
-        if (ses && (ses.isAdmin || ses.isProgramAdmin) && timeoutMin > 0 && getAdminLockRemainingMs() <= 0) {
-          lockAdminSession('timeout');
-        } else {
-          syncCountdownUI();
-          syncLockOverlayUI();
+        syncBruteForceCountdownUI();
+        syncSecurityAlertBannersAndLog();
+        if (getBridge()?.isAdmin()) {
+          void refreshCloudFailedAdminLogs(false);
         }
       }
     });
+
+    // Global delegated click-to-reveal for masked student numbers (Super Admin only)
+    document.addEventListener('click', (e) => {
+      const target = e.target as HTMLElement | null;
+      const btn = target?.closest<HTMLButtonElement>('[data-reveal-student-id="1"]');
+      if (!btn) return;
+      e.preventDefault();
+      e.stopPropagation();
+      void handleRevealStudentIdClick(btn);
+    });
   }
 
-  // Admin modal strip buttons: "Kilitle" & "Sıfırla"
-  document.getElementById('btnAdminLockNow')?.addEventListener('click', () => {
-    getBridge()?.triggerHaptic('selection');
-    lockAdminSession('manual');
+  // Top Suspicious Alert Banners (Main App Top & Admin Hub Top) -> One-tap open Security Log
+  document.getElementById('adminSuspiciousTopBanner')?.addEventListener('click', () => {
+    openSecurityLogFromAlert();
+  });
+  document.getElementById('adminHubSuspiciousBanner')?.addEventListener('click', () => {
+    openSecurityLogFromAlert();
   });
 
-  document.getElementById('btnAdminExtendTimer')?.addEventListener('click', () => {
-    getBridge()?.triggerHaptic('selection');
-    recordAdminActivity(true);
-    const isEn = getLang() === 'en';
-    const mins = getAdminLockTimeoutMinutes();
-    getBridge()?.showToast(
-      isEn ? `Timer reset to ${mins} min.` : `Oturum sayacı ${mins} dakikaya sıfırlandı.`
-    );
-  });
-
-  // Lock Overlay: Password unlock form
-  document.getElementById('adminLockOverlayForm')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const pwdInp = document.getElementById('adminLockOverlayPwdInput') as HTMLInputElement | null;
-    const submitBtn = document.getElementById('btnAdminLockOverlayUnlock') as HTMLButtonElement | null;
-    const errEl = document.getElementById('adminLockOverlayError');
-    const cardEl = document.getElementById('adminLockOverlayCard');
-    const isEn = getLang() === 'en';
-    const pwdVal = pwdInp?.value || '';
-
-    const showErr = (msg: string) => {
-      if (errEl) {
-        errEl.textContent = msg;
-        errEl.classList.remove('hidden');
-      }
-      if (cardEl) {
-        cardEl.classList.remove('ios-shake');
-        void cardEl.offsetWidth;
-        cardEl.classList.add('ios-shake');
-      }
-      getBridge()?.triggerHaptic('error');
-    };
-
-    if (!pwdVal) {
-      showErr(isEn ? 'Please enter your admin password.' : 'Lütfen yönetici şifresini girin.');
-      pwdInp?.focus();
-      return;
-    }
-
-    const rawSes = readRawAuthSession();
-    const targetRole: 'admin' | 'program-admin' =
-      rawSes?.lockedAdminRole === 'program-admin' ? 'program-admin' : 'admin';
-    const api = window.__INONU_AUTH__;
-    if (!api) return;
-
-    if (submitBtn) submitBtn.disabled = true;
-    try {
-      if (targetRole === 'admin') {
-        const res = await api.verifyAndUnlockAdmin(pwdVal);
-        if (!res?.ok || !res.writeSecret) {
-          showErr(isEn ? 'Incorrect admin password.' : 'Yönetici şifresi hatalı.');
-          if (pwdInp) {
-            pwdInp.value = '';
-            pwdInp.focus();
-          }
-          return;
-        }
-        unlockAdminSessionWithVerifiedData({ role: 'admin', writeSecret: res.writeSecret });
-        if (pwdInp) pwdInp.value = '';
-        getBridge()?.showToast(isEn ? 'Admin session unlocked.' : 'Yönetici yetkisi yeniden açıldı.');
-      } else {
-        const liveExtras = (window as unknown as {
-          __INONU_LIVE_EXTRAS__?: {
-            verifyProgramAdminPassword?: (
-              h: string,
-              p: string
-            ) => Promise<{ ok: boolean; pwdSig?: string; writeSecret?: string }>;
-          };
-        }).__INONU_LIVE_EXTRAS__;
-        const hash = String(rawSes?.hash || '');
-        const paRes = await liveExtras?.verifyProgramAdminPassword?.(hash, pwdVal);
-        if (!paRes?.ok || !paRes.writeSecret) {
-          showErr(isEn ? 'Incorrect admin password.' : 'Admin şifresi hatalı.');
-          if (pwdInp) {
-            pwdInp.value = '';
-            pwdInp.focus();
-          }
-          return;
-        }
-        unlockAdminSessionWithVerifiedData({
-          role: 'program-admin',
-          writeSecret: paRes.writeSecret,
-          programAdminPwdSig: paRes.pwdSig,
-        });
-        if (pwdInp) pwdInp.value = '';
-        getBridge()?.showToast(isEn ? 'Admin session unlocked.' : 'Admin yetkisi yeniden açıldı.');
-      }
-    } finally {
-      if (submitBtn) submitBtn.disabled = false;
-    }
-  });
-
-  // Lock Overlay: Biometric unlock button
-  document.getElementById('btnAdminLockOverlayBiometric')?.addEventListener('click', async () => {
-    const btn = document.getElementById('btnAdminLockOverlayBiometric') as HTMLButtonElement | null;
-    const rawSes = readRawAuthSession();
-    const isEn = getLang() === 'en';
-    if (btn) {
-      btn.disabled = true;
-      btn.classList.add('is-scanning');
-    }
-    try {
-      const res = await authenticateWithAdminBiometric(String(rawSes?.hash || ''));
-      if (!res.ok || !res.payload) {
-        handleBiometricErrorToast(res.error);
-        return;
-      }
-      unlockAdminSessionWithVerifiedData({
-        role: res.payload.role,
-        writeSecret: res.payload.writeSecret,
-        programAdminPwdSig: res.payload.programAdminPwdSig,
-      });
-      getBridge()?.triggerHaptic('success');
-      getBridge()?.showToast(isEn ? 'Unlocked with biometrics.' : 'FaceID / parmak iziyle kilit açıldı.');
-    } finally {
-      if (btn) {
-        btn.disabled = false;
-        btn.classList.remove('is-scanning');
-      }
-    }
-  });
-
-  // Login Modal: Quick Biometric Sign-In (Step 1 or Step 2)
-  const handleLoginModalBiometric = async (triggerBtn: HTMLButtonElement | null) => {
-    const meta = getBiometricMeta();
-    const isEn = getLang() === 'en';
-    if (!meta) return;
-    if (triggerBtn) {
-      triggerBtn.disabled = true;
-      triggerBtn.classList.add('is-scanning');
-    }
-    try {
-      const res = await authenticateWithAdminBiometric();
-      if (!res.ok || !res.payload || !res.meta) {
-        handleBiometricErrorToast(res.error);
-        return;
-      }
-      const ok = await getBridge()?.loginWithVerifiedBiometric?.({
-        studentHash: res.meta.studentHash,
-        role: res.payload.role,
-        writeSecret: res.payload.writeSecret,
-        programAdminPwdSig: res.payload.programAdminPwdSig,
-        fallbackMeta: {
-          last4: res.meta.maskedLast4,
-          name: res.meta.name,
-          group: res.meta.group,
-          prog: res.meta.prog,
-          cloudKey: res.meta.cloudKey,
-        },
-      });
-      if (ok) {
-        startFreshUnlockedAdminTimer();
-        getBridge()?.triggerHaptic('success');
-        getBridge()?.showToast(
-          isEn
-            ? `Signed in with FaceID / Fingerprint (${res.meta.name})`
-            : `FaceID / parmak iziyle giriş yapıldı (${res.meta.name})`
-        );
-      } else {
-        getBridge()?.showToast(
-          isEn ? 'Account could not be verified.' : 'Hesap doğrulanamadı, şifrenizle giriş yapın.'
-        );
-      }
-    } finally {
-      if (triggerBtn) {
-        triggerBtn.disabled = false;
-        triggerBtn.classList.remove('is-scanning');
-      }
-    }
-  };
-
-  document.getElementById('btnAuthBiometricQuick')?.addEventListener('click', (e) => {
-    void handleLoginModalBiometric(e.currentTarget as HTMLButtonElement);
-  });
-  document.getElementById('btnAuthStep2Biometric')?.addEventListener('click', (e) => {
-    void handleLoginModalBiometric(e.currentTarget as HTMLButtonElement);
-  });
-
-  // Site Settings -> Güvenlik: Register / Remove Biometric & Timeout selector
-  document.getElementById('btnAdminBioRegister')?.addEventListener('click', async (e) => {
-    const btn = e.currentTarget as HTMLButtonElement;
-    const bridge = getBridge();
-    const ses = bridge?.getSession();
-    const raw = readRawAuthSession();
-    const isEn = getLang() === 'en';
-    const secret = String(raw?.adminSecret || '');
-
-    if (!ses || (!ses.isAdmin && !ses.isProgramAdmin) || !/^[a-f0-9]{64}$/.test(secret)) {
-      bridge?.showToast(
-        isEn
-          ? 'Please unlock admin session first.'
-          : 'Biyometrik kayıt için önce yönetici şifresiyle giriş yapmalısınız.'
-      );
-      return;
-    }
-
-    btn.disabled = true;
-    try {
-      const res = await registerAdminBiometric({
-        studentHash: ses.hash,
-        role: ses.isAdmin ? 'admin' : 'program-admin',
-        maskedLast4: ses.last4,
-        name: ses.name,
-        group: ses.group,
-        prog: ses.prog === 'en' ? 'en' : 'tr',
-        cloudKey: String(raw?.cloudKey || ''),
-        writeSecret: secret,
-        programAdminPwdSig: String(raw?.programAdminPwdSig || ''),
-      });
-      if (res.ok) {
-        bridge?.triggerHaptic('success');
-        bridge?.showToast(
-          isEn
-            ? 'FaceID / Fingerprint quick sign-in enabled on this device.'
-            : 'FaceID / parmak iziyle hızlı giriş bu cihaza tanımlandı.'
-        );
-      } else {
-        handleBiometricErrorToast(res.error);
-      }
-    } finally {
-      btn.disabled = false;
-    }
-  });
-
-  document.getElementById('btnAdminBioRemove')?.addEventListener('click', async () => {
-    await removeAdminBiometric();
-    const isEn = getLang() === 'en';
-    getBridge()?.triggerHaptic('selection');
-    getBridge()?.showToast(
-      isEn ? 'Biometric passkey removed from this device.' : 'Biyometrik giriş bu cihazdan kaldırıldı.'
-    );
-  });
-
-  document.getElementById('adminLockTimeoutChips')?.addEventListener('click', (e) => {
-    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-admin-lock-min]');
-    if (!btn) return;
-    const mins = Number(btn.getAttribute('data-admin-lock-min')) as AdminLockTimeoutMinutes;
-    setAdminLockTimeoutMinutes(mins);
+  // Security Log controls (Mark read / Clear)
+  document.getElementById('btnAdminSecurityMarkRead')?.addEventListener('click', () => {
+    markFailedAdminLogsAsSeen();
     getBridge()?.triggerHaptic('selection');
     const isEn = getLang() === 'en';
-    getBridge()?.showToast(
-      mins === 0
-        ? isEn
-          ? 'Auto-lock disabled.'
-          : 'Otomatik oturum kilidi kapatıldı.'
-        : isEn
-          ? `Auto-lock set to ${mins} min.`
-          : `Otomatik oturum kilidi ${mins} dakika olarak ayarlandı.`
-    );
+    getBridge()?.showToast(isEn ? 'Security alerts marked as read.' : 'Uyarılar okundu olarak işaretlendi.');
   });
 
-  // Expose helper API on window for legacyApp coordination
+  document.getElementById('btnAdminSecurityClearLog')?.addEventListener('click', async () => {
+    await clearAllFailedAdminLogs();
+    getBridge()?.triggerHaptic('selection');
+    const isEn = getLang() === 'en';
+    getBridge()?.showToast(isEn ? 'Failed login log cleared.' : 'Hatalı giriş günlüğü temizlendi.');
+  });
+
+  // Refresh cloud suspicious logs when Site Settings tab is opened
+  window.addEventListener('inonu-admin-tab-changed', (ev: Event) => {
+    const detail = (ev as CustomEvent<{ tabKey?: string }>).detail;
+    if (detail?.tabKey === 'site-settings' && getBridge()?.isAdmin()) {
+      void refreshCloudFailedAdminLogs(false);
+    }
+  });
+
+  // Cross-tab storage synchronization
+  window.addEventListener('storage', (ev) => {
+    if (ev.key === LS_BRUTEFORCE) {
+      syncBruteForceCountdownUI();
+    } else if (ev.key === LS_FAILED_ADMIN_LOG || ev.key === LS_FAILED_ADMIN_SEEN_AT) {
+      syncSecurityAlertBannersAndLog();
+    }
+  });
+
+  // Expose helper API on window for legacyApp & other modules
   (window as unknown as {
     __INONU_ADMIN_SECURITY__?: {
-      recordActivity: typeof recordAdminActivity;
-      lockNow: typeof lockAdminSession;
-      isLocked: typeof isAdminSessionLockedFlag;
-      startFreshTimer: typeof startFreshUnlockedAdminTimer;
-      clearOnLogout: typeof clearAdminLockOnLogout;
       syncAllUI: () => void;
-      syncPasswordChange: typeof syncBiometricSecretOnPasswordUpdate;
-      getTimeoutMinutes: typeof getAdminLockTimeoutMinutes;
+      getBruteForceStatus: typeof getAuthBruteForceStatus;
+      recordLoginFailure: typeof recordAuthLoginFailure;
+      clearBruteForce: typeof clearAuthBruteForceState;
+      syncBruteForceUI: typeof syncBruteForceCountdownUI;
+      recordFailedAdminAttempt: typeof recordFailedAdminAttempt;
+      refreshCloudSecurityLogs: typeof refreshCloudFailedAdminLogs;
+      openSecurityLog: typeof openSecurityLogFromAlert;
+      renderRevealableIdHtml: typeof renderRevealableStudentIdHtml;
+      formatDurationLabel: typeof formatDurationLabel;
     };
   }).__INONU_ADMIN_SECURITY__ = {
-    recordActivity: recordAdminActivity,
-    lockNow: lockAdminSession,
-    isLocked: isAdminSessionLockedFlag,
-    startFreshTimer: startFreshUnlockedAdminTimer,
-    clearOnLogout: clearAdminLockOnLogout,
     syncAllUI: () => {
-      syncCountdownUI();
-      syncLockOverlayUI();
-      syncBiometricSettingsUI();
-      syncAuthBiometricButtonsUI();
+      syncBruteForceCountdownUI();
+      syncSecurityAlertBannersAndLog();
     },
-    syncPasswordChange: syncBiometricSecretOnPasswordUpdate,
-    getTimeoutMinutes: getAdminLockTimeoutMinutes,
+    getBruteForceStatus: getAuthBruteForceStatus,
+    recordLoginFailure: recordAuthLoginFailure,
+    clearBruteForce: clearAuthBruteForceState,
+    syncBruteForceUI: syncBruteForceCountdownUI,
+    recordFailedAdminAttempt,
+    refreshCloudSecurityLogs: refreshCloudFailedAdminLogs,
+    openSecurityLog: openSecurityLogFromAlert,
+    renderRevealableIdHtml: renderRevealableStudentIdHtml,
+    formatDurationLabel,
   };
 
-  window.addEventListener('storage', (ev) => {
-    if (ev.key === LS_LAST_ACTIVITY) {
-      const n = Number(ev.newValue || 0);
-      lastActivityMemMs = Number.isFinite(n) && n > 0 ? n : 0;
-      syncCountdownUI();
-    } else if (ev.key === LS_LOCKED_FLAG || ev.key === LS_LOCK_MINUTES || ev.key === LS_BIO_META) {
-      syncCountdownUI();
-      syncLockOverlayUI();
-      syncBiometricSettingsUI();
-      syncAuthBiometricButtonsUI();
-    }
-  });
+  syncBruteForceCountdownUI();
+  syncSecurityAlertBannersAndLog();
 
-  syncCountdownUI();
-  syncLockOverlayUI();
-  syncBiometricSettingsUI();
-  syncAuthBiometricButtonsUI();
+  if (getBridge()?.isAdmin()) {
+    window.setTimeout(() => {
+      void refreshCloudFailedAdminLogs(false);
+    }, 1200);
+  }
 }

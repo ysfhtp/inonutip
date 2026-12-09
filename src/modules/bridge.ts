@@ -59,6 +59,7 @@ export interface AdminStudentRecord {
   authHash: string;
   name: string;
   maskedId: string;
+  studentId?: string;
   last4: string;
   mbu: string;
   lab: string;
@@ -110,19 +111,6 @@ export interface InonuBridge {
   openAuthModal: () => void;
   logoutSession?: (customToastMsg?: string) => void;
   loginWithStudentId: (studentId: string, adminPassword?: string) => Promise<{ ok: boolean; needAdminPassword?: boolean; error?: string }>;
-  loginWithVerifiedBiometric?: (opts: {
-    studentHash: string;
-    role: 'admin' | 'program-admin';
-    writeSecret: string;
-    programAdminPwdSig?: string;
-    fallbackMeta?: {
-      last4: string;
-      name: string;
-      group: string;
-      prog: 'tr' | 'en';
-      cloudKey: string;
-    };
-  }) => Promise<boolean>;
   isAdmin: () => boolean;
   isProgramAdmin?: () => boolean;
   getProgramAdminLockedProg?: () => '' | 'tr' | 'en';
@@ -147,6 +135,7 @@ export interface InonuBridge {
   refreshInfoView?: () => void;
   refreshAdminStudents?: () => void;
   getAdminStudents?: () => AdminStudentRecord[];
+  resolveFullStudentId?: (opts: { authHash?: string; last4?: string; studentName?: string }) => Promise<string>;
   getEditingStudent?: () => AdminStudentRecord | null;
   getScheduleDays: (prog?: 'tr' | 'en') => BridgeScheduleDay[];
   getAllMaterials: () => BridgeMaterialItem[];

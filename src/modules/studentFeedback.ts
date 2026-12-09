@@ -364,14 +364,19 @@ export function initStudentFeedback(): void {
     }
   };
 
+  const fbBodyEl = overlay.querySelector<HTMLElement>('.fb-body');
+  const fbTabScrollTops: Record<'compose' | 'inbox', number> = { compose: 0, inbox: 0 };
+
   tabSeg.addEventListener('click', (e) => {
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-fb-tab]');
     if (!btn) return;
     const nextTab = btn.getAttribute('data-fb-tab') === 'inbox' ? 'inbox' : 'compose';
     if (nextTab === activeTab) return;
+    if (fbBodyEl) fbTabScrollTops[activeTab] = fbBodyEl.scrollTop;
     activeTab = nextTab;
     getBridge()?.triggerHaptic('selection');
     renderModalUI();
+    if (fbBodyEl) fbBodyEl.scrollTop = fbTabScrollTops[nextTab] || 0;
     const targetPane = nextTab === 'inbox' ? inboxEl : formEl;
     targetPane.classList.remove('sr-pane-enter-left', 'sr-pane-enter-right');
     void targetPane.offsetWidth;
