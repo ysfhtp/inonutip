@@ -8080,15 +8080,13 @@ export function initInonuApp() {
     clearAuthError();
     const authGate = document.getElementById('authGate');
     const authGateCard = document.getElementById('authGateCard');
-    const inp = document.getElementById('authStudentIdInput');
     const closeBtn = document.getElementById('btnCloseAuthModal');
     if (closeBtn) closeBtn.classList.toggle('hidden', isSiteLoginLocked());
+    try { (document.activeElement as HTMLElement | null)?.blur?.(); } catch {}
     setAuthLoginStep('id');
     document.documentElement.classList.add('overflow-hidden');
     document.body.classList.add('overflow-hidden');
-    openAnimatedModal(authGate, authGateCard, () => {
-      if (inp) inp.focus();
-    });
+    openAnimatedModal(authGate, authGateCard);
   }
 
   function closeAuthModal(force = false) {
