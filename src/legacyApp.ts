@@ -17190,7 +17190,7 @@ export function initInonuApp() {
           undoType: 'site_lock',
           undoData: { prevVal }
         });
-        void queueAutoPushDataJsonToGitHub(true);
+        void queueAutoPushDataJsonToGitHub(false);
       } catch (err) {
         siteRequireStudentLogin = prevVal;
         siteAccessUpdatedAtMs = prevTs;
@@ -17246,7 +17246,7 @@ export function initInonuApp() {
           undoType: 'pdf_lock',
           undoData: { prevVal }
         });
-        void queueAutoPushDataJsonToGitHub(true);
+        void queueAutoPushDataJsonToGitHub(false);
       } catch (err) {
         siteRequireLoginForPdf = prevVal;
         siteAccessUpdatedAtMs = prevTs;

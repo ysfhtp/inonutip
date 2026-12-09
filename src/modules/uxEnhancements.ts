@@ -8,6 +8,8 @@ interface AdminShortcutDef {
   id: string;
   labelTr: string;
   labelEn: string;
+  subTr: string;
+  subEn: string;
   tone: 'rose' | 'amber' | 'emerald' | 'accent';
   tabKey?: string;
   subTab?: string;
@@ -15,11 +17,18 @@ interface AdminShortcutDef {
   iconSvg: string;
 }
 
+const UNLOCK_ICON_SVG =
+  '<path stroke-linecap="round" stroke-linejoin="round" d="M8 11V7a4 4 0 118 0m-4 8v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2z"/>';
+const LOCK_ICON_SVG =
+  '<path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>';
+
 const ADMIN_SHORTCUT_CATALOG: AdminShortcutDef[] = [
   {
     id: 'cancel-today',
     labelTr: 'Bugün İptal',
     labelEn: 'Cancel Today',
+    subTr: 'Hızlı iptal et',
+    subEn: 'Quick cancel',
     tone: 'rose',
     tabKey: 'cancellations',
     nativeBtnId: 'btnAdminQuickCancelToday',
@@ -29,7 +38,9 @@ const ADMIN_SHORTCUT_CATALOG: AdminShortcutDef[] = [
     id: 'urgent-ann',
     labelTr: 'Acil Duyuru',
     labelEn: 'Urgent Notice',
-    tone: 'amber',
+    subTr: 'Hemen yayınla',
+    subEn: 'Publish now',
+    tone: 'accent',
     tabKey: 'announcements',
     nativeBtnId: 'btnAdminQuickUrgentAnn',
     iconSvg: '<path stroke-linecap="round" stroke-linejoin="round" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z"/>',
@@ -38,15 +49,19 @@ const ADMIN_SHORTCUT_CATALOG: AdminShortcutDef[] = [
     id: 'site-lock',
     labelTr: 'Site Kilidi',
     labelEn: 'Site Lock',
+    subTr: 'Herkese Açık',
+    subEn: 'Public',
     tone: 'emerald',
     tabKey: 'settings',
     nativeBtnId: 'btnAdminQuickSiteLock',
-    iconSvg: '<path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>',
+    iconSvg: UNLOCK_ICON_SVG,
   },
   {
     id: 'sessions',
     labelTr: 'Aktif Oturumlar',
     labelEn: 'Live Sessions',
+    subTr: 'Canlı izle',
+    subEn: 'Monitor live',
     tone: 'emerald',
     tabKey: 'sessions',
     iconSvg: '<path stroke-linecap="round" stroke-linejoin="round" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/>',
@@ -55,6 +70,8 @@ const ADMIN_SHORTCUT_CATALOG: AdminShortcutDef[] = [
     id: 'materials',
     labelTr: "Ders PDF'leri",
     labelEn: 'Lesson PDFs',
+    subTr: 'Arşiv & yükle',
+    subEn: 'Upload & manage',
     tone: 'accent',
     tabKey: 'materials',
     iconSvg: '<path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/>',
@@ -63,6 +80,8 @@ const ADMIN_SHORTCUT_CATALOG: AdminShortcutDef[] = [
     id: 'add-student',
     labelTr: 'Öğrenci Ekle',
     labelEn: 'Add Student',
+    subTr: 'Yeni kayıt',
+    subEn: 'Register new',
     tone: 'accent',
     tabKey: 'students',
     subTab: 'add',
@@ -72,6 +91,8 @@ const ADMIN_SHORTCUT_CATALOG: AdminShortcutDef[] = [
     id: 'overrides',
     labelTr: 'Saat / Amfi',
     labelEn: 'Time / Hall',
+    subTr: 'Değişiklik yap',
+    subEn: 'Override slot',
     tone: 'amber',
     tabKey: 'extras-overrides',
     iconSvg: '<path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>',
@@ -80,6 +101,8 @@ const ADMIN_SHORTCUT_CATALOG: AdminShortcutDef[] = [
     id: 'extra-lessons',
     labelTr: 'Ek / Telafi',
     labelEn: 'Extra Class',
+    subTr: 'Ders ekle',
+    subEn: 'Add make-up',
     tone: 'emerald',
     tabKey: 'extras-extra-lessons',
     iconSvg: '<path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>',
@@ -88,6 +111,8 @@ const ADMIN_SHORTCUT_CATALOG: AdminShortcutDef[] = [
     id: 'polls',
     labelTr: 'Canlı Anket',
     labelEn: 'Live Poll',
+    subTr: 'Oylama başlat',
+    subEn: 'Start poll',
     tone: 'accent',
     tabKey: 'extras-polls',
     iconSvg: '<path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>',
@@ -96,6 +121,8 @@ const ADMIN_SHORTCUT_CATALOG: AdminShortcutDef[] = [
     id: 'feedback',
     labelTr: 'Temsilciye İlet',
     labelEn: 'Feedback',
+    subTr: 'Mesajları gör',
+    subEn: 'View messages',
     tone: 'accent',
     tabKey: 'extras-feedback',
     iconSvg: '<path stroke-linecap="round" stroke-linejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/>',
@@ -104,6 +131,8 @@ const ADMIN_SHORTCUT_CATALOG: AdminShortcutDef[] = [
     id: 'exams',
     labelTr: 'Sınav Sayacı',
     labelEn: 'Exam Counter',
+    subTr: 'Tarih ekle',
+    subEn: 'Add countdown',
     tone: 'rose',
     tabKey: 'exams',
     iconSvg: '<path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>',
@@ -112,6 +141,8 @@ const ADMIN_SHORTCUT_CATALOG: AdminShortcutDef[] = [
     id: 'quota',
     labelTr: 'Kota & Hata',
     labelEn: 'Quota & Logs',
+    subTr: 'Sistem durumu',
+    subEn: 'System status',
     tone: 'amber',
     tabKey: 'quota',
     iconSvg: '<path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>',
@@ -167,7 +198,9 @@ function initAdminCustomQuickShortcuts(): void {
   if (!nativeGrid || nativeGrid.dataset.customShortcutsInit === '1') return;
   nativeGrid.dataset.customShortcutsInit = '1';
 
-  // Keep native 3 buttons hidden in DOM so existing lock status / handlers stay 100% functional
+  // Hide native heading & native 3 buttons so there is only ONE heading while keeping native handlers intact
+  const nativeHeading = document.getElementById('lblAdminQuickActions');
+  if (nativeHeading) nativeHeading.classList.add('hidden');
   nativeGrid.classList.add('hidden');
 
   const wrapper = document.createElement('div');
@@ -175,7 +208,7 @@ function initAdminCustomQuickShortcuts(): void {
   wrapper.className = 'space-y-2';
   wrapper.innerHTML = `
     <div class="flex items-center justify-between gap-2 px-1">
-      <span id="lblAdminQuickShortcutsHeading" class="text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Hızlı Kısayollar</span>
+      <span id="lblAdminQuickShortcutsHeading" class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Hızlı İşlemler</span>
       <button id="btnAdminEditQuickShortcuts" type="button" class="ios-press px-2.5 py-0.5 rounded-full ios-pill-control text-[10.5px] font-bold text-blue-600 dark:text-blue-400 transition">Düzenle</button>
     </div>
     <div id="adminCustomShortcutsGrid" class="grid grid-cols-3 gap-2"></div>
@@ -195,12 +228,14 @@ function initAdminCustomQuickShortcuts(): void {
 
   let selectedIds = readSavedShortcutIds();
   let pickerOpen = false;
+  let animateLockOnNextRender = false;
 
   const canUseShortcut = (def: AdminShortcutDef): boolean => {
     const bridge = getBridge();
     if (!bridge) return true;
     const sess = bridge.getSession();
     if (!sess || sess.isAdmin) return true;
+    if (def.id === 'site-lock') return Boolean(sess.isAdmin);
     if (!def.tabKey) return true;
     if (typeof bridge.canAccessAdminTab === 'function') {
       return bridge.canAccessAdminTab(def.tabKey);
@@ -209,10 +244,22 @@ function initAdminCustomQuickShortcuts(): void {
   };
 
   const getToneIconCls = (tone: AdminShortcutDef['tone']): string => {
-    if (tone === 'rose') return 'bg-rose-500/15 text-rose-600 dark:text-rose-400';
-    if (tone === 'amber') return 'bg-amber-500/15 text-amber-600 dark:text-amber-400';
-    if (tone === 'emerald') return 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400';
+    if (tone === 'rose') return 'vibrant-icon-badge vibrant-tone-rose';
+    if (tone === 'amber') return 'vibrant-icon-badge vibrant-tone-amber';
+    if (tone === 'emerald') return 'vibrant-icon-badge vibrant-tone-emerald';
     return 'bg-blue-500/15 text-blue-600 dark:text-blue-400';
+  };
+
+  const getSiteLockLiveStatus = (isEn: boolean) => {
+    const nativeLockIcon = document.getElementById('iconAdminQuickLock');
+    const nativeStateEl = document.getElementById('lblAdminQuickLockState');
+    const isLocked = nativeLockIcon
+      ? !nativeLockIcon.classList.contains('hidden')
+      : Boolean(getBridge()?.isSiteLocked());
+    const stateText =
+      nativeStateEl?.textContent?.trim() ||
+      (isLocked ? (isEn ? 'Login Only' : 'Giriş Kilitli') : (isEn ? 'Public' : 'Herkese Açık'));
+    return { isLocked, stateText };
   };
 
   const renderGrid = () => {
@@ -221,36 +268,45 @@ function initAdminCustomQuickShortcuts(): void {
     const isEn = getLangIsEn();
     const headingEl = document.getElementById('lblAdminQuickShortcutsHeading');
     const editBtn = document.getElementById('btnAdminEditQuickShortcuts');
-    if (headingEl) headingEl.textContent = isEn ? 'Quick Shortcuts' : 'Hızlı Kısayollar';
+    if (headingEl) headingEl.textContent = isEn ? 'Quick Actions' : 'Hızlı İşlemler';
     if (editBtn) editBtn.textContent = pickerOpen ? (isEn ? 'Done' : 'Kapat') : (isEn ? 'Customize' : 'Düzenle');
 
-    const lockText = document.getElementById('adminQuickLockLabel')?.textContent?.trim() || '';
-    const isLockedNow = Boolean(getBridge()?.isSiteLocked());
+    const { isLocked, stateText } = getSiteLockLiveStatus(isEn);
+    const playLockAnim = animateLockOnNextRender;
+    animateLockOnNextRender = false;
 
     gridEl.innerHTML = selectedIds
       .map((id) => {
         const def = ADMIN_SHORTCUT_CATALOG.find((c) => c.id === id);
         if (!def) return '';
         const allowed = canUseShortcut(def);
-        const label =
-          def.id === 'site-lock' && lockText
-            ? lockText
-            : isEn
-              ? def.labelEn
-              : def.labelTr;
-        const iconToneCls =
-          def.id === 'site-lock'
-            ? isLockedNow
-              ? 'bg-rose-500/18 text-rose-600 dark:text-rose-400'
-              : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-            : getToneIconCls(def.tone);
+        const isSiteLock = def.id === 'site-lock';
+        const title = isEn ? def.labelEn : def.labelTr;
+        const subText = isSiteLock ? stateText : isEn ? def.subEn : def.subTr;
+        const subCls = isSiteLock
+          ? isLocked
+            ? 'font-semibold text-amber-600 dark:text-amber-300'
+            : 'font-semibold text-emerald-600 dark:text-emerald-400'
+          : 'font-medium text-slate-500 dark:text-slate-400';
+        const iconToneCls = isSiteLock
+          ? isLocked
+            ? 'vibrant-icon-badge vibrant-tone-amber'
+            : 'vibrant-icon-badge vibrant-tone-emerald'
+          : getToneIconCls(def.tone);
+        const iconPath = isSiteLock ? (isLocked ? LOCK_ICON_SVG : UNLOCK_ICON_SVG) : def.iconSvg;
+        const lockAnimBadgeCls = isSiteLock && playLockAnim ? 'admin-lock-badge-pop' : '';
+        const lockAnimSvgCls = isSiteLock && playLockAnim ? 'admin-lock-svg-pop' : '';
+
         return `
           <button type="button" data-custom-shortcut-id="${escapeHtml(def.id)}" ${allowed ? '' : 'disabled'}
-            class="ios-press ios-pill-control rounded-2xl p-2.5 flex flex-col items-center justify-center gap-1.5 text-center transition hover:bg-slate-500/12 ${allowed ? '' : 'opacity-40 pointer-events-none'}">
-            <span class="w-8 h-8 rounded-xl ${iconToneCls} flex items-center justify-center">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">${def.iconSvg}</svg>
+            class="admin-quick-tile admin-glass-section p-3 flex flex-col items-start gap-2 text-left ${allowed ? '' : 'opacity-40 pointer-events-none'}">
+            <span class="w-8 h-8 rounded-xl ${iconToneCls} ${lockAnimBadgeCls} flex items-center justify-center shrink-0 transition-colors">
+              <svg class="w-4 h-4 ${lockAnimSvgCls}" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">${iconPath}</svg>
             </span>
-            <span class="text-[11px] font-bold text-slate-800 dark:text-slate-100 leading-tight truncate max-w-full">${escapeHtml(label)}</span>
+            <div class="min-w-0 w-full">
+              <span class="block text-xs font-bold text-slate-900 dark:text-white leading-tight truncate">${escapeHtml(title)}</span>
+              <span class="block text-[10.5px] ${subCls} truncate mt-0.5">${escapeHtml(subText)}</span>
+            </div>
           </button>
         `;
       })
@@ -344,8 +400,12 @@ function initAdminCustomQuickShortcuts(): void {
     if (def.nativeBtnId) {
       const nativeBtn = document.getElementById(def.nativeBtnId) as HTMLButtonElement | null;
       if (nativeBtn) {
+        if (def.id === 'site-lock') {
+          animateLockOnNextRender = true;
+        }
         nativeBtn.click();
-        setTimeout(renderGrid, 220);
+        renderGrid();
+        setTimeout(renderGrid, 180);
         return;
       }
     }
@@ -364,11 +424,15 @@ function initAdminCustomQuickShortcuts(): void {
     }
   });
 
-  // Sync lock label changes from native hidden tile
-  const lockLbl = document.getElementById('adminQuickLockLabel');
-  if (lockLbl) {
-    const obs = new MutationObserver(() => renderGrid());
-    obs.observe(lockLbl, { childList: true, characterData: true, subtree: true });
+  // Sync lock state & icon changes from native hidden tile (#lblAdminQuickLockState & #adminQuickLockIconWrap)
+  const lockStateEl = document.getElementById('lblAdminQuickLockState');
+  const lockIconWrapEl = document.getElementById('adminQuickLockIconWrap');
+  const obs = new MutationObserver(() => renderGrid());
+  if (lockStateEl) {
+    obs.observe(lockStateEl, { childList: true, characterData: true, subtree: true, attributes: true });
+  }
+  if (lockIconWrapEl) {
+    obs.observe(lockIconWrapEl, { attributes: true, subtree: true });
   }
   window.addEventListener('inonu-ui-sync', renderGrid);
   renderGrid();

@@ -3964,6 +3964,36 @@ button[aria-expanded="true"] .analytics-chevron {
   transform: translate3d(-50%, -10px, 0) scale(0.9);
 }
 
-
-
-
+/* ==================== ADMIN QUICK SHORTCUT SITE LOCK TOGGLE ANIMATION ==================== */
+.admin-lock-badge-pop {
+  animation: adminLockBadgePop 0.42s cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+.admin-lock-svg-pop {
+  animation: adminLockSvgSwing 0.46s cubic-bezier(0.32, 0.72, 0, 1) both;
+  transform-origin: center 65%;
+}
+@keyframes adminLockBadgePop {
+  0% {
+    transform: scale(0.86);
+  }
+  45% {
+    transform: scale(1.14);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes adminLockSvgSwing {
+  0% {
+    transform: scale(0.78) rotate(-14deg);
+  }
+  45% {
+    transform: scale(1.16) rotate(10deg);
+  }
+  75% {
+    transform: scale(0.96) rotate(-4deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}

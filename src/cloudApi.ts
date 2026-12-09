@@ -1611,11 +1611,22 @@ export async function updateAdminPassword(
 
 // ==================== SITE ACCESS SETTINGS ====================
 export async function loadSiteAccessSettings(): Promise<SiteAccessSettings> {
+  const savedLocal = readStaticJson<Partial<SiteAccessSettings>>('access', {});
+  let bestRequire = savedLocal.requireStudentLogin === true;
+  let bestPdfRequire = savedLocal.requireLoginForPdf !== false;
+  let bestTs = Number(savedLocal.updatedAtMs) || 0;
+
+  const cfAccess = getCachedCloudSnapshot()?.bundle?.config?.access;
+  if (cfAccess && typeof cfAccess === 'object') {
+    const cfTs = Number(cfAccess.updatedAtMs) || 0;
+    if (cfTs >= bestTs) {
+      bestRequire = Boolean(cfAccess.requireStudentLogin);
+      bestPdfRequire = cfAccess.requireLoginForPdf !== false;
+      bestTs = cfTs;
+    }
+  }
+
   if (await isApiBackendOnline()) {
-    const savedLocal = readStaticJson<Partial<SiteAccessSettings>>('access', {});
-    let bestRequire = savedLocal.requireStudentLogin === true;
-    let bestPdfRequire = savedLocal.requireLoginForPdf !== false;
-    let bestTs = Number(savedLocal.updatedAtMs) || 0;
     try {
       const resp = await fetch('/api/access', { cache: 'no-store' });
       if (resp.ok) {
@@ -1644,12 +1655,29 @@ export async function loadSiteAccessSettings(): Promise<SiteAccessSettings> {
   }
 
   await syncStaticStoreFromDataJson();
-  const savedLocal = readStaticJson<Partial<SiteAccessSettings>>('access', {});
-  return {
-    requireStudentLogin: savedLocal.requireStudentLogin === true,
-    requireLoginForPdf: savedLocal.requireLoginForPdf !== false,
-    updatedAtMs: Number(savedLocal.updatedAtMs) || 0,
+  const afterSyncLocal = readStaticJson<Partial<SiteAccessSettings>>('access', {});
+  const syncTs = Number(afterSyncLocal.updatedAtMs) || 0;
+  if (syncTs > bestTs) {
+    bestRequire = afterSyncLocal.requireStudentLogin === true;
+    bestPdfRequire = afterSyncLocal.requireLoginForPdf !== false;
+    bestTs = syncTs;
+  }
+  const latestCfAccess = getCachedCloudSnapshot()?.bundle?.config?.access;
+  if (latestCfAccess && typeof latestCfAccess === 'object') {
+    const cfTs = Number(latestCfAccess.updatedAtMs) || 0;
+    if (cfTs >= bestTs) {
+      bestRequire = Boolean(latestCfAccess.requireStudentLogin);
+      bestPdfRequire = latestCfAccess.requireLoginForPdf !== false;
+      bestTs = cfTs;
+    }
+  }
+  const finalResult: SiteAccessSettings = {
+    requireStudentLogin: bestRequire,
+    requireLoginForPdf: bestPdfRequire,
+    updatedAtMs: bestTs,
   };
+  writeStaticJson('access', finalResult);
+  return finalResult;
 }
 
 export function subscribeSiteAccessSettings(onChange: (settings: SiteAccessSettings) => void): Unsubscribe {
@@ -1674,8 +1702,12 @@ export function subscribeSiteAccessSettings(onChange: (settings: SiteAccessSetti
 
   try {
     const fbUnsub = subscribeFirebaseSiteAccess((settings) => {
-      writeStaticJson('access', settings);
-      onChange(settings);
+      const curLocal = readStaticJson<Partial<SiteAccessSettings>>('access', {});
+      const curTs = Number(curLocal.updatedAtMs) || 0;
+      if ((Number(settings.updatedAtMs) || 0) >= curTs) {
+        writeStaticJson('access', settings);
+        onChange(settings);
+      }
     });
     unsubs.push(fbUnsub);
   } catch {}
@@ -1704,10 +1736,11 @@ export async function saveSiteAccessSettings(
     updatedAtMs: now,
   };
 
-  void saveFirebaseSiteAccess(targetLocked, now, targetPdfLocked);
+  const secret = resolveAdminWriteSecret(adminSecret);
+  if (secret) setCloudWriteSecret(secret);
+  const cfSaved = await saveFirebaseSiteAccess(targetLocked, now, targetPdfLocked);
 
   if (await isApiBackendOnline()) {
-    const secret = resolveAdminWriteSecret(adminSecret);
     const resp = await fetch('/api/access', {
       method: 'PUT',
       headers: {
@@ -1720,17 +1753,19 @@ export async function saveSiteAccessSettings(
         updatedAtMs: now,
       }),
     });
-    if (!resp.ok) {
+    if (!resp.ok && !cfSaved) {
       throw new Error('ACCESS_SAVE_FAILED');
     }
-    const json = (await resp.json().catch(() => ({}))) as {
-      requireStudentLogin?: boolean;
-      requireLoginForPdf?: boolean;
-      updatedAtMs?: number;
-    };
-    next.requireStudentLogin = json?.requireStudentLogin === true;
-    next.requireLoginForPdf = json?.requireLoginForPdf !== false;
-    next.updatedAtMs = Math.max(Number(json?.updatedAtMs) || now, now);
+    if (resp.ok) {
+      const json = (await resp.json().catch(() => ({}))) as {
+        requireStudentLogin?: boolean;
+        requireLoginForPdf?: boolean;
+        updatedAtMs?: number;
+      };
+      next.requireStudentLogin = json?.requireStudentLogin === true;
+      next.requireLoginForPdf = json?.requireLoginForPdf !== false;
+      next.updatedAtMs = Math.max(Number(json?.updatedAtMs) || now, now);
+    }
   }
 
   writeStaticJson('access', next);
