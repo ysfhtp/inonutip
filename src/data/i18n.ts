@@ -305,13 +305,17 @@ export const I18N = {
       'medical-blue': 'Klinik Mavi',
       'surgical-navy': 'Derin Lacivert',
       'biochem-mint': 'Zümrüt Yeşili',
-      'anatomy-crimson': 'Akademik Bordo'
+      'anatomy-crimson': 'Akademik Bordo',
+      'royal-violet': 'Kraliyet Moru',
+      'sakura-pink': 'Kiraz Pembesi'
     },
     paletteDescs: {
       'medical-blue': 'Ferah klinik mavi ve yumuşak zümrüt geçişi',
       'surgical-navy': 'Doygun kobalt ve okyanus laciverti tonları',
       'biochem-mint': 'Yumuşak adaçayı yeşili ve berrak turkuaz',
-      'anatomy-crimson': 'Sıcak yakut kırmızısı ve gül vurguları'
+      'anatomy-crimson': 'Sıcak yakut kırmızısı ve gül vurguları',
+      'royal-violet': 'Zarif ametist moru ve yumuşak lavanta geçişi',
+      'sakura-pink': 'Canlı pembe ve yumuşak şakayık tonları'
     },
     paletteChangedToast: (name) => `${name} paleti uygulandı`,
     settingsTitle: 'Ayarlar',
@@ -635,13 +639,17 @@ export const I18N = {
       'medical-blue': 'Clinical Blue',
       'surgical-navy': 'Deep Navy',
       'biochem-mint': 'Emerald Mint',
-      'anatomy-crimson': 'Academic Crimson'
+      'anatomy-crimson': 'Academic Crimson',
+      'royal-violet': 'Royal Violet',
+      'sakura-pink': 'Sakura Pink'
     },
     paletteDescs: {
       'medical-blue': 'Crisp clinical blue with gentle emerald accents',
       'surgical-navy': 'Rich cobalt and deep ocean navy tones',
       'biochem-mint': 'Fresh mint green with clear turquoise highlights',
-      'anatomy-crimson': 'Warm crimson ruby and subtle rose accents'
+      'anatomy-crimson': 'Warm crimson ruby and subtle rose accents',
+      'royal-violet': 'Rich amethyst purple with soft lavender highlights',
+      'sakura-pink': 'Vibrant pink with soft peony rose highlights'
     },
     paletteChangedToast: (name) => `${name} palette applied`,
     settingsTitle: 'Settings',

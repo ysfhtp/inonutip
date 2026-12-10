@@ -33,7 +33,14 @@
         var savedPalette = 'medical-blue';
         if (savedPaletteRaw) {
           var parsedPal = JSON.parse(savedPaletteRaw);
-          if (parsedPal === 'surgical-navy' || parsedPal === 'biochem-mint' || parsedPal === 'anatomy-crimson' || parsedPal === 'medical-blue') {
+          if (
+            parsedPal === 'surgical-navy' ||
+            parsedPal === 'biochem-mint' ||
+            parsedPal === 'anatomy-crimson' ||
+            parsedPal === 'royal-violet' ||
+            parsedPal === 'sakura-pink' ||
+            parsedPal === 'medical-blue'
+          ) {
             savedPalette = parsedPal;
           }
         }
@@ -67,7 +74,9 @@
           'medical-blue': { dark: '#07152e', light: '#e7effd' },
           'surgical-navy': { dark: '#050d24', light: '#e4ecfb' },
           'biochem-mint': { dark: '#041b18', light: '#e2f5f1' },
-          'anatomy-crimson': { dark: '#1f060e', light: '#fbe8ec' }
+          'anatomy-crimson': { dark: '#1f060e', light: '#fbe8ec' },
+          'royal-violet': { dark: '#140928', light: '#eee8fd' },
+          'sakura-pink': { dark: '#210615', light: '#fce7f3' }
         };
         var palSet = paletteBootColors[savedPalette] || paletteBootColors['medical-blue'];
         var color = isDark ? palSet.dark : palSet.light;
@@ -250,41 +259,86 @@
         </div>
       </div>
 
-      <!-- 2. Tema Rengi -->
-      <div class="space-y-1.5">
-        <p id="lblSettingsPalette" class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 px-0.5">Tema Rengi</p>
-        <div class="grid grid-cols-2 gap-2">
-          <button type="button" data-palette-choice="medical-blue" class="palette-card ios-pill-control rounded-2xl min-h-[46px] px-2.5 min-[360px]:px-3 py-2 flex items-center justify-between gap-2 text-left border border-transparent">
-            <div class="flex items-center gap-2 min-w-0">
-              <span class="w-4 h-4 rounded-full shrink-0 shadow-xs ring-1 ring-white/50" style="background: linear-gradient(135deg, #2563eb 0%, #60a5fa 100%);"></span>
-              <span id="palMenuNameMedicalBlue" class="text-[11.5px] min-[390px]:text-xs font-semibold leading-tight text-slate-900 dark:text-white">Klinik Mavi</span>
+      <!-- 2. Tema Rengi (Derli Toplu Açılır Seçici) -->
+      <div class="space-y-0">
+        <button id="btnSettingsPaletteToggle" type="button" aria-expanded="false" aria-controls="settingsPaletteAccordion" class="ios-press settings-palette-toggle w-full ios-pill-control rounded-2xl px-3 py-2.5 flex items-center justify-between gap-2.5 text-left transition">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span id="settingsPaletteActiveSwatch" class="w-8 h-8 rounded-2xl shrink-0 shadow-xs ring-1 ring-white/50 flex items-center justify-center" style="background: linear-gradient(135deg, #2563eb 0%, #60a5fa 100%);">
+              <svg class="w-4 h-4 text-white drop-shadow-xs" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01"></path>
+              </svg>
+            </span>
+            <div class="min-w-0">
+              <p id="lblSettingsPalette" class="text-xs font-bold text-slate-900 dark:text-white leading-tight truncate">Tema Rengi</p>
+              <p id="settingsPaletteActiveName" class="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate mt-0.5">Klinik Mavi</p>
             </div>
-            <span class="palette-check w-4 h-4 rounded-full bg-blue-600 text-white text-[9px] font-bold flex items-center justify-center opacity-0 transition-opacity shrink-0">✓</span>
-          </button>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <div class="settings-palette-dots" aria-hidden="true">
+              <span style="background: #2563eb;"></span>
+              <span style="background: #0d9488;"></span>
+              <span style="background: #e11d48;"></span>
+              <span style="background: #7c3aed;"></span>
+              <span style="background: #db2777;"></span>
+            </div>
+            <svg class="settings-palette-chevron w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"></path>
+            </svg>
+          </div>
+        </button>
 
-          <button type="button" data-palette-choice="surgical-navy" class="palette-card ios-pill-control rounded-2xl min-h-[46px] px-2.5 min-[360px]:px-3 py-2 flex items-center justify-between gap-2 text-left border border-transparent">
-            <div class="flex items-center gap-2 min-w-0">
-              <span class="w-4 h-4 rounded-full shrink-0 shadow-xs ring-1 ring-white/50" style="background: linear-gradient(135deg, #1e3a8a 0%, #3b82f6 100%);"></span>
-              <span id="palMenuNameSurgicalNavy" class="text-[11.5px] min-[390px]:text-xs font-semibold leading-tight text-slate-900 dark:text-white">Derin Lacivert</span>
-            </div>
-            <span class="palette-check w-4 h-4 rounded-full bg-blue-600 text-white text-[9px] font-bold flex items-center justify-center opacity-0 transition-opacity shrink-0">✓</span>
-          </button>
+        <div id="settingsPaletteAccordion" class="settings-palette-accordion">
+          <div class="settings-palette-accordion-inner">
+            <div class="grid grid-cols-2 gap-2 pt-2">
+              <button type="button" data-palette-choice="medical-blue" class="palette-card ios-pill-control rounded-2xl min-h-[44px] px-2.5 min-[360px]:px-3 py-2 flex items-center justify-between gap-2 text-left border border-transparent">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="w-4 h-4 rounded-full shrink-0 shadow-xs ring-1 ring-white/50" style="background: linear-gradient(135deg, #2563eb 0%, #60a5fa 100%);"></span>
+                  <span id="palMenuNameMedicalBlue" class="text-[11.5px] min-[390px]:text-xs font-semibold leading-tight text-slate-900 dark:text-white truncate">Klinik Mavi</span>
+                </div>
+                <span class="palette-check w-4 h-4 rounded-full bg-blue-600 text-white text-[9px] font-bold flex items-center justify-center opacity-0 transition-opacity shrink-0">✓</span>
+              </button>
 
-          <button type="button" data-palette-choice="biochem-mint" class="palette-card ios-pill-control rounded-2xl min-h-[46px] px-2.5 min-[360px]:px-3 py-2 flex items-center justify-between gap-2 text-left border border-transparent">
-            <div class="flex items-center gap-2 min-w-0">
-              <span class="w-4 h-4 rounded-full shrink-0 shadow-xs ring-1 ring-white/50" style="background: linear-gradient(135deg, #0d9488 0%, #34d399 100%);"></span>
-              <span id="palMenuNameBiochemMint" class="text-[11.5px] min-[390px]:text-xs font-semibold leading-tight text-slate-900 dark:text-white">Zümrüt Yeşili</span>
-            </div>
-            <span class="palette-check w-4 h-4 rounded-full bg-blue-600 text-white text-[9px] font-bold flex items-center justify-center opacity-0 transition-opacity shrink-0">✓</span>
-          </button>
+              <button type="button" data-palette-choice="surgical-navy" class="palette-card ios-pill-control rounded-2xl min-h-[44px] px-2.5 min-[360px]:px-3 py-2 flex items-center justify-between gap-2 text-left border border-transparent">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="w-4 h-4 rounded-full shrink-0 shadow-xs ring-1 ring-white/50" style="background: linear-gradient(135deg, #1e3a8a 0%, #3b82f6 100%);"></span>
+                  <span id="palMenuNameSurgicalNavy" class="text-[11.5px] min-[390px]:text-xs font-semibold leading-tight text-slate-900 dark:text-white truncate">Derin Lacivert</span>
+                </div>
+                <span class="palette-check w-4 h-4 rounded-full bg-blue-600 text-white text-[9px] font-bold flex items-center justify-center opacity-0 transition-opacity shrink-0">✓</span>
+              </button>
 
-          <button type="button" data-palette-choice="anatomy-crimson" class="palette-card ios-pill-control rounded-2xl min-h-[46px] px-2.5 min-[360px]:px-3 py-2 flex items-center justify-between gap-2 text-left border border-transparent">
-            <div class="flex items-center gap-2 min-w-0">
-              <span class="w-4 h-4 rounded-full shrink-0 shadow-xs ring-1 ring-white/50" style="background: linear-gradient(135deg, #9f1239 0%, #fb7185 100%);"></span>
-              <span id="palMenuNameAnatomyCrimson" class="text-[11.5px] min-[390px]:text-xs font-semibold leading-tight text-slate-900 dark:text-white">Akademik Bordo</span>
+              <button type="button" data-palette-choice="biochem-mint" class="palette-card ios-pill-control rounded-2xl min-h-[44px] px-2.5 min-[360px]:px-3 py-2 flex items-center justify-between gap-2 text-left border border-transparent">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="w-4 h-4 rounded-full shrink-0 shadow-xs ring-1 ring-white/50" style="background: linear-gradient(135deg, #0d9488 0%, #34d399 100%);"></span>
+                  <span id="palMenuNameBiochemMint" class="text-[11.5px] min-[390px]:text-xs font-semibold leading-tight text-slate-900 dark:text-white truncate">Zümrüt Yeşili</span>
+                </div>
+                <span class="palette-check w-4 h-4 rounded-full bg-blue-600 text-white text-[9px] font-bold flex items-center justify-center opacity-0 transition-opacity shrink-0">✓</span>
+              </button>
+
+              <button type="button" data-palette-choice="anatomy-crimson" class="palette-card ios-pill-control rounded-2xl min-h-[44px] px-2.5 min-[360px]:px-3 py-2 flex items-center justify-between gap-2 text-left border border-transparent">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="w-4 h-4 rounded-full shrink-0 shadow-xs ring-1 ring-white/50" style="background: linear-gradient(135deg, #9f1239 0%, #fb7185 100%);"></span>
+                  <span id="palMenuNameAnatomyCrimson" class="text-[11.5px] min-[390px]:text-xs font-semibold leading-tight text-slate-900 dark:text-white truncate">Akademik Bordo</span>
+                </div>
+                <span class="palette-check w-4 h-4 rounded-full bg-blue-600 text-white text-[9px] font-bold flex items-center justify-center opacity-0 transition-opacity shrink-0">✓</span>
+              </button>
+
+              <button type="button" data-palette-choice="royal-violet" class="palette-card ios-pill-control rounded-2xl min-h-[44px] px-2.5 min-[360px]:px-3 py-2 flex items-center justify-between gap-2 text-left border border-transparent">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="w-4 h-4 rounded-full shrink-0 shadow-xs ring-1 ring-white/50" style="background: linear-gradient(135deg, #7c3aed 0%, #c084fc 100%);"></span>
+                  <span id="palMenuNameRoyalViolet" class="text-[11.5px] min-[390px]:text-xs font-semibold leading-tight text-slate-900 dark:text-white truncate">Kraliyet Moru</span>
+                </div>
+                <span class="palette-check w-4 h-4 rounded-full bg-blue-600 text-white text-[9px] font-bold flex items-center justify-center opacity-0 transition-opacity shrink-0">✓</span>
+              </button>
+
+              <button type="button" data-palette-choice="sakura-pink" class="palette-card ios-pill-control rounded-2xl min-h-[44px] px-2.5 min-[360px]:px-3 py-2 flex items-center justify-between gap-2 text-left border border-transparent">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="w-4 h-4 rounded-full shrink-0 shadow-xs ring-1 ring-white/50" style="background: linear-gradient(135deg, #db2777 0%, #f472b6 100%);"></span>
+                  <span id="palMenuNameSakuraPink" class="text-[11.5px] min-[390px]:text-xs font-semibold leading-tight text-slate-900 dark:text-white truncate">Kiraz Pembesi</span>
+                </div>
+                <span class="palette-check w-4 h-4 rounded-full bg-blue-600 text-white text-[9px] font-bold flex items-center justify-center opacity-0 transition-opacity shrink-0">✓</span>
+              </button>
             </div>
-            <span class="palette-check w-4 h-4 rounded-full bg-blue-600 text-white text-[9px] font-bold flex items-center justify-center opacity-0 transition-opacity shrink-0">✓</span>
-          </button>
+          </div>
         </div>
       </div>
 
@@ -958,7 +1012,7 @@
 
   <!-- Medical Theme & Color Palette Modal -->
   <div id="paletteModal" class="fixed inset-0 z-50 hidden bg-black/40 backdrop-blur-md ios-safe-modal flex items-center justify-center p-3 min-[360px]:p-4">
-    <div id="paletteModalCard" class="ios-glass rounded-3xl max-w-md w-full p-4 min-[360px]:p-5 space-y-3.5 shadow-2xl">
+    <div id="paletteModalCard" class="ios-glass rounded-3xl max-w-md w-full p-4 min-[360px]:p-5 space-y-3.5 shadow-2xl max-h-[88dvh] overflow-y-auto overscroll-contain">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 min-w-0">
           <span class="w-7 h-7 rounded-full flex items-center justify-center shrink-0" style="background: linear-gradient(135deg, var(--palette-accent, #2563eb) 0%, var(--color-blue-400, #60a5fa) 100%);"></span>
@@ -1008,6 +1062,28 @@
             <div class="min-w-0">
               <p id="palNameAnatomyCrimson" class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">Akademik Bordo</p>
               <p id="palDescAnatomyCrimson" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">Sıcak yakut kırmızısı ve gül vurguları</p>
+            </div>
+          </div>
+          <span class="palette-check w-5 h-5 rounded-full bg-blue-600 text-white text-[11px] font-bold flex items-center justify-center opacity-0 transition-opacity">✓</span>
+        </button>
+
+        <button type="button" data-palette-choice="royal-violet" class="palette-card w-full ios-pill-control rounded-2xl p-2.5 flex items-center justify-between gap-3 text-left border border-transparent">
+          <div class="flex items-center gap-3 min-w-0">
+            <span class="w-8 h-8 rounded-xl shrink-0 shadow-sm ring-1 ring-white/40" style="background: linear-gradient(135deg, #7c3aed 0%, #c084fc 100%);"></span>
+            <div class="min-w-0">
+              <p id="palNameRoyalViolet" class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">Kraliyet Moru</p>
+              <p id="palDescRoyalViolet" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">Zarif ametist moru ve yumuşak lavanta geçişi</p>
+            </div>
+          </div>
+          <span class="palette-check w-5 h-5 rounded-full bg-blue-600 text-white text-[11px] font-bold flex items-center justify-center opacity-0 transition-opacity">✓</span>
+        </button>
+
+        <button type="button" data-palette-choice="sakura-pink" class="palette-card w-full ios-pill-control rounded-2xl p-2.5 flex items-center justify-between gap-3 text-left border border-transparent">
+          <div class="flex items-center gap-3 min-w-0">
+            <span class="w-8 h-8 rounded-xl shrink-0 shadow-sm ring-1 ring-white/40" style="background: linear-gradient(135deg, #db2777 0%, #f472b6 100%);"></span>
+            <div class="min-w-0">
+              <p id="palNameSakuraPink" class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">Kiraz Pembesi</p>
+              <p id="palDescSakuraPink" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">Canlı pembe ve yumuşak şakayık tonları</p>
             </div>
           </div>
           <span class="palette-check w-5 h-5 rounded-full bg-blue-600 text-white text-[11px] font-bold flex items-center justify-center opacity-0 transition-opacity">✓</span>

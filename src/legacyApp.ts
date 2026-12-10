@@ -659,7 +659,23 @@ export function initInonuApp() {
     }, 2400);
   }
 
-  const VALID_PALETTES = ['medical-blue', 'surgical-navy', 'biochem-mint', 'anatomy-crimson'];
+  const VALID_PALETTES = [
+    'medical-blue',
+    'surgical-navy',
+    'biochem-mint',
+    'anatomy-crimson',
+    'royal-violet',
+    'sakura-pink',
+  ];
+
+  const PALETTE_SWATCH_GRADIENTS: Record<string, string> = {
+    'medical-blue': 'linear-gradient(135deg, #2563eb 0%, #60a5fa 100%)',
+    'surgical-navy': 'linear-gradient(135deg, #1e3a8a 0%, #3b82f6 100%)',
+    'biochem-mint': 'linear-gradient(135deg, #0d9488 0%, #34d399 100%)',
+    'anatomy-crimson': 'linear-gradient(135deg, #9f1239 0%, #fb7185 100%)',
+    'royal-violet': 'linear-gradient(135deg, #7c3aed 0%, #c084fc 100%)',
+    'sakura-pink': 'linear-gradient(135deg, #db2777 0%, #f472b6 100%)',
+  };
 
   function normalizePaletteKey(raw) {
     return VALID_PALETTES.includes(raw) ? raw : 'medical-blue';
@@ -717,6 +733,32 @@ export function initInonuApp() {
       darkFood: '#180b0b',
       darkScrolled: '#290b16',
       darkWeeklyScrolled: '#2a0b19',
+    },
+    'royal-violet': {
+      lightTop: '#eee8fd',
+      lightWeekly: '#f1e8fe',
+      lightScrolled: '#f5f2fe',
+      lightWeeklyScrolled: '#f6f1fe',
+      darkTop: '#140928',
+      darkWeekly: '#160a2c',
+      darkSearch: '#170a2b',
+      darkInfo: '#130924',
+      darkFood: '#140e16',
+      darkScrolled: '#1c0e36',
+      darkWeeklyScrolled: '#1e0f38',
+    },
+    'sakura-pink': {
+      lightTop: '#fce7f3',
+      lightWeekly: '#fbe7f5',
+      lightScrolled: '#fdf2f8',
+      lightWeeklyScrolled: '#fdf1f8',
+      darkTop: '#210615',
+      darkWeekly: '#230719',
+      darkSearch: '#1f071a',
+      darkInfo: '#1e0614',
+      darkFood: '#190b0f',
+      darkScrolled: '#2b0a1c',
+      darkWeeklyScrolled: '#2d0b20',
     },
   };
 
@@ -963,6 +1005,7 @@ export function initInonuApp() {
 
   function syncPaletteModalUI() {
     const key = normalizePaletteKey(state.palette);
+    const loc = I18N[state.lang];
 
     document.querySelectorAll('[data-palette-choice]').forEach((btn) => {
       const choice = btn.getAttribute('data-palette-choice');
@@ -973,6 +1016,16 @@ export function initInonuApp() {
       const chk = btn.querySelector('.palette-check');
       if (chk) chk.style.opacity = active ? '1' : '0';
     });
+
+    const activeNameEl = document.getElementById('settingsPaletteActiveName');
+    if (activeNameEl) {
+      activeNameEl.textContent = (loc.paletteNames && loc.paletteNames[key]) || key;
+    }
+    const activeSwatchEl = document.getElementById('settingsPaletteActiveSwatch');
+    if (activeSwatchEl) {
+      activeSwatchEl.style.background =
+        PALETTE_SWATCH_GRADIENTS[key] || PALETTE_SWATCH_GRADIENTS['medical-blue'];
+    }
   }
 
   function syncSettingsMenuUI(animate = false) {
@@ -1100,6 +1153,18 @@ export function initInonuApp() {
     openAnimatedModal(modal, card, () => syncSettingsMenuUI(false));
   }
 
+  function setSettingsPaletteAccordionOpen(open: boolean) {
+    const toggleBtn = document.getElementById('btnSettingsPaletteToggle');
+    const acc = document.getElementById('settingsPaletteAccordion');
+    if (toggleBtn) {
+      toggleBtn.classList.toggle('is-open', open);
+      toggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+    if (acc) {
+      acc.classList.toggle('is-open', open);
+    }
+  }
+
   function closeSettingsMenu() {
     const modal = document.getElementById('settingsMenuModal');
     const card = document.getElementById('settingsMenuCard');
@@ -1108,6 +1173,7 @@ export function initInonuApp() {
       trigger.classList.remove('is-open');
       trigger.setAttribute('aria-expanded', 'false');
     }
+    setSettingsPaletteAccordionOpen(false);
     closeAnimatedModal(modal, card);
   }
 
@@ -1387,10 +1453,17 @@ export function initInonuApp() {
     setPalTxt('palDescBiochemMint', loc.paletteDescs['biochem-mint']);
     setPalTxt('palNameAnatomyCrimson', loc.paletteNames['anatomy-crimson']);
     setPalTxt('palDescAnatomyCrimson', loc.paletteDescs['anatomy-crimson']);
+    setPalTxt('palNameRoyalViolet', loc.paletteNames['royal-violet']);
+    setPalTxt('palDescRoyalViolet', loc.paletteDescs['royal-violet']);
+    setPalTxt('palNameSakuraPink', loc.paletteNames['sakura-pink']);
+    setPalTxt('palDescSakuraPink', loc.paletteDescs['sakura-pink']);
     setPalTxt('palMenuNameMedicalBlue', loc.paletteNames['medical-blue']);
     setPalTxt('palMenuNameSurgicalNavy', loc.paletteNames['surgical-navy']);
     setPalTxt('palMenuNameBiochemMint', loc.paletteNames['biochem-mint']);
     setPalTxt('palMenuNameAnatomyCrimson', loc.paletteNames['anatomy-crimson']);
+    setPalTxt('palMenuNameRoyalViolet', loc.paletteNames['royal-violet']);
+    setPalTxt('palMenuNameSakuraPink', loc.paletteNames['sakura-pink']);
+    syncPaletteModalUI();
     setPalTxt('settingsMenuTitle', loc.settingsTitle);
     setPalTxt('lblSettingsAppearance', loc.settingsAppearanceLabel);
     setPalTxt('lblAppearanceLight', loc.settingsLight);
@@ -14109,6 +14182,15 @@ export function initInonuApp() {
     if (paletteModalEl) {
       paletteModalEl.addEventListener('click', (e) => {
         if (e.target.id === 'paletteModal') closePaletteModal();
+      });
+    }
+    const btnSettingsPaletteToggle = document.getElementById('btnSettingsPaletteToggle');
+    if (btnSettingsPaletteToggle) {
+      btnSettingsPaletteToggle.addEventListener('click', () => {
+        const acc = document.getElementById('settingsPaletteAccordion');
+        const nextOpen = !acc?.classList.contains('is-open');
+        setSettingsPaletteAccordionOpen(nextOpen);
+        triggerHaptic('selection');
       });
     }
     document.querySelectorAll('[data-palette-choice]').forEach((btn) => {
