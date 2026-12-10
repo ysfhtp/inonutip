@@ -4,6 +4,7 @@ import {
   getFoodRatingForDate,
   getLiveStore,
   getLocalFoodVote,
+  retractFoodRating,
   submitFoodRating,
   subscribeLiveStore,
 } from './liveStore.ts';
@@ -94,7 +95,10 @@ export function initFoodRatings(): void {
 
         <div class="flex items-center justify-between gap-2 pt-1">
           <span data-fr-footer-hint="1" class="text-[11px] font-medium text-slate-500 dark:text-slate-400"></span>
-          <button type="button" data-fr-submit="1" class="ios-press fr-submit-btn"></button>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" data-fr-retract="1" class="ios-press fr-retract-btn hidden"></button>
+            <button type="button" data-fr-submit="1" class="ios-press fr-submit-btn"></button>
+          </div>
         </div>
       </div>
     `;
@@ -127,7 +131,12 @@ export function initFoodRatings(): void {
           ? st.foodDateISO
           : getTodayIsoFallback();
 
-    if (isWeekly || !hasMealForCurrentDay()) {
+    const store = getLiveStore();
+    const isLoggedIn = Boolean(bridge?.getSession());
+    const hiddenByPolicy =
+      store.modules?.foodRatings === false || (Boolean(store.loginOnly?.foodRatings) && !isLoggedIn);
+
+    if (hiddenByPolicy || isWeekly || !hasMealForCurrentDay()) {
       host.classList.add('hidden');
       lastVisible = false;
       animStarsUpTo = 0;
@@ -161,6 +170,7 @@ export function initFoodRatings(): void {
     const avgValEl = host.querySelector<HTMLElement>('[data-fr-avg-val]');
     const starsRowEl = host.querySelector<HTMLElement>('[data-fr-stars-row]');
     const footerHintEl = host.querySelector<HTMLElement>('[data-fr-footer-hint]');
+    const retractBtnEl = host.querySelector<HTMLButtonElement>('[data-fr-retract]');
     const submitBtnEl = host.querySelector<HTMLButtonElement>('[data-fr-submit]');
 
     if (wasHidden && cardEl) {
@@ -230,6 +240,12 @@ export function initFoodRatings(): void {
           : 'Yıldız ve isteğe bağlı etiket seç';
     }
 
+    if (retractBtnEl) {
+      retractBtnEl.classList.toggle('hidden', !savedVote);
+      retractBtnEl.disabled = isSubmitting;
+      retractBtnEl.textContent = isEn ? 'Remove' : 'Puanı geri al';
+    }
+
     if (submitBtnEl) {
       submitBtnEl.disabled = isSubmitting || draftStars < 1;
       submitBtnEl.textContent = savedVote ? (isEn ? 'Update' : 'Güncelle') : isEn ? 'Submit' : 'Puanla';
@@ -260,6 +276,27 @@ export function initFoodRatings(): void {
         else draftTags.add(idx);
         animTagIdx = idx;
         getBridge()?.triggerHaptic('light');
+        render();
+      }
+      return;
+    }
+
+    const retractBtn = t.closest<HTMLButtonElement>('[data-fr-retract]');
+    if (retractBtn && !isSubmitting && getLocalFoodVote(draftDateIso)) {
+      const bridge = getBridge();
+      const isEn = bridge?.getState().lang === 'en';
+      isSubmitting = true;
+      retractBtn.disabled = true;
+      try {
+        const ok = await retractFoodRating(draftDateIso);
+        if (ok) {
+          draftStars = 0;
+          draftTags.clear();
+          bridge?.triggerHaptic('light');
+          bridge?.showToast(isEn ? 'Meal rating removed' : 'Yemek puanın geri alındı');
+        }
+      } finally {
+        isSubmitting = false;
         render();
       }
       return;
@@ -308,5 +345,7 @@ export function initFoodRatings(): void {
   subscribeLiveStore(render);
   window.addEventListener('inonu-ui-sync', render);
   window.addEventListener('inonu-food-menu-sync', render);
+  window.addEventListener('inonu-login-only-changed', render);
+  window.addEventListener('inonu-modules-changed', render);
   render();
 }

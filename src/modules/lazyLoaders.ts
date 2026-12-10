@@ -1,4 +1,5 @@
 import { getBridge } from './bridge.ts';
+import { initKvkkModal } from './kvkkModal.ts';
 import { getLiveStore, subscribeLiveStore } from './liveStore.ts';
 
 let initialized = false;
@@ -206,7 +207,12 @@ function injectLightweightLaunchers(): void {
       </div>
       <button id="btnOpenFeedbackFromInfo" type="button" class="ios-press px-4 py-2 rounded-full vibrant-cta-btn text-xs font-bold shrink-0">Aç</button>
     `;
-    viewInfo.appendChild(fbCard);
+    const kvkkAnchor = document.getElementById('infoKvkkCard');
+    if (kvkkAnchor && kvkkAnchor.parentElement === viewInfo) {
+      viewInfo.insertBefore(fbCard, kvkkAnchor);
+    } else {
+      viewInfo.appendChild(fbCard);
+    }
   }
 
   const syncLightCopy = () => {
@@ -267,13 +273,51 @@ function injectLightweightLaunchers(): void {
         : `Temsilciden ${unread} yeni geri dönüt var`;
     }
   };
-  subscribeLiveStore(syncUnreadFeedbackBadgeLight);
+  const syncFeatureLoginVisibility = () => {
+    const store = getLiveStore();
+    const isLoggedIn = Boolean(getBridge()?.getSession());
+    const locks = store.loginOnly;
+    const mods = store.modules;
+
+    const fbCardEl = document.getElementById('infoFeedbackCard');
+    if (fbCardEl) {
+      const hideFb = mods?.feedback === false || (Boolean(locks?.feedback) && !isLoggedIn);
+      fbCardEl.classList.toggle('hidden', hideFb);
+    }
+
+    const srBtnEl = document.getElementById('btnOpenStudyRooms');
+    if (srBtnEl) {
+      const hideSr = mods?.studyRooms === false || (Boolean(locks?.studyRooms) && !isLoggedIn);
+      srBtnEl.classList.toggle('hidden', hideSr);
+    }
+
+    const pdfBtnEl = document.getElementById('btnOpenPdfArchive');
+    const settingsAllPdfsRow = document.getElementById('settingsAllPdfsRow');
+    const hidePdf = mods?.pdfArchive === false || (Boolean(locks?.pdfArchive) && !isLoggedIn);
+    if (pdfBtnEl) {
+      pdfBtnEl.classList.toggle('hidden', hidePdf);
+    }
+    if (settingsAllPdfsRow) {
+      settingsAllPdfsRow.classList.toggle('hidden', hidePdf);
+    }
+  };
+
+  subscribeLiveStore(() => {
+    syncUnreadFeedbackBadgeLight();
+    syncFeatureLoginVisibility();
+  });
+  window.addEventListener('inonu-ui-sync', syncFeatureLoginVisibility);
+  window.addEventListener('inonu-login-only-changed', syncFeatureLoginVisibility);
+  window.addEventListener('inonu-modules-changed', syncFeatureLoginVisibility);
+  window.addEventListener('inonu-bridge-ready', syncFeatureLoginVisibility);
+  syncFeatureLoginVisibility();
 }
 
 export function initLazyModules(): void {
   if (initialized) return;
   initialized = true;
 
+  initKvkkModal();
   injectLightweightLaunchers();
 
   let pendingAdminTabDetail: { tabKey?: string; dir?: string } | null = null;
@@ -403,7 +447,18 @@ export function initLazyModules(): void {
       if (target.closest('#btnOpenStudyRooms')) {
         e.preventDefault();
         e.stopPropagation();
-        getBridge()?.triggerHaptic('selection');
+        const b = getBridge();
+        if (getLiveStore().loginOnly?.studyRooms && !b?.getSession()) {
+          const isEn = getLang() === 'en';
+          b?.showToast(
+            isEn
+              ? 'Please sign in with your student ID to access Study Rooms.'
+              : 'Çalışma Odaları için öğrenci numaranla giriş yapmalısın.'
+          );
+          b?.openAuthModal();
+          return;
+        }
+        b?.triggerHaptic('selection');
         if (studyRoomsLoaded) {
           window.__INONU_STUDY_ROOMS__?.open();
         } else {
@@ -420,8 +475,19 @@ export function initLazyModules(): void {
       if (target.closest('#btnOpenPdfArchive')) {
         e.preventDefault();
         e.stopPropagation();
+        const b = getBridge();
+        if (getLiveStore().loginOnly?.pdfArchive && !b?.getSession()) {
+          const isEn = getLang() === 'en';
+          b?.showToast(
+            isEn
+              ? 'Please sign in with your student ID to open the PDF Archive.'
+              : 'PDF Arşivini açmak için öğrenci numaranla giriş yapmalısın.'
+          );
+          b?.openAuthModal();
+          return;
+        }
         const origin = target.closest('#btnOpenPdfArchive') as HTMLElement | null;
-        getBridge()?.triggerHaptic('selection');
+        b?.triggerHaptic('selection');
         if (pdfArchiveLoaded) {
           window.__INONU_PDF_ARCHIVE__?.open(origin);
         } else {
@@ -438,7 +504,18 @@ export function initLazyModules(): void {
       if (target.closest('#btnOpenFeedbackFromInfo')) {
         e.preventDefault();
         e.stopPropagation();
-        getBridge()?.triggerHaptic('selection');
+        const b = getBridge();
+        if (getLiveStore().loginOnly?.feedback && !b?.getSession()) {
+          const isEn = getLang() === 'en';
+          b?.showToast(
+            isEn
+              ? 'Please sign in with your student ID to send feedback.'
+              : 'Temsilciye iletmek için öğrenci numaranla giriş yapmalısın.'
+          );
+          b?.openAuthModal();
+          return;
+        }
+        b?.triggerHaptic('selection');
         if (feedbackLoaded) {
           window.__INONU_FEEDBACK__?.open();
         } else {

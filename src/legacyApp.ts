@@ -8508,6 +8508,7 @@ export function initInonuApp() {
         ? 'pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow-md transition-transform duration-200 translate-x-5'
         : 'pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow-md transition-transform duration-200 translate-x-0';
     }
+    window.dispatchEvent(new CustomEvent('inonu-login-only-changed'));
   }
 
   function syncSiteAccessGateUI() {

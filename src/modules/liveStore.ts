@@ -48,6 +48,7 @@ export interface LivePoll {
   counts: number[];
   targetProg: '' | 'tr' | 'en';
   active: boolean;
+  loginOnly?: boolean;
   createdAtMs: number;
   updatedAtMs: number;
 }
@@ -281,6 +282,22 @@ export const DEFAULT_MODULE_TOGGLES: ModuleToggles = {
   scoreCalc: true,
 };
 
+export interface LoginOnlyConfig {
+  polls: boolean;
+  foodRatings: boolean;
+  feedback: boolean;
+  studyRooms: boolean;
+  pdfArchive: boolean;
+}
+
+export const DEFAULT_LOGIN_ONLY_CONFIG: LoginOnlyConfig = {
+  polls: false,
+  foodRatings: false,
+  feedback: false,
+  studyRooms: false,
+  pdfArchive: false,
+};
+
 export interface ScoreFormulaConfig {
   mbuWeight: number;
   araWeight: number;
@@ -429,6 +446,7 @@ export interface LiveStoreSnapshot {
   targetedAlerts: TargetedAlert[];
   studentMeta: Record<string, StudentAdminMeta>;
   modules: ModuleToggles;
+  loginOnly: LoginOnlyConfig;
   scoreFormula: ScoreFormulaConfig;
   instructorOverrides: Record<string, InstructorOverride>;
   programAdmins: ProgramAdminsConfig;
@@ -507,6 +525,7 @@ function createEmptyState(): LiveStoreSnapshot {
     targetedAlerts: [],
     studentMeta: {},
     modules: { ...DEFAULT_MODULE_TOGGLES },
+    loginOnly: { ...DEFAULT_LOGIN_ONLY_CONFIG },
     scoreFormula: { ...DEFAULT_SCORE_FORMULA },
     instructorOverrides: {},
     programAdmins: {
@@ -694,6 +713,18 @@ function normalizeModuleToggles(raw: unknown): ModuleToggles {
   };
 }
 
+function normalizeLoginOnlyConfig(raw: unknown): LoginOnlyConfig {
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_LOGIN_ONLY_CONFIG };
+  const d = raw as Record<string, unknown>;
+  return {
+    polls: Boolean(d.polls),
+    foodRatings: Boolean(d.foodRatings),
+    feedback: Boolean(d.feedback),
+    studyRooms: Boolean(d.studyRooms),
+    pdfArchive: Boolean(d.pdfArchive),
+  };
+}
+
 function normalizeScoreFormula(raw: unknown): ScoreFormulaConfig {
   if (!raw || typeof raw !== 'object') return { ...DEFAULT_SCORE_FORMULA };
   const d = raw as Record<string, unknown>;
@@ -840,6 +871,7 @@ function loadCachedState(): LiveStoreSnapshot {
     base.targetedAlerts = normalizeTargetedAlerts(parsed.targetedAlerts);
     base.studentMeta = normalizeStudentMetaMap(parsed.studentMeta);
     base.modules = normalizeModuleToggles(parsed.modules);
+    base.loginOnly = normalizeLoginOnlyConfig(parsed.loginOnly);
     base.scoreFormula = normalizeScoreFormula(parsed.scoreFormula);
     base.instructorOverrides = normalizeInstructorOverrides(parsed.instructorOverrides);
     base.programAdmins = normalizeProgramAdminsConfig(parsed.programAdmins);
@@ -985,6 +1017,10 @@ export function getModuleToggles(): ModuleToggles {
   return state.modules;
 }
 
+export function getLoginOnlyConfig(): LoginOnlyConfig {
+  return state.loginOnly;
+}
+
 export function getScoreFormula(): ScoreFormulaConfig {
   return state.scoreFormula;
 }
@@ -1015,11 +1051,24 @@ function setLocalVotedPollIndex(pollId: string, idx: number): void {
   }
 }
 
+function clearLocalVotedPollIndex(pollId: string): void {
+  try {
+    const map = JSON.parse(localStorage.getItem(VOTES_LS_KEY) || '{}') as Record<string, number>;
+    if (pollId in map) {
+      delete map[pollId];
+      localStorage.setItem(VOTES_LS_KEY, JSON.stringify(map));
+    }
+  } catch {
+    // ignore
+  }
+}
+
 function applyCloudSnapshotToLiveStore(snap: CloudStoreSnapshot): void {
   const b = snap.bundle;
   const prevOverridesSig = JSON.stringify(state.overrides);
   const prevExtraSig = JSON.stringify(state.extraLessons);
   const prevModulesSig = JSON.stringify(state.modules);
+  const prevLoginOnlySig = JSON.stringify(state.loginOnly);
   const prevFormulaSig = JSON.stringify(state.scoreFormula);
   const prevInstrSig = JSON.stringify(state.instructorOverrides);
   const prevProgramAdminsSig = JSON.stringify(state.programAdmins);
@@ -1044,6 +1093,7 @@ function applyCloudSnapshotToLiveStore(snap: CloudStoreSnapshot): void {
   const targetedAlerts = normalizeTargetedAlerts(accessCfg.targetedAlerts);
   const studentMeta = normalizeStudentMetaMap(accessCfg.studentMeta);
   const modules = normalizeModuleToggles(accessCfg.modules);
+  const loginOnly = normalizeLoginOnlyConfig(accessCfg.loginOnly);
   const scoreFormula = normalizeScoreFormula(accessCfg.scoreFormula);
   const instructorOverrides = normalizeInstructorOverrides(accessCfg.instructorOverrides);
   const programAdmins = normalizeProgramAdminsConfig(accessCfg.programAdmins);
@@ -1066,6 +1116,7 @@ function applyCloudSnapshotToLiveStore(snap: CloudStoreSnapshot): void {
       counts,
       targetProg: normalizeProg(raw.targetProg),
       active: Boolean(raw.active),
+      loginOnly: Boolean(raw.loginOnly),
       createdAtMs: Number(raw.createdAtMs) || 0,
       updatedAtMs: Number(raw.updatedAtMs) || 0,
     });
@@ -1182,6 +1233,7 @@ function applyCloudSnapshotToLiveStore(snap: CloudStoreSnapshot): void {
     JSON.stringify(overrides) !== prevOverridesSig ||
     JSON.stringify(extraLessons) !== prevExtraSig;
   const modulesChanged = JSON.stringify(modules) !== prevModulesSig;
+  const loginOnlyChanged = JSON.stringify(loginOnly) !== prevLoginOnlySig;
   const formulaChanged = JSON.stringify(scoreFormula) !== prevFormulaSig;
   const instrChanged = JSON.stringify(instructorOverrides) !== prevInstrSig;
   const programAdminsChanged = JSON.stringify(programAdmins) !== prevProgramAdminsSig;
@@ -1201,6 +1253,7 @@ function applyCloudSnapshotToLiveStore(snap: CloudStoreSnapshot): void {
     targetedAlerts,
     studentMeta,
     modules,
+    loginOnly,
     scoreFormula,
     instructorOverrides,
     programAdmins,
@@ -1223,6 +1276,7 @@ function applyCloudSnapshotToLiveStore(snap: CloudStoreSnapshot): void {
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('inonu-read-stats-changed'));
     if (modulesChanged) window.dispatchEvent(new CustomEvent('inonu-modules-changed'));
+    if (loginOnlyChanged) window.dispatchEvent(new CustomEvent('inonu-login-only-changed'));
     if (formulaChanged) window.dispatchEvent(new CustomEvent('inonu-score-formula-changed'));
     if (instrChanged) window.dispatchEvent(new CustomEvent('inonu-instructor-overrides-changed'));
     if (programAdminsChanged) window.dispatchEvent(new CustomEvent('inonu-program-admins-changed'));
@@ -1426,6 +1480,7 @@ export async function saveLivePoll(input: {
   counts?: number[];
   targetProg: '' | 'tr' | 'en';
   active: boolean;
+  loginOnly?: boolean;
   createdAtMs?: number;
 }): Promise<LivePoll> {
   const cleanOptions = input.options
@@ -1447,6 +1502,7 @@ export async function saveLivePoll(input: {
     counts,
     targetProg: normalizeProg(input.targetProg),
     active: Boolean(input.active),
+    loginOnly: Boolean(input.loginOnly),
     createdAtMs: Number(input.createdAtMs) || now,
     updatedAtMs: now,
   };
@@ -1541,6 +1597,42 @@ export async function voteLivePoll(pollId: string, optionIndex: number): Promise
     {
       method: 'POST',
       body: { optionIndex, prevChoice },
+    },
+  );
+  if (res.ok && res.data?.data) {
+    const serverPoll = res.data.data;
+    mutateCachedCloudSnapshot((draft) => {
+      draft.bundle.livePolls[pollId] = serverPoll as unknown as Record<string, unknown>;
+    });
+  }
+  return true;
+}
+
+export async function retractLivePollVote(pollId: string): Promise<boolean> {
+  const poll = state.polls.find((p) => p.id === pollId);
+  if (!poll || !poll.active) return false;
+
+  const prevChoice = getLocalVotedPollIndex(pollId);
+  if (prevChoice === null) return false;
+
+  clearLocalVotedPollIndex(pollId);
+
+  const updatedCounts = poll.counts.slice();
+  if (prevChoice >= 0 && prevChoice < updatedCounts.length) {
+    updatedCounts[prevChoice] = Math.max(0, (updatedCounts[prevChoice] || 0) - 1);
+  }
+  const optimisticPoll: LivePoll = { ...poll, counts: updatedCounts, updatedAtMs: Date.now() };
+  state = {
+    ...state,
+    polls: state.polls.map((p) => (p.id === pollId ? optimisticPoll : p)),
+  };
+  notify(false);
+
+  const res = await cfStoreRequest<{ ok?: boolean; data?: LivePoll }>(
+    `poll-vote/${encodeURIComponent(pollId)}`,
+    {
+      method: 'POST',
+      body: { action: 'retract', optionIndex: -1, prevChoice },
     },
   );
   if (res.ok && res.data?.data) {
@@ -1975,6 +2067,18 @@ function saveLocalFoodVote(dateIso: string, vote: LocalFoodVote): void {
   }
 }
 
+function clearLocalFoodVote(dateIso: string): void {
+  try {
+    const map = JSON.parse(localStorage.getItem(FOOD_VOTES_LS_KEY) || '{}') as Record<string, LocalFoodVote>;
+    if (dateIso in map) {
+      delete map[dateIso];
+      localStorage.setItem(FOOD_VOTES_LS_KEY, JSON.stringify(map));
+    }
+  } catch {
+    // ignore
+  }
+}
+
 export function getFoodRatingForDate(dateIso: string): FoodRatingDoc {
   return (
     state.foodRatings[dateIso] || {
@@ -2041,6 +2145,54 @@ export async function submitFoodRating(
         tags: cleanTags,
         prevStars: prev?.stars ?? null,
         prevTags: prev?.tags ?? [],
+      },
+    },
+  );
+  if (res.ok && res.data?.data) {
+    const serverDoc = res.data.data;
+    mutateCachedCloudSnapshot((draft) => {
+      draft.bundle.foodRatings[dateIso] = serverDoc as unknown as Record<string, unknown>;
+    });
+  }
+  return true;
+}
+
+export async function retractFoodRating(dateIso: string): Promise<boolean> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) return false;
+  const prev = getLocalFoodVote(dateIso);
+  if (!prev) return false;
+
+  clearLocalFoodVote(dateIso);
+
+  const cur = getFoodRatingForDate(dateIso);
+  const tagCounts = Array.from({ length: 6 }, (_, i) => Math.max(0, Math.floor(Number(cur.tagCounts?.[i]) || 0)));
+  const ratingCount = Math.max(0, Math.floor(Number(cur.ratingCount) || 0) - 1);
+  const ratingSum = ratingCount === 0 ? 0 : Math.max(0, Number(cur.ratingSum) - prev.stars);
+  prev.tags.forEach((ti) => {
+    tagCounts[ti] = Math.max(0, tagCounts[ti] - 1);
+  });
+
+  const optimistic: FoodRatingDoc = {
+    id: dateIso,
+    ratingCount,
+    ratingSum,
+    tagCounts,
+    updatedAtMs: Date.now(),
+  };
+  state = {
+    ...state,
+    foodRatings: { ...state.foodRatings, [dateIso]: optimistic },
+  };
+  notify(false);
+
+  const res = await cfStoreRequest<{ ok?: boolean; data?: FoodRatingDoc }>(
+    `food-rate/${encodeURIComponent(dateIso)}`,
+    {
+      method: 'POST',
+      body: {
+        action: 'retract',
+        prevStars: prev.stars,
+        prevTags: prev.tags,
       },
     },
   );
@@ -2412,6 +2564,35 @@ export async function saveModuleToggles(
       detail: `${activeCount}/7 modül açık`,
       undoType: 'restore_modules',
       undoData: prev as unknown as Record<string, unknown>,
+    });
+  }
+  return merged;
+}
+
+export async function saveLoginOnlyConfig(
+  nextCfg: Partial<LoginOnlyConfig>,
+  opts?: { skipAudit?: boolean },
+): Promise<LoginOnlyConfig> {
+  const prev = { ...state.loginOnly };
+  const merged: LoginOnlyConfig = {
+    polls: nextCfg.polls ?? prev.polls,
+    foodRatings: nextCfg.foodRatings ?? prev.foodRatings,
+    feedback: nextCfg.feedback ?? prev.feedback,
+    studyRooms: nextCfg.studyRooms ?? prev.studyRooms,
+    pdfArchive: nextCfg.pdfArchive ?? prev.pdfArchive,
+  };
+  state = { ...state, loginOnly: merged };
+  notify(false);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('inonu-login-only-changed'));
+  }
+  await saveCloudAccessConfigPatch({ loginOnly: merged });
+  if (!opts?.skipAudit) {
+    const lockedCount = Object.values(merged).filter(Boolean).length;
+    void recordAuditEntry({
+      category: 'settings',
+      actionLabel: 'Özellik Giriş Kilidi Güncellendi',
+      detail: lockedCount > 0 ? `${lockedCount}/5 özellik sadece giriş yapan öğrencilere açık` : 'Tüm özellikler herkese açık',
     });
   }
   return merged;

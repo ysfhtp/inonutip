@@ -14,10 +14,12 @@ import {
   saveExtraLesson,
   saveLessonOverride,
   saveLivePoll,
+  saveLoginOnlyConfig,
   saveMaintenanceConfig,
   subscribeLiveStore,
   updateStudentFeedback,
   type BannerTone,
+  type LoginOnlyConfig,
 } from './liveStore.ts';
 import { hashStudentId, normalizeStudentId } from '../studentAllowlist.ts';
 import { renderRevealableStudentIdHtml } from './adminBiometricAndLock.ts';
@@ -225,8 +227,17 @@ export function initAdminExtras(): void {
           <input type="text" maxlength="80" data-poll-opt-inp autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="Seçenek 2" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40" />
           <input type="text" maxlength="80" data-poll-opt-inp autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="Seçenek 3 (opsiyonel)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40" />
         </div>
-        <div class="flex items-center justify-end">
-          <button id="btnAdminPollAddOpt" type="button" class="ios-press min-h-[32px] px-3 py-1 rounded-full ios-pill-control text-[11px] font-semibold text-slate-600 dark:text-slate-300">+ Seçenek Ekle</button>
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <button id="btnAdminPollLoginOnly" type="button" role="switch" aria-checked="false" class="ios-toggle-switch shrink-0" aria-label="Sadece giriş yapan öğrenciler görebilsin">
+              <span class="ios-toggle-knob"></span>
+            </button>
+            <div class="min-w-0">
+              <span class="block text-[11.5px] font-bold text-slate-800 dark:text-slate-100 leading-tight">Sadece giriş yapan öğrenciler</span>
+              <span class="block text-[10px] font-medium text-slate-500 dark:text-slate-400">Misafir ziyaretçiler bu anketi görmez</span>
+            </div>
+          </div>
+          <button id="btnAdminPollAddOpt" type="button" class="ios-press min-h-[32px] px-3 py-1 rounded-full ios-pill-control text-[11px] font-semibold text-slate-600 dark:text-slate-300 shrink-0">+ Seçenek Ekle</button>
         </div>
         <button type="submit" class="ios-press vibrant-cta-btn w-full min-h-[42px] py-2.5 rounded-2xl text-xs sm:text-sm font-semibold transition">Anketi Yayınla</button>
       </form>
@@ -992,6 +1003,66 @@ export function initAdminExtras(): void {
   };
   setupCollapsibleDrawer('btnToggleMaintDetails', 'adminMaintDetailsWrap', 'iconMaintDetailsChevron');
   setupCollapsibleDrawer('btnToggleMaintWhitelist', 'adminMaintWhitelistWrap', 'iconMaintWhitelistChevron');
+  setupCollapsibleDrawer('btnToggleLoginOnlyDrawer', 'adminLoginOnlyWrap', 'iconLoginOnlyChevron');
+
+  const syncLoginOnlySettingsUI = () => {
+    const cfg = getLiveStore().loginOnly;
+    const badge = document.getElementById('adminLoginOnlyStatusBadge');
+    const keys: Array<keyof LoginOnlyConfig> = ['pdfArchive', 'polls', 'foodRatings', 'feedback', 'studyRooms'];
+    let lockedCount = 0;
+    const pdfDlBtn = document.getElementById('btnTogglePdfRequireLogin');
+    if (pdfDlBtn?.getAttribute('aria-checked') === 'true') {
+      lockedCount += 1;
+    }
+    keys.forEach((k) => {
+      const on = Boolean(cfg?.[k]);
+      if (on) lockedCount += 1;
+      const btn = document.querySelector<HTMLButtonElement>(`[data-login-only-key="${k}"]`);
+      if (btn) {
+        btn.setAttribute('aria-checked', on ? 'true' : 'false');
+        btn.classList.toggle('is-on', on);
+      }
+    });
+    if (badge) {
+      if (lockedCount > 0) {
+        badge.textContent = `${lockedCount}/6 Kilitli`;
+        badge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/18 text-indigo-700 dark:text-indigo-300 shrink-0';
+      } else {
+        badge.textContent = 'Herkese Açık';
+        badge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 shrink-0';
+      }
+    }
+  };
+
+  document.getElementById('adminLoginOnlyWrap')?.addEventListener('click', async (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-login-only-key]');
+    if (!btn) return;
+    const key = btn.getAttribute('data-login-only-key') as keyof LoginOnlyConfig | null;
+    if (!key) return;
+    const currentVal = Boolean(getLiveStore().loginOnly?.[key]);
+    const nextVal = !currentVal;
+    getBridge()?.triggerHaptic('selection');
+    try {
+      await saveLoginOnlyConfig({ [key]: nextVal });
+      syncLoginOnlySettingsUI();
+      const labels: Record<keyof LoginOnlyConfig, string> = {
+        pdfArchive: 'PDF Arşivi menüsü',
+        polls: 'Canlı anketler',
+        foodRatings: 'Yemekhane puanlama',
+        feedback: 'Anonim iletişim',
+        studyRooms: 'Çalışma odaları',
+      };
+      getBridge()?.showToast(
+        nextVal
+          ? `${labels[key]} sadece giriş yapan öğrencilere açıldı.`
+          : `${labels[key]} herkese açıldı.`
+      );
+    } catch (err) {
+      syncLoginOnlySettingsUI();
+      showExtrasWriteError(err, 'Giriş kilidi güncellenemedi.');
+    }
+  });
+  window.addEventListener('inonu-login-only-changed', syncLoginOnlySettingsUI);
 
   const renderMaintScheduleLabels = () => {
     if (maintStartLbl) {
@@ -1254,6 +1325,19 @@ export function initAdminExtras(): void {
     pollOptsWrap.appendChild(inp);
   });
 
+  let pollLoginOnlyDraft = false;
+  const pollLoginOnlyBtn = document.getElementById('btnAdminPollLoginOnly') as HTMLButtonElement | null;
+  const syncPollLoginOnlyDraftBtn = () => {
+    if (!pollLoginOnlyBtn) return;
+    pollLoginOnlyBtn.setAttribute('aria-checked', pollLoginOnlyDraft ? 'true' : 'false');
+    pollLoginOnlyBtn.classList.toggle('is-on', pollLoginOnlyDraft);
+  };
+  pollLoginOnlyBtn?.addEventListener('click', () => {
+    pollLoginOnlyDraft = !pollLoginOnlyDraft;
+    syncPollLoginOnlyDraftBtn();
+    getBridge()?.triggerHaptic('selection');
+  });
+
   document.getElementById('adminPollForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const qInp = document.getElementById('adminPollQuestionInput') as HTMLInputElement;
@@ -1272,9 +1356,12 @@ export function initAdminExtras(): void {
         options,
         targetProg: lockedProg || pollProgDraft,
         active: true,
+        loginOnly: pollLoginOnlyDraft,
       });
       qInp.value = '';
       pollOptsWrap.querySelectorAll<HTMLInputElement>('[data-poll-opt-inp]').forEach((i) => (i.value = ''));
+      pollLoginOnlyDraft = false;
+      syncPollLoginOnlyDraftBtn();
       getBridge()?.showToast('Canlı anket yayınlandı.');
     } catch (err) {
       showExtrasWriteError(err, 'Anket yayınlanamadı.');
@@ -1503,6 +1590,8 @@ export function initAdminExtras(): void {
       }
     }
 
+    syncLoginOnlySettingsUI();
+
     // Polls list
     const pollsList = document.getElementById('adminPollsList');
     if (pollsList) {
@@ -1528,12 +1617,16 @@ export function initAdminExtras(): void {
           .map((p, idx) => {
             const total = p.counts.reduce((a, b) => a + b, 0);
             const delay = Math.min(idx * 42, 300);
+            const isLoginOnly = Boolean(p.loginOnly);
             return `
               <div data-bulk-id="${escapeHtml(p.id)}" class="ios-pill-control rounded-2xl p-3 space-y-2 admin-stagger-item" style="--admin-delay:${delay}ms">
                 <div class="flex items-start justify-between gap-2">
                   <div class="min-w-0">
-                    <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${p.active ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-slate-500/15 text-slate-500'}">${p.active ? 'Aktif' : 'Kapalı'}</span>
-                    <span class="text-[10.5px] text-slate-500 ml-1 tabular-nums">${total} oy · ${p.targetProg ? p.targetProg.toUpperCase() : 'TR+EN'}</span>
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                      <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${p.active ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-slate-500/15 text-slate-500'}">${p.active ? 'Aktif' : 'Kapalı'}</span>
+                      ${isLoginOnly ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300">Sadece Öğrenciler</span>` : ''}
+                      <span class="text-[10.5px] text-slate-500 tabular-nums">${total} oy · ${p.targetProg ? p.targetProg.toUpperCase() : 'TR+EN'}</span>
+                    </div>
                     <h5 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white mt-1">${escapeHtml(p.question)}</h5>
                   </div>
                 </div>
@@ -1546,7 +1639,8 @@ export function initAdminExtras(): void {
                     })
                     .join('')}
                 </div>
-                <div class="flex items-center justify-end gap-1.5 pt-1">
+                <div class="flex items-center justify-end gap-1.5 flex-wrap pt-1">
+                  <button type="button" data-poll-login-toggle="${escapeHtml(p.id)}" class="ios-press px-2.5 py-1 rounded-full text-[11px] font-semibold ${isLoginOnly ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300' : 'ios-pill-control text-slate-600 dark:text-slate-300'}">${isLoginOnly ? 'Herkese Aç' : 'Sadece Öğrenciler'}</button>
                   <button type="button" data-poll-toggle="${escapeHtml(p.id)}" class="ios-press px-3 py-1 rounded-full ios-pill-control text-[11px] font-semibold text-slate-700 dark:text-slate-200">${p.active ? 'Kapat' : 'Aç'}</button>
                   <button type="button" data-poll-del="${escapeHtml(p.id)}" class="ios-press px-3 py-1 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 text-[11px] font-semibold">Sil</button>
                 </div>
@@ -2004,6 +2098,23 @@ export function initAdminExtras(): void {
       if (fbDel) {
         await deleteStudentFeedback(fbDel.getAttribute('data-fb-del') || '');
         getBridge()?.showToast('İleti silindi.');
+        return;
+      }
+
+      const pollLoginToggle = t.closest<HTMLButtonElement>('[data-poll-login-toggle]');
+      if (pollLoginToggle) {
+        const id = pollLoginToggle.getAttribute('data-poll-login-toggle') || '';
+        const poll = getLiveStore().polls.find((p) => p.id === id);
+        if (poll) {
+          const nextLoginOnly = !poll.loginOnly;
+          await saveLivePoll({ ...poll, loginOnly: nextLoginOnly });
+          getBridge()?.triggerHaptic('selection');
+          getBridge()?.showToast(
+            nextLoginOnly
+              ? 'Anket sadece giriş yapan öğrencilere açıldı.'
+              : 'Anket herkese açıldı.'
+          );
+        }
         return;
       }
 

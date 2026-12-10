@@ -545,6 +545,32 @@
   opacity: 0.78;
 }
 
+.poll-retract-btn {
+  padding: 4px 10px;
+  border-radius: 9999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #e11d48;
+  background: rgba(244, 63, 94, 0.1);
+  border: 1px solid rgba(244, 63, 94, 0.22);
+  transition: background-color 0.18s ease, opacity 0.18s ease, transform 0.2s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1));
+  flex-shrink: 0;
+}
+
+.poll-retract-btn:hover {
+  background: rgba(244, 63, 94, 0.17);
+}
+
+.dark .poll-retract-btn {
+  color: #fda4af;
+  background: rgba(244, 63, 94, 0.16);
+  border-color: rgba(251, 113, 133, 0.26);
+}
+
+.dark .poll-retract-btn:hover {
+  background: rgba(244, 63, 94, 0.24);
+}
+
 
 
 /* ==================== PDF ARCHIVE MODAL (#9) ==================== */
@@ -1047,6 +1073,36 @@
   opacity: 0.42;
   cursor: not-allowed;
   box-shadow: none;
+}
+
+.fr-retract-btn {
+  padding: 7px 12px;
+  border-radius: 9999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #e11d48;
+  background: rgba(244, 63, 94, 0.1);
+  border: 1px solid rgba(244, 63, 94, 0.22);
+  transition: background-color 0.18s ease, opacity 0.18s ease, transform 0.2s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1));
+}
+
+.fr-retract-btn:hover:not(:disabled) {
+  background: rgba(244, 63, 94, 0.17);
+}
+
+.fr-retract-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.dark .fr-retract-btn {
+  color: #fda4af;
+  background: rgba(244, 63, 94, 0.16);
+  border-color: rgba(251, 113, 133, 0.26);
+}
+
+.dark .fr-retract-btn:hover:not(:disabled) {
+  background: rgba(244, 63, 94, 0.24);
 }
 
 @keyframes frStarGlyphBloom {

@@ -1,4 +1,5 @@
 import { getBridge, type BridgeMaterialItem } from './bridge.ts';
+import { getLiveStore, subscribeLiveStore } from './liveStore.ts';
 
 let initialized = false;
 let modalOpen = false;
@@ -263,6 +264,16 @@ export function initPdfArchive(): void {
   const openModal = (originEl?: HTMLElement | null) => {
     const bridge = getBridge();
     if (bridge?.isSiteLocked()) return;
+    if (getLiveStore().loginOnly?.pdfArchive && !bridge?.getSession()) {
+      const isEn = bridge?.getState().lang === 'en';
+      bridge?.showToast(
+        isEn
+          ? 'Please sign in with your student ID to open the PDF Archive.'
+          : 'PDF Arşivini açmak için öğrenci numaranla giriş yapmalısın.'
+      );
+      bridge?.openAuthModal();
+      return;
+    }
     if (closeAnimTimer !== null) {
       window.clearTimeout(closeAnimTimer);
       closeAnimTimer = null;
@@ -429,9 +440,22 @@ export function initPdfArchive(): void {
     }
   });
 
+  const syncPdfArchiveAccess = () => {
+    const store = getLiveStore();
+    const isLoggedIn = Boolean(getBridge()?.getSession());
+    const locked = store.modules?.pdfArchive === false || (Boolean(store.loginOnly?.pdfArchive) && !isLoggedIn);
+    const headerBtn = document.getElementById('btnOpenPdfArchive');
+    if (headerBtn) headerBtn.classList.toggle('hidden', locked);
+    if (locked && modalOpen) closeModal();
+  };
+
   window.addEventListener('inonu-materials-updated', () => {
     if (modalOpen) renderList();
   });
+  window.addEventListener('inonu-ui-sync', syncPdfArchiveAccess);
+  window.addEventListener('inonu-login-only-changed', syncPdfArchiveAccess);
+  window.addEventListener('inonu-modules-changed', syncPdfArchiveAccess);
+  subscribeLiveStore(syncPdfArchiveAccess);
 
   window.__INONU_PDF_ARCHIVE__ = {
     open: openModal,

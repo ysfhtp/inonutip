@@ -1812,7 +1812,7 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
     return jsonResponse({ ok: true, data: rec });
   }
 
-  // POST /api/store/poll-vote/<pollId> (Public student vote)
+  // POST /api/store/poll-vote/<pollId> (Public student vote or retract)
   if (method === 'POST' && parts.length === 2 && parts[0] === 'poll-vote') {
     const blockedResp = await checkPublicWriteNotBlocked(request, env, reqUrl);
     if (blockedResp) return blockedResp;
@@ -1822,6 +1822,7 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
     }
     const body = await parseJsonBody(request);
     if (!body) return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
+    const isRetract = body.action === 'retract' || Number(body.optionIndex) === -1;
     const optionIndex = Number(body.optionIndex);
     const prevChoice = body.prevChoice === null || body.prevChoice === undefined ? null : Number(body.prevChoice);
     const bundle = await readBundle(bucket);
@@ -1829,21 +1830,28 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
     if (!poll || !poll.active || !Array.isArray(poll.options)) {
       return jsonResponse({ ok: false, error: 'POLL_NOT_ACTIVE' }, 404);
     }
-    if (!Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex >= poll.options.length) {
-      return jsonResponse({ ok: false, error: 'INVALID_OPTION' }, 400);
-    }
     const counts = poll.options.map((_, i) => Math.max(0, Math.floor(Number(poll.counts?.[i]) || 0)));
-    if (prevChoice !== null && Number.isInteger(prevChoice) && prevChoice >= 0 && prevChoice < counts.length) {
+    if (isRetract) {
+      if (prevChoice === null || !Number.isInteger(prevChoice) || prevChoice < 0 || prevChoice >= counts.length) {
+        return jsonResponse({ ok: false, error: 'INVALID_PREV_CHOICE' }, 400);
+      }
       counts[prevChoice] = Math.max(0, counts[prevChoice] - 1);
+    } else {
+      if (!Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex >= poll.options.length) {
+        return jsonResponse({ ok: false, error: 'INVALID_OPTION' }, 400);
+      }
+      if (prevChoice !== null && Number.isInteger(prevChoice) && prevChoice >= 0 && prevChoice < counts.length) {
+        counts[prevChoice] = Math.max(0, counts[prevChoice] - 1);
+      }
+      counts[optionIndex] += 1;
     }
-    counts[optionIndex] += 1;
     const updated = { ...poll, counts, updatedAtMs: Date.now() };
     bundle.livePolls[pollId] = updated;
     await writeBundle(bucket, bundle);
     return jsonResponse({ ok: true, data: updated });
   }
 
-  // POST /api/store/food-rate/<dateIso> (Public student cafeteria rating)
+  // POST /api/store/food-rate/<dateIso> (Public student cafeteria rating or retract)
   if (method === 'POST' && parts.length === 2 && parts[0] === 'food-rate') {
     const blockedResp = await checkPublicWriteNotBlocked(request, env, reqUrl);
     if (blockedResp) return blockedResp;
@@ -1853,10 +1861,7 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
     }
     const body = await parseJsonBody(request);
     if (!body) return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
-    const stars = Math.max(1, Math.min(5, Math.round(Number(body.stars) || 0)));
-    const tags = Array.isArray(body.tags)
-      ? Array.from(new Set(body.tags.filter((t) => Number.isInteger(t) && t >= 0 && t < 6)))
-      : [];
+    const isRetract = body.action === 'retract';
     const prevStars = Number(body.prevStars) >= 1 && Number(body.prevStars) <= 5 ? Math.round(Number(body.prevStars)) : null;
     const prevTags = Array.isArray(body.prevTags)
       ? Array.from(new Set(body.prevTags.filter((t) => Number.isInteger(t) && t >= 0 && t < 6)))
@@ -1873,18 +1878,34 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
     const tagCounts = Array.from({ length: 6 }, (_, i) => Math.max(0, Math.floor(Number(cur.tagCounts?.[i]) || 0)));
     let ratingCount = Math.max(0, Math.floor(Number(cur.ratingCount) || 0));
     let ratingSum = Math.max(0, Number(cur.ratingSum) || 0);
-    if (prevStars !== null) {
-      ratingSum = Math.max(0, ratingSum - prevStars);
+
+    if (isRetract) {
+      if (prevStars === null) {
+        return jsonResponse({ ok: false, error: 'INVALID_PREV_STARS' }, 400);
+      }
+      ratingCount = Math.max(0, ratingCount - 1);
+      ratingSum = ratingCount === 0 ? 0 : Math.max(0, ratingSum - prevStars);
       prevTags.forEach((ti) => {
         tagCounts[ti] = Math.max(0, tagCounts[ti] - 1);
       });
     } else {
-      ratingCount += 1;
+      const stars = Math.max(1, Math.min(5, Math.round(Number(body.stars) || 0)));
+      const tags = Array.isArray(body.tags)
+        ? Array.from(new Set(body.tags.filter((t) => Number.isInteger(t) && t >= 0 && t < 6)))
+        : [];
+      if (prevStars !== null) {
+        ratingSum = Math.max(0, ratingSum - prevStars);
+        prevTags.forEach((ti) => {
+          tagCounts[ti] = Math.max(0, tagCounts[ti] - 1);
+        });
+      } else {
+        ratingCount += 1;
+      }
+      ratingSum += stars;
+      tags.forEach((ti) => {
+        tagCounts[ti] += 1;
+      });
     }
-    ratingSum += stars;
-    tags.forEach((ti) => {
-      tagCounts[ti] += 1;
-    });
     const updated = {
       id: dateIso,
       ratingCount,

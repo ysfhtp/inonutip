@@ -5,6 +5,7 @@ import {
   type Unsubscribe,
 } from '../firebaseSync.ts';
 import { getBridge } from './bridge.ts';
+import { getLiveStore, subscribeLiveStore } from './liveStore.ts';
 
 type StudyStatus = 'studying' | 'break' | 'paused';
 type TimerMode = 'stopwatch' | 'pomodoro25' | 'pomodoro50';
@@ -2246,6 +2247,16 @@ export function initStudyRooms(): void {
   const open = (initialTopic?: string) => {
     const bridge = getBridge();
     if (bridge?.isSiteLocked()) return;
+    if (getLiveStore().loginOnly?.studyRooms && !bridge?.getSession()) {
+      const en = isEn();
+      bridge?.showToast(
+        en
+          ? 'Please sign in with your student ID to access Study Rooms.'
+          : 'Çalışma Odaları için öğrenci numaranla giriş yapmalısın.'
+      );
+      bridge?.openAuthModal();
+      return;
+    }
     if (closeAnimTimer !== null) {
       window.clearTimeout(closeAnimTimer);
       closeAnimTimer = null;
@@ -2352,10 +2363,23 @@ export function initStudyRooms(): void {
     open();
   });
 
+  const syncStudyRoomsAccess = () => {
+    const store = getLiveStore();
+    const isLoggedIn = Boolean(getBridge()?.getSession());
+    const locked = store.modules?.studyRooms === false || (Boolean(store.loginOnly?.studyRooms) && !isLoggedIn);
+    const headerBtn = document.getElementById('btnOpenStudyRooms');
+    if (headerBtn) headerBtn.classList.toggle('hidden', locked);
+    if (locked && modalOpen) close();
+  };
+
   window.addEventListener('inonu-ui-sync', () => {
     syncStaticLabels();
+    syncStudyRoomsAccess();
     if (modalOpen) render();
   });
+  window.addEventListener('inonu-login-only-changed', syncStudyRoomsAccess);
+  window.addEventListener('inonu-modules-changed', syncStudyRoomsAccess);
+  subscribeLiveStore(syncStudyRoomsAccess);
 
   window.addEventListener('pagehide', () => {
     if (!activeRoom || !myMember || myMember.status !== 'studying') return;

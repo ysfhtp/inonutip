@@ -182,6 +182,9 @@
       <p id="authPrivacyHint" class="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed text-center">
         Numaranız cihazınızda doğrulanır; MBU ve LAB grup tercihleriniz hesabınıza kaydedilir.
       </p>
+      <p id="authKvkkNotice" class="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed text-center">
+        <span id="authKvkkPrefix">Giriş yaparak </span><button id="btnOpenKvkkFromAuth" type="button" class="underline underline-offset-2 font-semibold text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 transition cursor-pointer">KVKK Aydınlatma Metni ve Gizlilik Politikası</button><span id="authKvkkSuffix">'nı kabul etmiş sayılırsınız.</span>
+      </p>
     </div>
   </div>
 
@@ -449,6 +452,24 @@
           Temizle
         </button>
       </div>
+
+      <!-- 5. KVKK ve Gizlilik Politikası -->
+      <div id="settingsKvkkRow" class="pt-2 border-t border-slate-200/60 dark:border-slate-800/80 flex items-center justify-between gap-2.5">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span class="w-8 h-8 rounded-2xl ios-pill-control flex items-center justify-center text-indigo-600 dark:text-indigo-400 shrink-0">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path>
+            </svg>
+          </span>
+          <div class="min-w-0">
+            <p id="lblSettingsKvkkTitle" class="text-xs font-bold text-slate-900 dark:text-white truncate">KVKK ve Gizlilik Politikası</p>
+            <p id="lblSettingsKvkkDesc" class="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">Kişisel veri aydınlatma metni ve gizlilik izinleri</p>
+          </div>
+        </div>
+        <button id="btnOpenKvkkFromSettings" type="button" class="ios-press min-h-[40px] px-3.5 py-2 rounded-2xl ios-pill-control text-xs font-semibold text-indigo-600 dark:text-indigo-400 shrink-0 transition">
+          Oku
+        </button>
+      </div>
       </div>
     </div>
   </div>
@@ -491,7 +512,7 @@
     <!-- ==================== TAB 1: GÜNLÜK ==================== -->
     <section id="viewDaily" class="space-y-2.5 hidden">
       <!-- DATE CARD -->
-      <div id="dailyHeroSummaryCard" class="ios-glass ios-tilt-glass ios-tab-card rounded-3xl px-3.5 pt-3.5 min-[360px]:px-4 min-[360px]:pt-4 pb-0 space-y-3" data-tab-stagger="0">
+      <div id="dailyHeroSummaryCard" class="ios-glass ios-tab-card rounded-3xl px-3.5 pt-3.5 min-[360px]:px-4 min-[360px]:pt-4 pb-0 space-y-3" data-tab-stagger="0">
         <div id="dailyWelcomeBar" class="hidden flex items-center justify-between gap-2 pb-2.5 border-b border-slate-200/60 dark:border-slate-800/80">
           <div class="flex items-center gap-2 min-w-0">
             <span class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
@@ -802,7 +823,11 @@
           Yönetici Ayarları
         </button>
       </div>
-      <div class="ios-tab-card text-center pt-2 pb-1" data-tab-stagger="4">
+      <div id="infoKvkkCard" class="ios-tab-card flex flex-col items-center justify-center gap-1.5 pt-2 pb-1 text-center" data-tab-stagger="last">
+        <button id="btnOpenKvkkFromInfo" type="button" class="ios-press inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 underline underline-offset-2 decoration-slate-400/70 transition cursor-pointer">
+          <svg class="w-3.5 h-3.5 shrink-0 opacity-80" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
+          <span id="btnOpenKvkkFromInfoLabel">KVKK Aydınlatma Metni ve Gizlilik Politikası</span>
+        </button>
         <span class="text-[10px] font-mono tracking-widest text-slate-400/60 dark:text-slate-500/60 select-none">v3.2.28</span>
       </div>
     </section>
@@ -1821,24 +1846,93 @@
               </button>
             </div>
 
-            <!-- PDF İndirme Giriş Kilidi -->
-            <div id="adminPdfAccessCard" class="admin-glass-section p-3.5 sm:p-4 flex items-center justify-between gap-3">
-              <div class="flex items-center gap-3 min-w-0 flex-1">
-                <span id="adminPdfAccessIconWrap" class="w-9 h-9 rounded-2xl vibrant-icon-badge vibrant-tone-amber shrink-0 transition">
-                  <svg id="iconPdfAccessPublic" class="w-4.5 h-4.5 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
-                  <svg id="iconPdfAccessLocked" class="w-4.5 h-4.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>
-                </span>
-                <div class="min-w-0">
-                  <div class="flex items-center gap-2 flex-wrap">
-                    <h4 id="lblAdminPdfAccessTitle" class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">PDF İndirme İçin Öğrenci Girişi</h4>
-                    <span id="adminPdfAccessStatusBadge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 shrink-0">Giriş Zorunlu</span>
+            <!-- Özellik Bazlı Giriş Kilitleri (Katlanabilir) -->
+            <div id="adminLoginOnlyCard" class="admin-glass-section overflow-hidden divide-y divide-slate-200/60 dark:divide-slate-800/75">
+              <button id="btnToggleLoginOnlyDrawer" type="button" aria-expanded="false" class="w-full p-3.5 sm:p-4 flex items-center justify-between gap-3 text-left hover:bg-slate-500/5 transition">
+                <div class="flex items-center gap-3 min-w-0 flex-1">
+                  <span class="w-9 h-9 rounded-2xl vibrant-icon-badge vibrant-tone-indigo shrink-0 transition">
+                    <svg class="w-4.5 h-4.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+                  </span>
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">Özellik Bazlı Giriş Kilitleri</h4>
+                      <span id="adminLoginOnlyStatusBadge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/18 text-indigo-700 dark:text-indigo-300 shrink-0">1/6 Kilitli</span>
+                    </div>
+                    <p class="text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-snug mt-0.5">PDF, anket, yemek puanlama, anonim iletişim ve çalışma odaları için giriş kilidi.</p>
                   </div>
-                  <p id="lblAdminPdfAccessDesc" class="text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-snug mt-0.5">Açıkken PDF ana ekranda görünür, ancak yalnızca giriş yapan öğrenciler indirebilir.</p>
+                </div>
+                <svg id="iconLoginOnlyChevron" class="w-4 h-4 text-slate-400 shrink-0 transition-transform duration-200" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+              </button>
+
+              <div id="adminLoginOnlyWrap" class="admin-collapse-panel is-collapsed" aria-hidden="true">
+                <div class="admin-collapse-inner">
+                  <div class="px-3.5 sm:px-4 py-3 space-y-2.5">
+                    <!-- PDF İndirme Giriş Kilidi -->
+                    <div id="adminPdfAccessCard" class="ios-pill-control rounded-2xl px-3 py-2.5 flex items-center justify-between gap-3">
+                      <div class="min-w-0 flex-1">
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                          <h4 id="lblAdminPdfAccessTitle" class="text-xs font-bold text-slate-900 dark:text-white truncate">PDF İndirme İçin Öğrenci Girişi</h4>
+                          <span id="adminPdfAccessStatusBadge" class="px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 shrink-0">Giriş Zorunlu</span>
+                        </div>
+                        <p id="lblAdminPdfAccessDesc" class="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 leading-snug mt-0.5">Açıkken PDF ana ekranda görünür, ancak yalnızca giriş yapan öğrenciler indirebilir.</p>
+                      </div>
+                      <button id="btnTogglePdfRequireLogin" type="button" role="switch" aria-checked="true" class="ios-press relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full vibrant-cta-amber p-0.5 transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-amber-500/40" aria-label="PDF indirme için öğrenci girişi kilidini aç veya kapat">
+                        <span id="pdfAccessSwitchKnob" class="pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow-md transition-transform duration-200 translate-x-5"></span>
+                      </button>
+                    </div>
+
+                    <div class="ios-pill-control rounded-2xl px-3 py-2.5 flex items-center justify-between gap-3">
+                      <div class="min-w-0">
+                        <p class="text-xs font-bold text-slate-900 dark:text-white">PDF Arşivi Menüsü</p>
+                        <p class="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 leading-snug">Üst bardaki PDF Arşivi butonunu ve penceresini sadece giriş yapanlara açar.</p>
+                      </div>
+                      <button type="button" role="switch" aria-checked="false" data-login-only-key="pdfArchive" class="ios-toggle-switch shrink-0" aria-label="PDF arşivi menüsünü sadece giriş yapan öğrencilere aç">
+                        <span class="ios-toggle-knob"></span>
+                      </button>
+                    </div>
+
+                    <div class="ios-pill-control rounded-2xl px-3 py-2.5 flex items-center justify-between gap-3">
+                      <div class="min-w-0">
+                        <p class="text-xs font-bold text-slate-900 dark:text-white">Canlı Anketler</p>
+                        <p class="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 leading-snug">Tüm canlı anketleri sadece giriş yapan öğrencilere gösterir.</p>
+                      </div>
+                      <button type="button" role="switch" aria-checked="false" data-login-only-key="polls" class="ios-toggle-switch shrink-0" aria-label="Canlı anketleri sadece giriş yapan öğrencilere aç">
+                        <span class="ios-toggle-knob"></span>
+                      </button>
+                    </div>
+
+                    <div class="ios-pill-control rounded-2xl px-3 py-2.5 flex items-center justify-between gap-3">
+                      <div class="min-w-0">
+                        <p class="text-xs font-bold text-slate-900 dark:text-white">Yemekhane Puanlama</p>
+                        <p class="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 leading-snug">Yemek puanlama kartını sadece giriş yapan öğrencilere gösterir.</p>
+                      </div>
+                      <button type="button" role="switch" aria-checked="false" data-login-only-key="foodRatings" class="ios-toggle-switch shrink-0" aria-label="Yemekhane puanlamayı sadece giriş yapan öğrencilere aç">
+                        <span class="ios-toggle-knob"></span>
+                      </button>
+                    </div>
+
+                    <div class="ios-pill-control rounded-2xl px-3 py-2.5 flex items-center justify-between gap-3">
+                      <div class="min-w-0">
+                        <p class="text-xs font-bold text-slate-900 dark:text-white">Temsilciye Anonim İlet</p>
+                        <p class="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 leading-snug">Anonim talep ve bildirim kutusunu sadece giriş yapanlara açar.</p>
+                      </div>
+                      <button type="button" role="switch" aria-checked="false" data-login-only-key="feedback" class="ios-toggle-switch shrink-0" aria-label="Anonim iletişimi sadece giriş yapan öğrencilere aç">
+                        <span class="ios-toggle-knob"></span>
+                      </button>
+                    </div>
+
+                    <div class="ios-pill-control rounded-2xl px-3 py-2.5 flex items-center justify-between gap-3">
+                      <div class="min-w-0">
+                        <p class="text-xs font-bold text-slate-900 dark:text-white">Çalışma Odaları</p>
+                        <p class="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 leading-snug">Çalışma odaları butonunu ve odaları sadece giriş yapanlara açar.</p>
+                      </div>
+                      <button type="button" role="switch" aria-checked="false" data-login-only-key="studyRooms" class="ios-toggle-switch shrink-0" aria-label="Çalışma odalarını sadece giriş yapan öğrencilere aç">
+                        <span class="ios-toggle-knob"></span>
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
-              <button id="btnTogglePdfRequireLogin" type="button" role="switch" aria-checked="true" class="ios-press relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full vibrant-cta-amber p-0.5 transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-amber-500/40" aria-label="PDF indirme için öğrenci girişi kilidini aç veya kapat">
-                <span id="pdfAccessSwitchKnob" class="pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow-md transition-transform duration-200 translate-x-5"></span>
-              </button>
             </div>
 
             <!-- Birleşik Bakım Modu Kartı (Düzenli + Planlı Zamanlama + Katlanabilir Alt Bölümler) -->

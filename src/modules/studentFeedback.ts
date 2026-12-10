@@ -407,6 +407,16 @@ export function initStudentFeedback(): void {
   const openModal = () => {
     const bridge = getBridge();
     if (bridge?.isSiteLocked()) return;
+    if (getLiveStore().loginOnly?.feedback && !bridge?.getSession()) {
+      const isEn = bridge?.getState().lang === 'en';
+      bridge?.showToast(
+        isEn
+          ? 'Please sign in with your student ID to send feedback.'
+          : 'Temsilciye iletmek için öğrenci numaranla giriş yapmalısın.'
+      );
+      bridge?.openAuthModal();
+      return;
+    }
     if (closeAnimTimer !== null) {
       window.clearTimeout(closeAnimTimer);
       closeAnimTimer = null;
@@ -508,7 +518,12 @@ export function initStudentFeedback(): void {
       </div>
       <button id="btnOpenFeedbackFromInfo" type="button" class="ios-press px-4 py-2 rounded-full vibrant-cta-btn text-xs font-bold shrink-0">Aç</button>
     `;
-    viewInfo.appendChild(card);
+    const kvkkAnchor = document.getElementById('infoKvkkCard');
+    if (kvkkAnchor && kvkkAnchor.parentElement === viewInfo) {
+      viewInfo.insertBefore(card, kvkkAnchor);
+    } else {
+      viewInfo.appendChild(card);
+    }
   }
   const openFbBtn = document.getElementById('btnOpenFeedbackFromInfo');
   if (openFbBtn && openFbBtn.dataset.fbBound !== '1') {
@@ -517,12 +532,20 @@ export function initStudentFeedback(): void {
   }
 
   const syncAll = () => {
+    const store = getLiveStore();
+    const isLoggedIn = Boolean(getBridge()?.getSession());
+    const locked = store.modules?.feedback === false || (Boolean(store.loginOnly?.feedback) && !isLoggedIn);
+    const fbCard = document.getElementById('infoFeedbackCard');
+    if (fbCard) fbCard.classList.toggle('hidden', locked);
+    if (locked && modalOpen) closeModal();
     syncInfoCardBadge();
     if (modalOpen) renderModalUI();
   };
 
   subscribeLiveStore(syncAll);
   window.addEventListener('inonu-ui-sync', syncAll);
+  window.addEventListener('inonu-login-only-changed', syncAll);
+  window.addEventListener('inonu-modules-changed', syncAll);
   syncAll();
 
   window.__INONU_FEEDBACK__ = {
