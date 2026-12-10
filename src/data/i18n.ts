@@ -302,20 +302,20 @@ export const I18N = {
     paletteModalTitle: 'Renk Paletleri',
     paletteModalDesc: 'Arayüz için uyumlu vurgu renk paletini seçebilirsin.',
     paletteNames: {
-      'medical-blue': 'Klinik Mavi',
-      'surgical-navy': 'Derin Lacivert',
+      'medical-blue': 'Gök Mavisi',
+      'surgical-navy': 'Gece Laciverti',
       'biochem-mint': 'Zümrüt Yeşili',
-      'anatomy-crimson': 'Akademik Bordo',
-      'royal-violet': 'Kraliyet Moru',
+      'anatomy-crimson': 'Yakut Bordosu',
+      'royal-violet': 'Lavanta Moru',
       'sakura-pink': 'Kiraz Pembesi'
     },
     paletteDescs: {
-      'medical-blue': 'Ferah klinik mavi ve yumuşak zümrüt geçişi',
-      'surgical-navy': 'Doygun kobalt ve okyanus laciverti tonları',
-      'biochem-mint': 'Yumuşak adaçayı yeşili ve berrak turkuaz',
-      'anatomy-crimson': 'Sıcak yakut kırmızısı ve gül vurguları',
-      'royal-violet': 'Zarif ametist moru ve yumuşak lavanta geçişi',
-      'sakura-pink': 'Canlı pembe ve yumuşak şakayık tonları'
+      'medical-blue': 'Ferah gökyüzü mavisi ve yumuşak turkuaz geçişi',
+      'surgical-navy': 'Derin okyanus ve gece laciverti tonları',
+      'biochem-mint': 'Yumuşak zümrüt yeşili ve berrak turkuaz',
+      'anatomy-crimson': 'Sıcak yakut bordosu ve gül vurguları',
+      'royal-violet': 'Yumuşak lavanta ve zarif ametist tonları',
+      'sakura-pink': 'Canlı kiraz çiçeği ve yumuşak pembe tonları'
     },
     paletteChangedToast: (name) => `${name} paleti uygulandı`,
     settingsTitle: 'Ayarlar',
@@ -636,20 +636,20 @@ export const I18N = {
     paletteModalTitle: 'Color Palettes',
     paletteModalDesc: 'Choose a harmonious accent color palette for the interface.',
     paletteNames: {
-      'medical-blue': 'Clinical Blue',
-      'surgical-navy': 'Deep Navy',
-      'biochem-mint': 'Emerald Mint',
-      'anatomy-crimson': 'Academic Crimson',
-      'royal-violet': 'Royal Violet',
+      'medical-blue': 'Sky Blue',
+      'surgical-navy': 'Midnight Navy',
+      'biochem-mint': 'Emerald Green',
+      'anatomy-crimson': 'Ruby Crimson',
+      'royal-violet': 'Lavender Violet',
       'sakura-pink': 'Sakura Pink'
     },
     paletteDescs: {
-      'medical-blue': 'Crisp clinical blue with gentle emerald accents',
-      'surgical-navy': 'Rich cobalt and deep ocean navy tones',
-      'biochem-mint': 'Fresh mint green with clear turquoise highlights',
-      'anatomy-crimson': 'Warm crimson ruby and subtle rose accents',
-      'royal-violet': 'Rich amethyst purple with soft lavender highlights',
-      'sakura-pink': 'Vibrant pink with soft peony rose highlights'
+      'medical-blue': 'Crisp sky blue with gentle turquoise highlights',
+      'surgical-navy': 'Deep ocean cobalt and midnight navy tones',
+      'biochem-mint': 'Fresh emerald green with clear turquoise highlights',
+      'anatomy-crimson': 'Warm ruby crimson and subtle rose accents',
+      'royal-violet': 'Soft lavender with refined amethyst highlights',
+      'sakura-pink': 'Vibrant cherry blossom and soft pink tones'
     },
     paletteChangedToast: (name) => `${name} palette applied`,
     settingsTitle: 'Settings',

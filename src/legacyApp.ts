@@ -879,10 +879,7 @@ export function initInonuApp() {
     if (animate) triggerThemeTransitionWindow();
     document.documentElement.setAttribute('data-palette', key);
     if (animate && state.activeTab !== 'food') {
-      const aura = document.getElementById('ambientAura');
-      if (aura) {
-        aura.setAttribute('data-bloom', aura.getAttribute('data-bloom') === 'a' ? 'b' : 'a');
-      }
+      triggerAmbientBloom();
     }
     saveStore('palette', key);
     syncSystemBarsThemeColor();
@@ -1658,11 +1655,48 @@ export function initInonuApp() {
     });
   }
 
+  let ambientBloomRaf = 0;
+  const tabEnterCleanupTimers = new WeakMap<HTMLElement, number>();
+
   function triggerAmbientBloom() {
     const aura = document.getElementById('ambientAura');
     if (!aura) return;
-    const next = aura.getAttribute('data-bloom') === 'a' ? 'b' : 'a';
-    aura.setAttribute('data-bloom', next);
+    if (ambientBloomRaf) {
+      cancelAnimationFrame(ambientBloomRaf);
+      ambientBloomRaf = 0;
+    }
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) {
+      aura.style.opacity = '0.99';
+      aura.style.setProperty('--amb-bloom-shift', '0px');
+      return;
+    }
+    const startOpacity = 0.03;
+    const endOpacity = 0.99;
+    const startShift = 22;
+    const durationMs = 800;
+    const startTime = performance.now();
+
+    aura.style.opacity = startOpacity.toFixed(3);
+    aura.style.setProperty('--amb-bloom-shift', `${startShift}px`);
+
+    const step = (now: number) => {
+      const elapsed = now - startTime;
+      const p = Math.max(0, Math.min(1, elapsed / durationMs));
+      const eased = 0.5 - 0.5 * Math.cos(p * Math.PI);
+      const curOpacity = startOpacity + (endOpacity - startOpacity) * eased;
+      const curShift = startShift * (1 - eased);
+      aura.style.opacity = curOpacity.toFixed(3);
+      aura.style.setProperty('--amb-bloom-shift', `${curShift.toFixed(2)}px`);
+      if (p < 1) {
+        ambientBloomRaf = requestAnimationFrame(step);
+      } else {
+        ambientBloomRaf = 0;
+        aura.style.opacity = endOpacity.toFixed(3);
+        aura.style.setProperty('--amb-bloom-shift', '0px');
+      }
+    };
+    ambientBloomRaf = requestAnimationFrame(step);
   }
 
   const tabScrollPositions: Record<string, number> = {};
@@ -1719,14 +1753,21 @@ export function initInonuApp() {
       const isTarget = tKey === tabName;
       const wasHidden = el.classList.contains('hidden');
       if (isTarget && wasHidden) wasTargetHidden = true;
+      const prevEnterTimer = tabEnterCleanupTimers.get(el);
+      if (prevEnterTimer) {
+        window.clearTimeout(prevEnterTimer);
+        tabEnterCleanupTimers.delete(el);
+      }
       el.classList.remove('tab-enter-right', 'tab-enter-left');
       el.classList.toggle('hidden', !isTarget);
       if (isTarget && tabDir !== 0) {
         void el.offsetWidth;
         el.classList.add(tabDir > 0 ? 'tab-enter-right' : 'tab-enter-left');
-        el.addEventListener('animationend', () => {
+        const cleanupTimer = window.setTimeout(() => {
+          tabEnterCleanupTimers.delete(el);
           el.classList.remove('tab-enter-right', 'tab-enter-left');
-        }, { once: true });
+        }, 320);
+        tabEnterCleanupTimers.set(el, cleanupTimer);
       }
       if (isTarget && returningToVisitedOrScrolled) {
         el.querySelectorAll('.is-scroll-pending, .ios-scroll-card').forEach((node) => {

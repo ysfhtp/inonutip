@@ -136,6 +136,7 @@ body[data-active-tab="food"] .ios-ambient-bg {
   pointer-events: none;
   overflow: hidden;
   z-index: 0;
+  opacity: 0.99;
   transform: translate3d(0, 0, 0);
   -webkit-backface-visibility: hidden;
   backface-visibility: hidden;
@@ -146,26 +147,18 @@ body[data-active-tab="food"] .ios-ambient-bg {
   position: absolute;
   inset: -44px 0;
   pointer-events: none;
-  will-change: transform;
   transform: translate3d(0, 0, 0);
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
 }
 .ambient-parallax-top {
-  transform: translate3d(0, calc(var(--amb-scroll-px, 0px) * -0.042), 0);
+  transform: translate3d(0, calc(var(--amb-scroll-px, 0px) * -0.042 - var(--amb-bloom-shift, 0px)), 0);
 }
 .ambient-parallax-bottom {
-  transform: translate3d(0, calc(var(--amb-scroll-px, 0px) * 0.032), 0);
+  transform: translate3d(0, calc(var(--amb-scroll-px, 0px) * 0.032 + var(--amb-bloom-shift, 0px)), 0);
 }
 
-.ambient-top {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  max-width: none;
-  border-radius: 0;
-  animation: iosAuraTopBloomA 0.78s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
+.ambient-top,
 .ambient-bottom {
   position: absolute;
   inset: 0;
@@ -173,63 +166,17 @@ body[data-active-tab="food"] .ios-ambient-bg {
   height: 100%;
   max-width: none;
   border-radius: 0;
-  animation: iosAuraBottomBloomA 0.78s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.ios-ambient-aura[data-bloom="b"] .ambient-top {
-  animation-name: iosAuraTopBloomB;
-}
-.ios-ambient-aura[data-bloom="b"] .ambient-bottom {
-  animation-name: iosAuraBottomBloomB;
-}
-
-@keyframes iosAuraTopBloomA {
-  0% {
-    opacity: 0.36;
-    transform: translate3d(0, -18px, 0) scale(1.025);
-  }
-  100% {
-    opacity: 0.96;
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-}
-@keyframes iosAuraTopBloomB {
-  0% {
-    opacity: 0.36;
-    transform: translate3d(0, -18px, 0) scale(1.025);
-  }
-  100% {
-    opacity: 0.96;
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-}
-
-@keyframes iosAuraBottomBloomA {
-  0% {
-    opacity: 0.38;
-    transform: translate3d(0, 18px, 0) scale(1.025);
-  }
-  100% {
-    opacity: 0.98;
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-}
-@keyframes iosAuraBottomBloomB {
-  0% {
-    opacity: 0.38;
-    transform: translate3d(0, 18px, 0) scale(1.025);
-  }
-  100% {
-    opacity: 0.98;
-    transform: translate3d(0, 0, 0) scale(1);
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .ios-ambient-aura {
+    opacity: 0.99 !important;
+  }
   .ambient-top,
   .ambient-bottom,
   .ambient-parallax-top,
   .ambient-parallax-bottom {
+    transition: none !important;
     animation: none !important;
     transform: none !important;
   }
@@ -868,6 +815,11 @@ html.dark[data-glass-density="frosted"] {
   border: 1px solid var(--glass-card-border);
   box-shadow: var(--glass-card-shadow);
 }
+#appMain .ios-glass {
+  transform: translate3d(0, 0, 0);
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
 .ios-glass::before {
   content: "";
   position: absolute;
@@ -1226,16 +1178,16 @@ html.modal-open #appNav #dockContainer {
 
 @keyframes iosCardIn {
   from {
-    opacity: 0;
-    transform: translate3d(0, 12px, 0) scale(0.988);
+    opacity: 0.01;
+    transform: translate3d(0, 10px, 0);
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 .ios-stagger-item {
-  animation: iosCardIn 0.36s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)) backwards;
+  animation: iosCardIn 0.32s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)) backwards;
   animation-delay: var(--stagger-delay, 0ms);
 }
 
@@ -1452,11 +1404,11 @@ html.modal-open #appNav #dockContainer {
   display: none;
 }
 
-/* Directional Tab Page Transitions (Apple Spring Glide) */
+/* Directional Tab Page Transitions (applied to leaf cards only so <section> never becomes a Backdrop Root) */
 @keyframes tabEnterFromRight {
   from {
-    opacity: 0;
-    transform: translate3d(18px, 0, 0);
+    opacity: 0.01;
+    transform: translate3d(14px, 0, 0);
   }
   to {
     opacity: 1;
@@ -1465,76 +1417,82 @@ html.modal-open #appNav #dockContainer {
 }
 @keyframes tabEnterFromLeft {
   from {
-    opacity: 0;
-    transform: translate3d(-18px, 0, 0);
+    opacity: 0.01;
+    transform: translate3d(-14px, 0, 0);
   }
   to {
     opacity: 1;
     transform: translate3d(0, 0, 0);
   }
 }
-.tab-enter-right {
-  animation: tabEnterFromRight 0.34s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)) both;
+.tab-enter-right .ios-glass:not(.ios-stagger-item),
+.tab-enter-right > .ios-tab-card:not(.ios-glass):not(.ios-stagger-item),
+.tab-enter-right #dailySlotsContainer > :not(.ios-glass):not(.ios-stagger-item),
+.tab-enter-right #weeklyDaysContainer > :not(.ios-glass):not(.ios-stagger-item) {
+  animation: tabEnterFromRight 0.28s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)) backwards;
 }
-.tab-enter-left {
-  animation: tabEnterFromLeft 0.34s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)) both;
+.tab-enter-left .ios-glass:not(.ios-stagger-item),
+.tab-enter-left > .ios-tab-card:not(.ios-glass):not(.ios-stagger-item),
+.tab-enter-left #dailySlotsContainer > :not(.ios-glass):not(.ios-stagger-item),
+.tab-enter-left #weeklyDaysContainer > :not(.ios-glass):not(.ios-stagger-item) {
+  animation: tabEnterFromLeft 0.28s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)) backwards;
 }
 
 /* Yemekhane & Daily Directional Day Slide Animations */
 @keyframes daySlideNext {
   0% {
-    opacity: 0;
-    transform: translate3d(32px, 0, 0) scale(0.982);
+    opacity: 0.01;
+    transform: translate3d(26px, 0, 0);
   }
   72% {
     opacity: 1;
-    transform: translate3d(-2px, 0, 0) scale(1.002);
+    transform: translate3d(-2px, 0, 0);
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 @keyframes daySlidePrev {
   0% {
-    opacity: 0;
-    transform: translate3d(-32px, 0, 0) scale(0.982);
+    opacity: 0.01;
+    transform: translate3d(-26px, 0, 0);
   }
   72% {
     opacity: 1;
-    transform: translate3d(2px, 0, 0) scale(1.002);
+    transform: translate3d(2px, 0, 0);
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 @keyframes cardSpringSlideNext {
   0% {
-    opacity: 0;
-    transform: translate3d(34px, 0, 0) scale(0.975);
+    opacity: 0.01;
+    transform: translate3d(28px, 0, 0);
   }
-  70% {
+  72% {
     opacity: 1;
-    transform: translate3d(-2.5px, 0, 0) scale(1.004);
+    transform: translate3d(-2px, 0, 0);
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 @keyframes cardSpringSlidePrev {
   0% {
-    opacity: 0;
-    transform: translate3d(-34px, 0, 0) scale(0.975);
+    opacity: 0.01;
+    transform: translate3d(-28px, 0, 0);
   }
-  70% {
+  72% {
     opacity: 1;
-    transform: translate3d(2.5px, 0, 0) scale(1.004);
+    transform: translate3d(2px, 0, 0);
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 @keyframes foodModeMorph {
@@ -2256,8 +2214,6 @@ html.modal-open #appNav #dockContainer {
 .theme-transitioning .admin-glass-section,
 .theme-transitioning .ios-safe-modal > .ios-glass,
 .theme-transitioning .ios-ambient-bg,
-.theme-transitioning .ambient-top,
-.theme-transitioning .ambient-bottom,
 .theme-transitioning body,
 .theme-transitioning h1,
 .theme-transitioning h2,
@@ -3680,11 +3636,11 @@ html.dark .instructor-inline-btn:focus-visible {
 }
 .ios-scroll-card.is-scroll-pending {
   opacity: 0.32;
-  transform: translate3d(0, 10px, 0) scale(0.99);
+  transform: translate3d(0, 10px, 0);
 }
 .ios-scroll-card.is-scroll-visible {
   opacity: 1;
-  transform: translate3d(0, 0, 0) scale(1);
+  transform: translate3d(0, 0, 0);
 }
 
 /* ==================== SETTINGS 1-ROW GLASS DENSITY SLIDER ==================== */
