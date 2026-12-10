@@ -4988,7 +4988,12 @@ export function initInonuApp() {
     return Number.isFinite(parsed) ? clampCalcNum(parsed, min, max) : null;
   }
 
-  function computeCurrentCommitteeScore(): {
+  function computeCurrentCommitteeScore(liveOverrides?: {
+    mbu?: number;
+    ara?: number;
+    teorik?: number;
+    pratik?: number;
+  }): {
     mbuPts: number;
     araPts: number;
     teorikPts: number;
@@ -4997,10 +5002,10 @@ export function initInonuApp() {
     formula: ReturnType<typeof getScoreFormula>;
   } {
     const formula = getScoreFormula();
-    const mbuVal = clampCalcNum(Number(state.calcMbu ?? 4), 0, formula.mbuWeight);
-    const araVal = clampCalcNum(Number(state.calcAra ?? 80), 0, 100);
-    const teorikVal = clampCalcNum(Number(state.calcTeorik ?? 80), 0, formula.teorikQuestions);
-    const pratikVal = clampCalcNum(Number(state.calcPratik ?? 4), 0, formula.pratikWeight);
+    const mbuVal = clampCalcNum(Number(liveOverrides?.mbu ?? state.calcMbu ?? 4), 0, formula.mbuWeight);
+    const araVal = clampCalcNum(Number(liveOverrides?.ara ?? state.calcAra ?? 80), 0, 100);
+    const teorikVal = clampCalcNum(Number(liveOverrides?.teorik ?? state.calcTeorik ?? 80), 0, formula.teorikQuestions);
+    const pratikVal = clampCalcNum(Number(liveOverrides?.pratik ?? state.calcPratik ?? 4), 0, formula.pratikWeight);
 
     const mbuPts = mbuVal;
     const araPts = (araVal / 100) * formula.araWeight;
@@ -5120,9 +5125,13 @@ export function initInonuApp() {
         : `Kurullar Ort. (%${Math.round(formula.kurulRatio * 100)})`;
     }
 
-    const { mbuPts, araPts, pratikPts, total } = computeCurrentCommitteeScore();
+    const { mbuPts, araPts, pratikPts, total } = computeCurrentCommitteeScore({
+      mbu: parsedMbu !== null ? parsedMbu : mbuEl.value.trim() === '' ? 0 : undefined,
+      ara: parsedAra !== null ? parsedAra : araEl.value.trim() === '' ? 0 : undefined,
+      teorik: parsedTeorik !== null ? parsedTeorik : teorikEl.value.trim() === '' ? 0 : undefined,
+      pratik: parsedPratik !== null ? parsedPratik : pratikEl.value.trim() === '' ? 0 : undefined,
+    });
     const totalStr = total.toFixed(2);
-    outTotal.dataset.fxRaw = totalStr;
     fxRollText(outTotal, totalStr);
 
     const fixedPts = mbuPts + araPts + pratikPts;
@@ -5196,19 +5205,24 @@ export function initInonuApp() {
     const inpHedef = document.getElementById('inpHedefYil') as HTMLInputElement | null;
     const btnSync = document.getElementById('btnSyncKurulOrt');
 
-    if (inpMbu) inpMbu.oninput = () => renderScoreCalculator(false);
-    if (inpAra) inpAra.oninput = () => renderScoreCalculator(false);
-    if (inpTeorik) inpTeorik.oninput = () => renderScoreCalculator(false);
-    if (inpPratik) inpPratik.oninput = () => renderScoreCalculator(false);
-    if (inpHedef) inpHedef.oninput = () => renderScoreCalculator(true);
-    if (inpOrt) {
-      inpOrt.oninput = () => {
-        const v = parseCalcOptional(inpOrt.value, 0, 100);
-        state.calcKurulOrt = v;
-        saveStore('calcKurulOrt', v);
-        renderScoreCalculator(v !== null);
-      };
-    }
+    const bindLiveInput = (el: HTMLInputElement | null, cb: () => void) => {
+      if (!el) return;
+      el.addEventListener('input', cb);
+      el.addEventListener('change', cb);
+    };
+
+    bindLiveInput(inpMbu, () => renderScoreCalculator(false));
+    bindLiveInput(inpAra, () => renderScoreCalculator(false));
+    bindLiveInput(inpTeorik, () => renderScoreCalculator(false));
+    bindLiveInput(inpPratik, () => renderScoreCalculator(false));
+    bindLiveInput(inpHedef, () => renderScoreCalculator(true));
+    bindLiveInput(inpOrt, () => {
+      if (!inpOrt) return;
+      const v = parseCalcOptional(inpOrt.value, 0, 100);
+      state.calcKurulOrt = v;
+      saveStore('calcKurulOrt', v);
+      renderScoreCalculator(v !== null);
+    });
     if (btnSync) {
       btnSync.addEventListener('click', () => {
         state.calcKurulOrt = null;
