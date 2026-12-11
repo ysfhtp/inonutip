@@ -40,6 +40,35 @@ function protectUploadedAssets() {
   };
 }
 
+function emitBuildVersionPlugin(buildId: string): Plugin {
+  return {
+    name: 'emit-build-version',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const cleanUrl = (req.url || '').split('?')[0];
+        if (cleanUrl === '/version.json') {
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+          res.end(JSON.stringify({ buildId: 'dev', builtAt: Date.now() }));
+          return;
+        }
+        next();
+      });
+    },
+    closeBundle() {
+      const distDir = path.resolve(__dirname, 'dist');
+      if (fs.existsSync(distDir)) {
+        fs.writeFileSync(
+          path.join(distDir, 'version.json'),
+          JSON.stringify({ buildId, builtAt: Date.now() }),
+          'utf8',
+        );
+      }
+    },
+  };
+}
+
 function devManifestMiddleware(manifestObj: Record<string, unknown>) {
   return {
     name: 'dev-manifest-middleware',
@@ -302,7 +331,11 @@ function universalBrowserCompatPlugin(): Plugin {
   };
 }
 
-export default defineConfig(() => {
+export default defineConfig(({ mode }) => {
+  const appBuildId = mode === 'development'
+    ? 'dev'
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+
   const pwaManifest = {
     id: './',
     name: 'İnönü Tıp Dönem I Ders Programı',
@@ -338,8 +371,12 @@ export default defineConfig(() => {
 
   return {
     base: './',
+    define: {
+      __APP_BUILD_ID__: JSON.stringify(appBuildId),
+    },
     plugins: [
       protectUploadedAssets(),
+      emitBuildVersionPlugin(appBuildId),
       devManifestMiddleware(pwaManifest),
       react(),
       tailwindcss(),
@@ -399,6 +436,10 @@ export default defineConfig(() => {
                   statuses: [0, 200],
                 },
               },
+            },
+            {
+              urlPattern: /\/version\.json(\?.*)?$/i,
+              handler: 'NetworkOnly',
             },
             {
               urlPattern: /^\/api\/.*/i,

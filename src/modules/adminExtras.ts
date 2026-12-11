@@ -34,9 +34,12 @@ import {
   createBulkCheckboxHtml,
 } from './adminBulkBar.ts';
 import {
+  deleteAdminPushHistory,
+  deleteAdminPushSubscriber,
   fetchAdminPushStats,
   sendAdminPushBroadcast,
   type AdminPushStats,
+  type PushSubscriberItem,
 } from './pushNotifications.ts';
 
 let initialized = false;
@@ -449,10 +452,10 @@ export function initAdminExtras(): void {
 
     <!-- PANE: ANLIK BİLDİRİM GÖNDER (SADECE ANA YÖNETİCİ) -->
     <div id="adminPaneExtrasPush" class="hidden space-y-4">
-      <div class="admin-glass-section p-3.5 sm:p-4 space-y-2.5">
+      <div class="admin-glass-section p-3.5 sm:p-4 space-y-3">
         <div class="flex items-center justify-between gap-2">
           <div class="min-w-0">
-            <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">Abone Cihazlar</h4>
+            <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">Abone Cihazlar &amp; Durum</h4>
             <p id="adminPushStatsLine" class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Yükleniyor...</p>
           </div>
           <button id="btnAdminPushRefresh" type="button" class="ios-press px-2.5 py-1.5 rounded-xl ios-pill-control text-[11px] font-semibold text-slate-700 dark:text-slate-200 shrink-0">Yenile</button>
@@ -460,53 +463,79 @@ export function initAdminExtras(): void {
         <div id="adminPushVapidWarn" class="hidden rounded-2xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-800 dark:text-amber-200">
           Cloudflare Worker kodunuz henüz güncel değil. Güncel Worker kodunu yüklediğinizde bildirim anahtarları otomatik olarak oluşturulur, ek ayar gerekmez.
         </div>
+
+        <div class="flex items-center gap-1.5">
+          <button id="btnAdminPushTabSub" type="button" class="ios-press flex-1 px-3 py-1.5 rounded-xl text-[11px] font-bold bg-blue-600 text-white transition">Açanlar (<span id="adminPushSubCountBadge">0</span>)</button>
+          <button id="btnAdminPushTabUnsub" type="button" class="ios-press flex-1 px-3 py-1.5 rounded-xl text-[11px] font-semibold ios-pill-control text-slate-600 dark:text-slate-300 transition">Açmayanlar (<span id="adminPushUnsubCountBadge">0</span>)</button>
+        </div>
+
+        <input id="adminPushSubSearch" type="search" autocomplete="off" placeholder="İsim, son 4 hane veya cihaz ara..." class="w-full ios-pill-control rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40" />
+
+        <div id="adminPushSubList" class="space-y-1.5 max-h-60 overflow-y-auto overscroll-contain pr-0.5"></div>
       </div>
 
       <form id="adminPushForm" autocomplete="off" class="admin-glass-section p-3.5 sm:p-4 space-y-3" novalidate>
-        <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">Yeni Bildirim Gönder</h4>
-        <input id="adminPushTitleInput" type="text" maxlength="100" required placeholder="Başlık (örn. Ders Saati Değişikliği)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40" />
-        <textarea id="adminPushBodyInput" rows="3" maxlength="280" required placeholder="Bildirim mesajı (örn. Bugünkü 14:30 Anatomi dersi Amfi 2'ye alınmıştır.)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40"></textarea>
-
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          <div>
-            <label class="block text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1 px-0.5">Kategori</label>
-            <select id="adminPushCategorySelect" class="w-full ios-pill-control rounded-xl px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-transparent focus:outline-none">
-              <option value="custom">Genel Bildirim</option>
-              <option value="announcements">Duyuru</option>
-              <option value="cancellations">Ders İptali (Yüksek Öncelik)</option>
-              <option value="overrides">Saat / Amfi Değişikliği</option>
-              <option value="polls">Canlı Anket</option>
-            </select>
-          </div>
-          <div>
-            <label class="block text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1 px-0.5">Hedef Program</label>
-            <select id="adminPushProgSelect" class="w-full ios-pill-control rounded-xl px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-transparent focus:outline-none">
-              <option value="">Tümü (TR + EN)</option>
-              <option value="tr">Sadece Türkçe (TR)</option>
-              <option value="en">Sadece İngilizce (EN)</option>
-            </select>
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">Yeni Bildirim Gönder</h4>
+          <div class="flex items-center gap-1">
+            <button id="btnAdminPushModeAll" type="button" class="ios-press px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-blue-600 text-white transition">Toplu</button>
+            <button id="btnAdminPushModeDirect" type="button" class="ios-press px-2.5 py-1 rounded-full text-[10.5px] font-semibold ios-pill-control text-slate-600 dark:text-slate-300 transition">Kişiye Özel</button>
           </div>
         </div>
 
-        <div class="grid grid-cols-2 gap-2">
-          <div>
-            <label class="block text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1 px-0.5">MBU Grubu</label>
-            <select id="adminPushMbuSelect" class="w-full ios-pill-control rounded-xl px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-transparent focus:outline-none">
-              <option value="">Tüm Gruplar</option>
-              <option value="I">Grup I</option>
-              <option value="II">Grup II</option>
-              <option value="III">Grup III</option>
-              <option value="IV">Grup IV</option>
-              <option value="V">Grup V</option>
-            </select>
+        <div id="adminPushDirectBox" class="hidden rounded-2xl ios-pill-control p-2.5 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[10.5px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">Seçili Alıcılar</span>
+            <button id="btnAdminPushClearDirect" type="button" class="ios-press text-[10.5px] font-semibold text-rose-500 hover:underline">Temizle</button>
           </div>
-          <div>
-            <label class="block text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1 px-0.5">Lab Grubu</label>
-            <select id="adminPushLabSelect" class="w-full ios-pill-control rounded-xl px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-transparent focus:outline-none">
-              <option value="">Tüm Lablar</option>
-              <option value="1">Lab 1</option>
-              <option value="2">Lab 2</option>
-            </select>
+          <div id="adminPushDirectChips" class="flex flex-wrap gap-1.5"></div>
+        </div>
+
+        <input id="adminPushTitleInput" type="text" maxlength="100" required placeholder="Başlık (örn. Ders Saati Değişikliği)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40" />
+        <textarea id="adminPushBodyInput" rows="3" maxlength="280" required placeholder="Bildirim mesajı (örn. Bugünkü 14:30 Anatomi dersi Amfi 2'ye alınmıştır.)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40"></textarea>
+
+        <div id="adminPushBulkFilters" class="space-y-2">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1 px-0.5">Kategori</label>
+              <select id="adminPushCategorySelect" class="w-full ios-pill-control rounded-xl px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-transparent focus:outline-none">
+                <option value="custom">Genel Bildirim</option>
+                <option value="announcements">Duyuru</option>
+                <option value="cancellations">Ders İptali (Yüksek Öncelik)</option>
+                <option value="overrides">Saat / Amfi Değişikliği</option>
+                <option value="polls">Canlı Anket</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1 px-0.5">Hedef Program</label>
+              <select id="adminPushProgSelect" class="w-full ios-pill-control rounded-xl px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-transparent focus:outline-none">
+                <option value="">Tümü (TR + EN)</option>
+                <option value="tr">Sadece Türkçe (TR)</option>
+                <option value="en">Sadece İngilizce (EN)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1 px-0.5">MBU Grubu</label>
+              <select id="adminPushMbuSelect" class="w-full ios-pill-control rounded-xl px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-transparent focus:outline-none">
+                <option value="">Tüm Gruplar</option>
+                <option value="I">Grup I</option>
+                <option value="II">Grup II</option>
+                <option value="III">Grup III</option>
+                <option value="IV">Grup IV</option>
+                <option value="V">Grup V</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1 px-0.5">Lab Grubu</label>
+              <select id="adminPushLabSelect" class="w-full ios-pill-control rounded-xl px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-transparent focus:outline-none">
+                <option value="">Tüm Lablar</option>
+                <option value="1">Lab 1</option>
+                <option value="2">Lab 2</option>
+              </select>
+            </div>
           </div>
         </div>
 
@@ -514,7 +543,10 @@ export function initAdminExtras(): void {
       </form>
 
       <div class="space-y-2">
-        <h4 class="px-1 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Son Gönderimler</h4>
+        <div class="flex items-center justify-between gap-2 px-1">
+          <h4 class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Son Gönderimler</h4>
+          <button id="btnAdminPushClearHistory" type="button" class="hidden ios-press text-[11px] font-semibold text-rose-500 hover:underline">Geçmişi Temizle</button>
+        </div>
         <div id="adminPushHistoryList" class="space-y-2"></div>
       </div>
     </div>
@@ -2418,25 +2450,209 @@ export function initAdminExtras(): void {
   };
 
   // ==================== ADMIN WEB PUSH SENDER (MAIN ADMIN ONLY) ====================
+  let lastPushStats: AdminPushStats | null = null;
+  let pushSubTab: 'subscribed' | 'unsubscribed' = 'subscribed';
+  let pushSendMode: 'bulk' | 'direct' = 'bulk';
+  const selectedDirectSubIds = new Set<string>();
+
   const syncPushHubVisibility = () => {
     const btn = document.getElementById('btnHubExtrasPush');
     if (btn) btn.classList.toggle('hidden', !Boolean(getBridge()?.isAdmin()));
   };
 
+  const resolveSubscriberDisplayName = (sub: PushSubscriberItem): { name: string; last4: string } => {
+    const students = getBridge()?.getAdminStudents?.() || [];
+    const matched = sub.studentHash
+      ? students.find((st) => String(st.authHash || '').toLowerCase() === sub.studentHash.toLowerCase())
+      : undefined;
+    const name = sub.studentName || matched?.name || 'Misafir Cihaz';
+    const last4 = sub.studentLast4 || matched?.last4 || '';
+    return { name, last4 };
+  };
+
+  const syncPushModeUi = () => {
+    const btnAll = document.getElementById('btnAdminPushModeAll');
+    const btnDir = document.getElementById('btnAdminPushModeDirect');
+    const directBox = document.getElementById('adminPushDirectBox');
+    const bulkFilters = document.getElementById('adminPushBulkFilters');
+    const chipsWrap = document.getElementById('adminPushDirectChips');
+    const isDirect = pushSendMode === 'direct';
+
+    if (btnAll) {
+      btnAll.className = isDirect
+        ? 'ios-press px-2.5 py-1 rounded-full text-[10.5px] font-semibold ios-pill-control text-slate-600 dark:text-slate-300 transition'
+        : 'ios-press px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-blue-600 text-white transition';
+    }
+    if (btnDir) {
+      btnDir.className = isDirect
+        ? 'ios-press px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-blue-600 text-white transition'
+        : 'ios-press px-2.5 py-1 rounded-full text-[10.5px] font-semibold ios-pill-control text-slate-600 dark:text-slate-300 transition';
+    }
+    directBox?.classList.toggle('hidden', !isDirect);
+    bulkFilters?.classList.toggle('hidden', isDirect);
+
+    if (chipsWrap) {
+      const subs = lastPushStats?.subscribers || [];
+      const chosen = subs.filter((s) => selectedDirectSubIds.has(s.id));
+      if (!chosen.length) {
+        chipsWrap.innerHTML = `<span class="text-[11px] text-slate-400">Yukarıdaki <strong>Açanlar</strong> listesinden kişi veya cihaz seçin.</span>`;
+      } else {
+        chipsWrap.innerHTML = chosen
+          .map((s) => {
+            const info = resolveSubscriberDisplayName(s);
+            const label = info.last4 ? `${info.name} (••${info.last4})` : info.name;
+            return `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-500/15 text-blue-700 dark:text-blue-300 text-[11px] font-semibold">
+              <span class="truncate max-w-[160px]">${escapeHtml(label)}</span>
+              <button type="button" data-push-chip-remove="${escapeHtml(s.id)}" class="hover:text-rose-500 font-bold" aria-label="Kaldır">×</button>
+            </span>`;
+          })
+          .join('');
+      }
+    }
+  };
+
+  const renderPushSubscribersList = () => {
+    const listEl = document.getElementById('adminPushSubList');
+    const subBadge = document.getElementById('adminPushSubCountBadge');
+    const unsubBadge = document.getElementById('adminPushUnsubCountBadge');
+    const tabSub = document.getElementById('btnAdminPushTabSub');
+    const tabUnsub = document.getElementById('btnAdminPushTabUnsub');
+    const searchInp = document.getElementById('adminPushSubSearch') as HTMLInputElement | null;
+    const q = (searchInp?.value || '').trim().toLocaleLowerCase('tr');
+
+    const subs = lastPushStats?.subscribers || [];
+    const students = (getBridge()?.getAdminStudents?.() || []).filter((st) => st.active !== false);
+    const subscribedHashSet = new Set(subs.map((s) => s.studentHash.toLowerCase()).filter(Boolean));
+    const unsubscribedStudents = students.filter((st) => !subscribedHashSet.has(String(st.authHash || '').toLowerCase()));
+
+    if (subBadge) subBadge.textContent = String(subs.length);
+    if (unsubBadge) unsubBadge.textContent = String(unsubscribedStudents.length);
+
+    if (tabSub) {
+      tabSub.className =
+        pushSubTab === 'subscribed'
+          ? 'ios-press flex-1 px-3 py-1.5 rounded-xl text-[11px] font-bold bg-blue-600 text-white transition'
+          : 'ios-press flex-1 px-3 py-1.5 rounded-xl text-[11px] font-semibold ios-pill-control text-slate-600 dark:text-slate-300 transition';
+    }
+    if (tabUnsub) {
+      tabUnsub.className =
+        pushSubTab === 'unsubscribed'
+          ? 'ios-press flex-1 px-3 py-1.5 rounded-xl text-[11px] font-bold bg-blue-600 text-white transition'
+          : 'ios-press flex-1 px-3 py-1.5 rounded-xl text-[11px] font-semibold ios-pill-control text-slate-600 dark:text-slate-300 transition';
+    }
+
+    if (!listEl) return;
+
+    if (pushSubTab === 'subscribed') {
+      const filtered = subs.filter((s) => {
+        if (!q) return true;
+        const info = resolveSubscriberDisplayName(s);
+        const hay = `${info.name} ${info.last4} ${s.deviceLabel} ${s.prog} ${s.mbu} ${s.lab}`.toLocaleLowerCase('tr');
+        return hay.includes(q);
+      });
+      if (!filtered.length) {
+        listEl.innerHTML = `<div class="rounded-2xl ios-pill-control p-3 text-center text-[11px] text-slate-400">${subs.length ? 'Aramaya uygun abone bulunamadı.' : 'Henüz bildirimleri açan cihaz yok.'}</div>`;
+        return;
+      }
+      listEl.innerHTML = filtered
+        .map((s) => {
+          const info = resolveSubscriberDisplayName(s);
+          const isChecked = selectedDirectSubIds.has(s.id);
+          const metaParts = [
+            s.prog ? s.prog.toUpperCase() : '',
+            s.mbu ? `MBU ${s.mbu}` : '',
+            s.lab ? `Lab ${s.lab}` : '',
+          ].filter(Boolean);
+          const deviceTxt = s.deviceLabel || (s.isStandalone ? 'Uygulama (PWA)' : 'Tarayıcı');
+          const dt = s.updatedAtMs
+            ? new Date(s.updatedAtMs).toLocaleString('tr-TR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
+            : '';
+          return `
+            <div class="ios-pill-control rounded-2xl px-3 py-2 flex items-center gap-2.5">
+              <input type="checkbox" data-push-sub-select="${escapeHtml(s.id)}" ${isChecked ? 'checked' : ''} aria-label="${escapeHtml(info.name)} seç" />
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="text-xs font-bold text-slate-900 dark:text-white truncate">${escapeHtml(info.name)}</span>
+                  ${info.last4 ? `<span class="text-[10px] font-mono text-slate-400">••${escapeHtml(info.last4)}</span>` : ''}
+                  ${metaParts.length ? `<span class="px-1.5 py-0.5 rounded-md bg-blue-500/12 text-blue-600 dark:text-blue-300 text-[9.5px] font-bold">${escapeHtml(metaParts.join(' · '))}</span>` : ''}
+                </div>
+                <div class="flex items-center gap-2 text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  <span class="truncate">${escapeHtml(deviceTxt)}</span>
+                  ${dt ? `<span class="text-[10px] text-slate-400 shrink-0 tabular-nums">· ${escapeHtml(dt)}</span>` : ''}
+                </div>
+              </div>
+              <button type="button" data-push-sub-del="${escapeHtml(s.id)}" class="ios-press px-2 py-1 rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400 text-[10.5px] font-semibold shrink-0 hover:bg-rose-500/20 transition">Sil</button>
+            </div>
+          `;
+        })
+        .join('');
+    } else {
+      const filtered = unsubscribedStudents.filter((st) => {
+        if (!q) return true;
+        const hay = `${st.name} ${st.last4} ${st.lang} ${st.mbu} ${st.lab}`.toLocaleLowerCase('tr');
+        return hay.includes(q);
+      });
+      if (!students.length) {
+        listEl.innerHTML = `<div class="rounded-2xl ios-pill-control p-3 text-center text-[11px] text-slate-400">Öğrenci listesi yükleniyor...</div>`;
+        return;
+      }
+      if (!filtered.length) {
+        listEl.innerHTML = `<div class="rounded-2xl ios-pill-control p-3 text-center text-[11px] text-slate-400">${unsubscribedStudents.length ? 'Aramaya uygun öğrenci bulunamadı.' : 'Tüm kayıtlı öğrenciler bildirimleri açmış!'}</div>`;
+        return;
+      }
+      listEl.innerHTML = filtered
+        .slice(0, 120)
+        .map((st) => {
+          const metaParts = [
+            st.lang ? st.lang.toUpperCase() : '',
+            st.mbu ? `MBU ${st.mbu}` : '',
+            st.lab ? `Lab ${st.lab}` : '',
+          ].filter(Boolean);
+          return `
+            <div class="ios-pill-control rounded-2xl px-3 py-2 flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5">
+                  <span class="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">${escapeHtml(st.name)}</span>
+                  ${st.last4 ? `<span class="text-[10px] font-mono text-slate-400">••${escapeHtml(st.last4)}</span>` : ''}
+                </div>
+                ${metaParts.length ? `<p class="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">${escapeHtml(metaParts.join(' · '))}</p>` : ''}
+              </div>
+              <span class="px-2 py-0.5 rounded-full bg-slate-500/10 text-slate-500 dark:text-slate-400 text-[10px] font-semibold shrink-0">Kapalı</span>
+            </div>
+          `;
+        })
+        .join('');
+    }
+  };
+
   const renderPushStats = (stats: AdminPushStats | null) => {
+    lastPushStats = stats;
     const countHub = document.getElementById('countHubPush');
     const statsLine = document.getElementById('adminPushStatsLine');
     const vapidWarn = document.getElementById('adminPushVapidWarn');
     const histList = document.getElementById('adminPushHistoryList');
+    const clearHistBtn = document.getElementById('btnAdminPushClearHistory');
+
     if (!stats) {
       if (statsLine) statsLine.textContent = 'Abone bilgisi alınamadı (Worker güncellemesi gerekebilir).';
       return;
     }
+
+    // Drop any selected direct IDs that no longer exist
+    const validIds = new Set((stats.subscribers || []).map((s) => s.id));
+    for (const id of Array.from(selectedDirectSubIds)) {
+      if (!validIds.has(id)) selectedDirectSubIds.delete(id);
+    }
+
     if (countHub) countHub.textContent = String(stats.total);
     if (statsLine) {
-      statsLine.textContent = `Toplam ${stats.total} cihaz (TR: ${stats.trCount}, EN: ${stats.enCount}${stats.unknownCount ? `, Diğer: ${stats.unknownCount}` : ''})`;
+      statsLine.textContent = `Toplam ${stats.total} abone cihaz (TR: ${stats.trCount}, EN: ${stats.enCount}${stats.unknownCount ? `, Misafir/Diğer: ${stats.unknownCount}` : ''})`;
     }
     if (vapidWarn) vapidWarn.classList.toggle('hidden', stats.vapidConfigured);
+    renderPushSubscribersList();
+    syncPushModeUi();
+
+    if (clearHistBtn) clearHistBtn.classList.toggle('hidden', !stats.history.length);
     if (histList) {
       if (!stats.history.length) {
         histList.innerHTML = `<div class="admin-glass-section p-4 text-center text-xs text-slate-400">Henüz bildirim gönderilmedi.</div>`;
@@ -2449,21 +2665,28 @@ export function initAdminExtras(): void {
               hour: '2-digit',
               minute: '2-digit',
             });
-            const scopeParts = [
-              h.targetProg ? h.targetProg.toUpperCase() : 'TR+EN',
-              h.targetMbu ? `MBU ${h.targetMbu}` : '',
-              h.targetLab ? `Lab ${h.targetLab}` : '',
-            ].filter(Boolean);
+            const scopeText = h.targetLabel
+              ? h.targetLabel
+              : [
+                  h.targetProg ? h.targetProg.toUpperCase() : 'TR+EN',
+                  h.targetMbu ? `MBU ${h.targetMbu}` : '',
+                  h.targetLab ? `Lab ${h.targetLab}` : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ');
             return `
               <div class="admin-glass-section p-3 space-y-1">
                 <div class="flex items-start justify-between gap-2">
                   <p class="text-xs font-bold text-slate-900 dark:text-white leading-snug">${escapeHtml(h.title)}</p>
-                  <span class="text-[10.5px] font-bold text-emerald-600 dark:text-emerald-400 tabular-nums shrink-0">${h.delivered}/${h.targeted}</span>
+                  <div class="flex items-center gap-2 shrink-0">
+                    <span class="text-[10.5px] font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">${h.delivered}/${h.targeted}</span>
+                    <button type="button" data-push-hist-del="${escapeHtml(h.id)}" class="ios-press px-2 py-0.5 rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400 text-[10px] font-semibold hover:bg-rose-500/20 transition">Sil</button>
+                  </div>
                 </div>
                 <p class="text-[11px] text-slate-600 dark:text-slate-300 leading-snug">${escapeHtml(h.body)}</p>
                 <div class="flex items-center justify-between gap-2 text-[10px] text-slate-400 pt-0.5">
-                  <span>${escapeHtml(scopeParts.join(' · '))}</span>
-                  <span class="tabular-nums">${escapeHtml(dt)}</span>
+                  <span class="truncate">${escapeHtml(scopeText)}</span>
+                  <span class="tabular-nums shrink-0">${escapeHtml(dt)}</span>
                 </div>
               </div>
             `;
@@ -2475,12 +2698,115 @@ export function initAdminExtras(): void {
 
   const refreshAdminPushPanel = async () => {
     if (!getBridge()?.isAdmin()) return;
+    getBridge()?.ensureAdminCommandDataLoaded?.();
     const stats = await fetchAdminPushStats();
     renderPushStats(stats);
   };
 
   document.getElementById('btnAdminPushRefresh')?.addEventListener('click', () => {
     void refreshAdminPushPanel();
+  });
+
+  document.getElementById('btnAdminPushTabSub')?.addEventListener('click', () => {
+    pushSubTab = 'subscribed';
+    renderPushSubscribersList();
+  });
+
+  document.getElementById('btnAdminPushTabUnsub')?.addEventListener('click', () => {
+    pushSubTab = 'unsubscribed';
+    getBridge()?.ensureAdminCommandDataLoaded?.();
+    renderPushSubscribersList();
+  });
+
+  document.getElementById('adminPushSubSearch')?.addEventListener('input', () => {
+    renderPushSubscribersList();
+  });
+
+  document.getElementById('btnAdminPushModeAll')?.addEventListener('click', () => {
+    pushSendMode = 'bulk';
+    syncPushModeUi();
+  });
+
+  document.getElementById('btnAdminPushModeDirect')?.addEventListener('click', () => {
+    pushSendMode = 'direct';
+    syncPushModeUi();
+  });
+
+  document.getElementById('btnAdminPushClearDirect')?.addEventListener('click', () => {
+    selectedDirectSubIds.clear();
+    renderPushSubscribersList();
+    syncPushModeUi();
+  });
+
+  document.getElementById('adminPushDirectChips')?.addEventListener('click', (ev) => {
+    const btn = (ev.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-push-chip-remove]');
+    if (!btn) return;
+    const id = btn.getAttribute('data-push-chip-remove') || '';
+    if (id) {
+      selectedDirectSubIds.delete(id);
+      renderPushSubscribersList();
+      syncPushModeUi();
+    }
+  });
+
+  document.getElementById('adminPushSubList')?.addEventListener('change', (ev) => {
+    const cb = (ev.target as HTMLElement | null)?.closest<HTMLInputElement>('input[data-push-sub-select]');
+    if (!cb) return;
+    const id = cb.getAttribute('data-push-sub-select') || '';
+    if (!id) return;
+    if (cb.checked) {
+      selectedDirectSubIds.add(id);
+      pushSendMode = 'direct';
+    } else {
+      selectedDirectSubIds.delete(id);
+    }
+    syncPushModeUi();
+  });
+
+  document.getElementById('adminPushSubList')?.addEventListener('click', async (ev) => {
+    const delBtn = (ev.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-push-sub-del]');
+    if (!delBtn) return;
+    const id = delBtn.getAttribute('data-push-sub-del') || '';
+    if (!id) return;
+    delBtn.disabled = true;
+    const ok = await deleteAdminPushSubscriber(id);
+    if (ok) {
+      selectedDirectSubIds.delete(id);
+      getBridge()?.showToast('Abone cihaz listeden silindi.');
+      void refreshAdminPushPanel();
+    } else {
+      delBtn.disabled = false;
+      getBridge()?.showToast('Abone cihaz silinemedi.');
+    }
+  });
+
+  document.getElementById('adminPushHistoryList')?.addEventListener('click', async (ev) => {
+    const delBtn = (ev.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-push-hist-del]');
+    if (!delBtn) return;
+    const id = delBtn.getAttribute('data-push-hist-del') || '';
+    if (!id) return;
+    delBtn.disabled = true;
+    const ok = await deleteAdminPushHistory(id);
+    if (ok) {
+      getBridge()?.showToast('Bildirim kaydı silindi.');
+      void refreshAdminPushPanel();
+    } else {
+      delBtn.disabled = false;
+      getBridge()?.showToast('Bildirim kaydı silinemedi.');
+    }
+  });
+
+  document.getElementById('btnAdminPushClearHistory')?.addEventListener('click', async () => {
+    const btn = document.getElementById('btnAdminPushClearHistory') as HTMLButtonElement | null;
+    if (btn) btn.disabled = true;
+    const ok = await deleteAdminPushHistory('all');
+    if (btn) btn.disabled = false;
+    if (ok) {
+      getBridge()?.showToast('Tüm bildirim geçmişi temizlendi.');
+      void refreshAdminPushPanel();
+    } else {
+      getBridge()?.showToast('Geçmiş temizlenemedi.');
+    }
   });
 
   document.getElementById('adminPushForm')?.addEventListener('submit', async (ev) => {
@@ -2504,6 +2830,11 @@ export function initAdminExtras(): void {
       bridge.showToast('Lütfen başlık ve bildirim mesajı girin.');
       return;
     }
+    if (pushSendMode === 'direct' && selectedDirectSubIds.size === 0) {
+      bridge.showToast('Kişiye özel gönderim için listeden en az bir alıcı seçin.');
+      return;
+    }
+
     if (submitBtn) {
       submitBtn.disabled = true;
       submitBtn.textContent = 'Gönderiliyor...';
@@ -2511,13 +2842,26 @@ export function initAdminExtras(): void {
     try {
       const category = (catSel?.value || 'custom') as 'announcements' | 'cancellations' | 'overrides' | 'polls' | 'custom';
       const targetProg = (progSel?.value || '') as '' | 'tr' | 'en';
+      let targetLabel = '';
+      if (pushSendMode === 'direct') {
+        const subs = lastPushStats?.subscribers || [];
+        const names = subs
+          .filter((s) => selectedDirectSubIds.has(s.id))
+          .map((s) => resolveSubscriberDisplayName(s).name);
+        targetLabel =
+          names.length === 1
+            ? `Kişiye Özel: ${names[0]}`
+            : `Kişiye Özel (${names.length} cihaz)`;
+      }
       const res = await sendAdminPushBroadcast({
         title,
         body,
-        category,
-        targetProg,
-        targetMbu: mbuSel?.value || '',
-        targetLab: labSel?.value || '',
+        category: pushSendMode === 'direct' ? 'custom' : category,
+        targetProg: pushSendMode === 'direct' ? '' : targetProg,
+        targetMbu: pushSendMode === 'direct' ? '' : mbuSel?.value || '',
+        targetLab: pushSendMode === 'direct' ? '' : labSel?.value || '',
+        targetSubIds: pushSendMode === 'direct' ? Array.from(selectedDirectSubIds) : undefined,
+        targetLabel: targetLabel || undefined,
         urgency: category === 'cancellations' ? 'high' : 'normal',
       });
       if (!res.ok) {

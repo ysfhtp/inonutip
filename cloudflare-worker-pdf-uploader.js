@@ -1561,6 +1561,11 @@ async function handleStoreApi(request, env, reqUrl, subPath, cors = {}) {
     const studentHash = VALID_HEX32_RE.test(String(body.studentHash || '').trim().toLowerCase())
       ? String(body.studentHash).trim().toLowerCase()
       : '';
+    const studentName = String(body.studentName || '').trim().slice(0, 80);
+    const rawLast4 = String(body.studentLast4 || '').replace(/\D+/g, '').slice(-4);
+    const studentLast4 = rawLast4.length === 4 ? rawLast4 : '';
+    const deviceLabel = String(body.deviceLabel || '').trim().slice(0, 80);
+    const isStandalone = Boolean(body.isStandalone);
     const rawPrefs = body.prefs && typeof body.prefs === 'object' ? body.prefs : {};
     const prefs = {
       announcements: rawPrefs.announcements !== false,
@@ -1571,6 +1576,7 @@ async function handleStoreApi(request, env, reqUrl, subPath, cors = {}) {
     };
     const store = await readPushSubscriptions(bucket);
     const now = Date.now();
+    const prev = store.subscriptions[subKey] || {};
     store.subscriptions[subKey] = {
       id: subKey,
       endpoint,
@@ -1578,9 +1584,14 @@ async function handleStoreApi(request, env, reqUrl, subPath, cors = {}) {
       prog,
       mbu,
       lab,
-      studentHash,
+      studentHash: studentHash || prev.studentHash || '',
+      studentName: studentName || prev.studentName || '',
+      studentLast4: studentLast4 || prev.studentLast4 || '',
+      deviceLabel: deviceLabel || prev.deviceLabel || '',
+      isStandalone,
       prefs,
       deviceId: getRequestDeviceId(request, reqUrl),
+      createdAtMs: Number(prev.createdAtMs) || now,
       updatedAtMs: now,
     };
     await writePushSubscriptions(bucket, store);
@@ -1602,7 +1613,7 @@ async function handleStoreApi(request, env, reqUrl, subPath, cors = {}) {
     return jsonResponse({ ok: true, removed: subKey });
   }
 
-  // GET /api/store/push/stats -> Main Admin only subscriber stats & recent sends
+  // GET /api/store/push/stats -> Main Admin only subscriber stats, device/user roster & recent sends
   if (method === 'GET' && parts.length === 2 && parts[0] === 'push' && parts[1] === 'stats') {
     if (!(await verifyMainAdminSecret(request, env))) {
       return jsonResponse({ ok: false, error: 'UNAUTHORIZED' }, 401);
@@ -1617,6 +1628,23 @@ async function handleStoreApi(request, env, reqUrl, subPath, cors = {}) {
       else if (s?.prog === 'en') enCount += 1;
       else unknownCount += 1;
     }
+    const subscribers = list
+      .map((s) => ({
+        id: String(s?.id || ''),
+        studentHash: String(s?.studentHash || ''),
+        studentName: String(s?.studentName || ''),
+        studentLast4: String(s?.studentLast4 || ''),
+        prog: String(s?.prog || ''),
+        mbu: String(s?.mbu || ''),
+        lab: String(s?.lab || ''),
+        deviceLabel: String(s?.deviceLabel || ''),
+        isStandalone: Boolean(s?.isStandalone),
+        deviceId: String(s?.deviceId || ''),
+        prefs: s?.prefs || {},
+        updatedAtMs: Number(s?.updatedAtMs) || 0,
+      }))
+      .sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+
     return jsonResponse({
       ok: true,
       vapidConfigured: Boolean(vapid),
@@ -1624,11 +1652,49 @@ async function handleStoreApi(request, env, reqUrl, subPath, cors = {}) {
       trCount,
       enCount,
       unknownCount,
+      subscribers,
       history: store.history || [],
     });
   }
 
-  // POST /api/store/push/send -> Main Admin only push notification broadcast
+  // POST /api/store/push/delete-history -> Main Admin only delete one or all sent notification history entries
+  if (method === 'POST' && parts.length === 2 && parts[0] === 'push' && parts[1] === 'delete-history') {
+    if (!(await verifyMainAdminSecret(request, env))) {
+      return jsonResponse({ ok: false, error: 'UNAUTHORIZED' }, 401);
+    }
+    const body = await parseJsonBody(request);
+    if (!body) return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
+    const store = await readPushSubscriptions(bucket);
+    if (body.clearAll === true) {
+      store.history = [];
+    } else {
+      const targetId = String(body.id || '').trim();
+      if (!targetId) return jsonResponse({ ok: false, error: 'MISSING_ID' }, 400);
+      store.history = (store.history || []).filter((h) => String(h?.id || '') !== targetId);
+    }
+    await writePushSubscriptions(bucket, store);
+    return jsonResponse({ ok: true, remaining: store.history.length });
+  }
+
+  // POST /api/store/push/delete-subscriber -> Main Admin only remove a subscriber device
+  if (method === 'POST' && parts.length === 2 && parts[0] === 'push' && parts[1] === 'delete-subscriber') {
+    if (!(await verifyMainAdminSecret(request, env))) {
+      return jsonResponse({ ok: false, error: 'UNAUTHORIZED' }, 401);
+    }
+    const body = await parseJsonBody(request);
+    if (!body) return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
+    const subId = String(body.id || '').trim();
+    if (!subId) return jsonResponse({ ok: false, error: 'MISSING_ID' }, 400);
+    const store = await readPushSubscriptions(bucket);
+    const existed = Boolean(store.subscriptions[subId]);
+    if (existed) {
+      delete store.subscriptions[subId];
+      await writePushSubscriptions(bucket, store);
+    }
+    return jsonResponse({ ok: true, removed: existed ? subId : '' });
+  }
+
+  // POST /api/store/push/send -> Main Admin only push notification broadcast or person-specific send
   if (method === 'POST' && parts.length === 2 && parts[0] === 'push' && parts[1] === 'send') {
     if (!(await verifyMainAdminSecret(request, env))) {
       return jsonResponse({ ok: false, error: 'UNAUTHORIZED' }, 401);
@@ -1649,6 +1715,12 @@ async function handleStoreApi(request, env, reqUrl, subPath, cors = {}) {
       ? String(body.targetMbu).toUpperCase()
       : '';
     const targetLab = body.targetLab === '1' || body.targetLab === '2' ? body.targetLab : '';
+    const rawTargetSubIds = Array.isArray(body.targetSubIds)
+      ? body.targetSubIds.map((x) => String(x || '').trim()).filter((x) => x.length >= 8 && x.length <= 64).slice(0, 100)
+      : [];
+    const targetSubIdSet = new Set(rawTargetSubIds);
+    const isDirectTarget = targetSubIdSet.size > 0;
+    const targetLabel = String(body.targetLabel || '').trim().slice(0, 120);
     const validCategories = ['announcements', 'cancellations', 'overrides', 'polls', 'custom'];
     const category = validCategories.includes(String(body.category || '')) ? String(body.category) : 'custom';
     const urgency = body.urgency === 'high' || category === 'cancellations' ? 'high' : 'normal';
@@ -1657,8 +1729,11 @@ async function handleStoreApi(request, env, reqUrl, subPath, cors = {}) {
 
     const store = await readPushSubscriptions(bucket);
     const allEntries = Object.entries(store.subscriptions || {});
-    const targets = allEntries.filter(([, s]) => {
+    const targets = allEntries.filter(([subKey, s]) => {
       if (!s || !s.endpoint || !s.keys?.p256dh || !s.keys?.auth) return false;
+      if (isDirectTarget) {
+        return targetSubIdSet.has(subKey) || targetSubIdSet.has(String(s.id || ''));
+      }
       if (targetProg && s.prog && s.prog !== targetProg) return false;
       if (targetMbu && s.mbu && s.mbu !== targetMbu) return false;
       if (targetLab && s.lab && s.lab !== targetLab) return false;
@@ -1708,16 +1783,17 @@ async function handleStoreApi(request, env, reqUrl, subPath, cors = {}) {
       title,
       body: message,
       category,
-      targetProg,
-      targetMbu,
-      targetLab,
+      targetProg: isDirectTarget ? '' : targetProg,
+      targetMbu: isDirectTarget ? '' : targetMbu,
+      targetLab: isDirectTarget ? '' : targetLab,
+      targetLabel: isDirectTarget ? (targetLabel || `Kişiye Özel (${targets.length})`) : '',
       targeted: targets.length,
       delivered,
       failed,
       pruned: expiredKeys.length,
       sentAtMs: Date.now(),
     };
-    store.history = [histEntry, ...(store.history || [])].slice(0, 25);
+    store.history = [histEntry, ...(store.history || [])].slice(0, 40);
     await writePushSubscriptions(bucket, store);
 
     return jsonResponse({

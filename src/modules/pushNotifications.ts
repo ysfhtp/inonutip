@@ -9,6 +9,21 @@ export interface PushCategoryPrefs {
   custom: boolean;
 }
 
+export interface PushSubscriberItem {
+  id: string;
+  studentHash: string;
+  studentName: string;
+  studentLast4: string;
+  prog: string;
+  mbu: string;
+  lab: string;
+  deviceLabel: string;
+  isStandalone: boolean;
+  deviceId: string;
+  prefs: Partial<PushCategoryPrefs>;
+  updatedAtMs: number;
+}
+
 export interface PushBroadcastHistoryItem {
   id: string;
   title: string;
@@ -17,6 +32,7 @@ export interface PushBroadcastHistoryItem {
   targetProg: string;
   targetMbu: string;
   targetLab: string;
+  targetLabel?: string;
   targeted: number;
   delivered: number;
   failed: number;
@@ -30,13 +46,13 @@ export interface AdminPushStats {
   trCount: number;
   enCount: number;
   unknownCount: number;
+  subscribers: PushSubscriberItem[];
   history: PushBroadcastHistoryItem[];
 }
 
 const PUSH_PREFS_LS_KEY = 'inonu_tip_push_prefs_v1';
-const PUSH_PROMPT_BROWSER_DISMISSED_KEY = 'inonu_tip_push_prompt_browser_dismissed_v1';
-const PUSH_PROMPT_PWA_DISMISSED_KEY = 'inonu_tip_push_prompt_pwa_dismissed_v1';
-const PROMPT_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000; // 7 gün
+const PUSH_PROMPT_BROWSER_REJECTED_KEY = 'inonu_tip_push_prompt_v2_browser_rejected';
+const PUSH_PROMPT_PWA_REJECTED_KEY = 'inonu_tip_push_prompt_v2_pwa_rejected';
 
 const DEFAULT_PREFS: PushCategoryPrefs = {
   announcements: true,
@@ -77,25 +93,21 @@ function saveLocalPrefs(prefs: PushCategoryPrefs): void {
   }
 }
 
-function getPromptDismissKey(): string {
-  return isStandaloneMode() ? PUSH_PROMPT_PWA_DISMISSED_KEY : PUSH_PROMPT_BROWSER_DISMISSED_KEY;
+function getPromptRejectKey(): string {
+  return isStandaloneMode() ? PUSH_PROMPT_PWA_REJECTED_KEY : PUSH_PROMPT_BROWSER_REJECTED_KEY;
 }
 
-function isPromptDismissedRecently(): boolean {
+function isPromptPermanentlyRejected(): boolean {
   try {
-    const raw = localStorage.getItem(getPromptDismissKey());
-    if (!raw) return false;
-    const ts = Number(raw);
-    if (!Number.isFinite(ts) || ts <= 0) return false;
-    return Date.now() - ts < PROMPT_COOLDOWN_MS;
+    return localStorage.getItem(getPromptRejectKey()) === '1';
   } catch {
     return false;
   }
 }
 
-function markPromptDismissed(): void {
+function markPromptPermanentlyRejected(): void {
   try {
-    localStorage.setItem(getPromptDismissKey(), String(Date.now()));
+    localStorage.setItem(getPromptRejectKey(), '1');
   } catch {
     // ignore storage errors
   }
@@ -129,6 +141,10 @@ function isIosDevice(): boolean {
   return /iPad|iPhone|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 }
 
+function isSamsungInternetBrowser(): boolean {
+  return /SamsungBrowser/i.test(navigator.userAgent || '');
+}
+
 function isStandaloneMode(): boolean {
   const nav = navigator as Navigator & { standalone?: boolean };
   return (
@@ -146,11 +162,65 @@ function isPushApiSupported(): boolean {
   );
 }
 
+function getReadableDeviceLabel(): string {
+  const ua = navigator.userAgent || '';
+  let os = 'Bilinmeyen Cihaz';
+  if (/iPhone/i.test(ua)) os = 'iPhone';
+  else if (/iPad/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) os = 'iPad';
+  else if (/Android/i.test(ua)) {
+    const smMatch = ua.match(/;\s*(SM-[A-Z0-9]+|Pixel\s*\d*[a-zA-Z]*|Redmi[^;)]*|Mi\s[^;)]*|POCO[^;)]*)/i);
+    os = smMatch ? `Android (${smMatch[1].trim()})` : 'Android';
+  } else if (/Windows/i.test(ua)) os = 'Windows';
+  else if (/Macintosh|Mac OS X/i.test(ua)) os = 'Mac';
+  else if (/Linux/i.test(ua)) os = 'Linux';
+
+  let browser = 'Tarayıcı';
+  if (/SamsungBrowser/i.test(ua)) browser = 'Samsung Internet';
+  else if (/EdgA?|Edge/i.test(ua)) browser = 'Edge';
+  else if (/OPR|Opera/i.test(ua)) browser = 'Opera';
+  else if (/Firefox|FxiOS/i.test(ua)) browser = 'Firefox';
+  else if (/CriOS|Chrome/i.test(ua)) browser = 'Chrome';
+  else if (/Safari/i.test(ua)) browser = 'Safari';
+
+  const mode = isStandaloneMode() ? 'Uygulama' : browser;
+  return `${os} · ${mode}`.slice(0, 80);
+}
+
+function requestNotificationPermissionCompat(): Promise<NotificationPermission> {
+  if (typeof Notification === 'undefined') return Promise.resolve('denied');
+  try {
+    const maybePromise = Notification.requestPermission((cbResult) => {
+      void cbResult;
+    });
+    if (maybePromise && typeof (maybePromise as Promise<NotificationPermission>).then === 'function') {
+      return maybePromise as Promise<NotificationPermission>;
+    }
+  } catch {
+    // Fallback for browsers that don't accept callback argument
+  }
+  return new Promise<NotificationPermission>((resolve) => {
+    try {
+      const res = Notification.requestPermission();
+      if (res && typeof res.then === 'function') {
+        res.then(resolve).catch(() => resolve('denied'));
+      } else {
+        resolve(Notification.permission || 'default');
+      }
+    } catch {
+      resolve('denied');
+    }
+  });
+}
+
 function getCurrentStudentTargetMeta(): {
   prog: '' | 'tr' | 'en';
   mbu: string;
   lab: string;
   studentHash: string;
+  studentName: string;
+  studentLast4: string;
+  deviceLabel: string;
+  isStandalone: boolean;
 } {
   const bridge = getBridge();
   const st = bridge?.getState();
@@ -160,7 +230,18 @@ function getCurrentStudentTargetMeta(): {
   const mbu = String(st?.myMbuGroup || session?.group || '').trim().toUpperCase();
   const lab = String(st?.myLabGroup || '').trim();
   const studentHash = String(session?.hash || '').trim().toLowerCase();
-  return { prog, mbu, lab, studentHash };
+  const studentName = String(session?.name || '').trim().slice(0, 80);
+  const studentLast4 = String(session?.last4 || '').replace(/\D+/g, '').slice(-4);
+  return {
+    prog,
+    mbu,
+    lab,
+    studentHash,
+    studentName,
+    studentLast4,
+    deviceLabel: getReadableDeviceLabel(),
+    isStandalone: isStandaloneMode(),
+  };
 }
 
 async function fetchVapidConfig(force = false): Promise<{ enabled: boolean; publicKey: string }> {
@@ -184,11 +265,23 @@ async function fetchVapidConfig(force = false): Promise<{ enabled: boolean; publ
 async function getActiveRegistration(): Promise<ServiceWorkerRegistration | null> {
   if (!('serviceWorker' in navigator)) return null;
   try {
-    const existing = await navigator.serviceWorker.getRegistration();
+    let existing = await navigator.serviceWorker.getRegistration();
     if (existing && existing.active) return existing;
+
+    // On Samsung Internet PWA / freshly updated PWAs, explicitly ensure sw.js is registered in production
+    if (!existing && !import.meta.env.DEV) {
+      try {
+        existing = await navigator.serviceWorker.register('./sw.js', { scope: './' });
+      } catch {
+        // ignore if SW registration path differs
+      }
+    }
+
     const ready = await Promise.race<ServiceWorkerRegistration | null>([
       navigator.serviceWorker.ready,
-      new Promise<ServiceWorkerRegistration | null>((resolve) => window.setTimeout(() => resolve(existing || null), 3000)),
+      new Promise<ServiceWorkerRegistration | null>((resolve) =>
+        window.setTimeout(() => resolve(existing || null), 4000),
+      ),
     ]);
     return ready || existing || null;
   } catch {
@@ -214,6 +307,10 @@ async function syncSubscriptionWithServer(sub: PushSubscription, prefs: PushCate
       mbu: meta.mbu,
       lab: meta.lab,
       studentHash: meta.studentHash,
+      studentName: meta.studentName,
+      studentLast4: meta.studentLast4,
+      deviceLabel: meta.deviceLabel,
+      isStandalone: meta.isStandalone,
       prefs,
     },
   });
@@ -233,8 +330,27 @@ export async function fetchAdminPushStats(): Promise<AdminPushStats | null> {
     trCount: Number(res.data.trCount) || 0,
     enCount: Number(res.data.enCount) || 0,
     unknownCount: Number(res.data.unknownCount) || 0,
+    subscribers: Array.isArray(res.data.subscribers) ? res.data.subscribers : [],
     history: Array.isArray(res.data.history) ? res.data.history : [],
   };
+}
+
+export async function deleteAdminPushHistory(idOrAll: string): Promise<boolean> {
+  const res = await cfStoreRequest('push/delete-history', {
+    method: 'POST',
+    admin: true,
+    body: idOrAll === 'all' ? { clearAll: true } : { id: idOrAll },
+  });
+  return res.ok;
+}
+
+export async function deleteAdminPushSubscriber(subId: string): Promise<boolean> {
+  const res = await cfStoreRequest('push/delete-subscriber', {
+    method: 'POST',
+    admin: true,
+    body: { id: subId },
+  });
+  return res.ok;
 }
 
 export async function sendAdminPushBroadcast(input: {
@@ -243,6 +359,8 @@ export async function sendAdminPushBroadcast(input: {
   targetProg: '' | 'tr' | 'en';
   targetMbu: string;
   targetLab: string;
+  targetSubIds?: string[];
+  targetLabel?: string;
   category: 'announcements' | 'cancellations' | 'overrides' | 'polls' | 'custom';
   urgency?: 'normal' | 'high';
 }): Promise<{ ok: boolean; error?: string; targeted?: number; delivered?: number; failed?: number; pruned?: number }> {
@@ -272,7 +390,7 @@ export async function sendAdminPushBroadcast(input: {
 
 function isAnyBlockingOverlayOpen(): boolean {
   if (document.documentElement.classList.contains('site-locked-locked')) return true;
-  const ids = ['authGate', 'settingsMenuModal', 'adminModal', 'installModal', 'groupModal', 'paletteModal'];
+  const ids = ['authGate', 'settingsMenuModal', 'adminModal', 'installModal', 'groupModal', 'paletteModal', 'kvkkModal'];
   for (const id of ids) {
     const el = document.getElementById(id);
     if (el && !el.classList.contains('hidden')) return true;
@@ -317,20 +435,20 @@ export function initPushNotifications(): void {
       </div>
       <div id="settingsWebPushHint" class="hidden text-[10.5px] leading-snug text-amber-700 dark:text-amber-300 ios-pill-control rounded-xl px-2.5 py-2"></div>
       <div id="settingsWebPushCats" class="hidden grid grid-cols-2 gap-1.5 pt-0.5">
-        <label class="ios-pill-control rounded-xl px-2.5 py-1.5 flex items-center gap-2 cursor-pointer text-[11px] font-semibold text-slate-700 dark:text-slate-200">
-          <input type="checkbox" data-push-cat="announcements" class="accent-blue-600 rounded" checked />
+        <label class="ios-press ios-pill-control rounded-2xl px-3 py-2 flex items-center gap-2.5 cursor-pointer text-[11px] font-semibold text-slate-700 dark:text-slate-200 select-none">
+          <input type="checkbox" data-push-cat="announcements" checked />
           <span class="truncate" data-push-cat-lbl="announcements">Duyurular</span>
         </label>
-        <label class="ios-pill-control rounded-xl px-2.5 py-1.5 flex items-center gap-2 cursor-pointer text-[11px] font-semibold text-slate-700 dark:text-slate-200">
-          <input type="checkbox" data-push-cat="cancellations" class="accent-blue-600 rounded" checked />
+        <label class="ios-press ios-pill-control rounded-2xl px-3 py-2 flex items-center gap-2.5 cursor-pointer text-[11px] font-semibold text-slate-700 dark:text-slate-200 select-none">
+          <input type="checkbox" data-push-cat="cancellations" checked />
           <span class="truncate" data-push-cat-lbl="cancellations">Ders İptalleri</span>
         </label>
-        <label class="ios-pill-control rounded-xl px-2.5 py-1.5 flex items-center gap-2 cursor-pointer text-[11px] font-semibold text-slate-700 dark:text-slate-200">
-          <input type="checkbox" data-push-cat="overrides" class="accent-blue-600 rounded" checked />
+        <label class="ios-press ios-pill-control rounded-2xl px-3 py-2 flex items-center gap-2.5 cursor-pointer text-[11px] font-semibold text-slate-700 dark:text-slate-200 select-none">
+          <input type="checkbox" data-push-cat="overrides" checked />
           <span class="truncate" data-push-cat-lbl="overrides">Saat / Amfi</span>
         </label>
-        <label class="ios-pill-control rounded-xl px-2.5 py-1.5 flex items-center gap-2 cursor-pointer text-[11px] font-semibold text-slate-700 dark:text-slate-200">
-          <input type="checkbox" data-push-cat="polls" class="accent-blue-600 rounded" checked />
+        <label class="ios-press ios-pill-control rounded-2xl px-3 py-2 flex items-center gap-2.5 cursor-pointer text-[11px] font-semibold text-slate-700 dark:text-slate-200 select-none">
+          <input type="checkbox" data-push-cat="polls" checked />
           <span class="truncate" data-push-cat-lbl="polls">Canlı Anketler</span>
         </label>
       </div>
@@ -363,11 +481,13 @@ export function initPushNotifications(): void {
     }
   };
 
-  const removeFloatingPrompt = () => {
-    const existing = document.getElementById('webPushPromptBanner');
+  const removePromptPopup = () => {
+    const existing = document.getElementById('webPushPromptModal');
     if (existing) {
-      existing.classList.add('opacity-0', 'translate-y-3');
-      window.setTimeout(() => existing.remove(), 220);
+      existing.classList.add('opacity-0');
+      const card = existing.querySelector<HTMLElement>('#webPushPromptCard');
+      card?.classList.add('scale-95', 'translate-y-2');
+      window.setTimeout(() => existing.remove(), 200);
     }
   };
 
@@ -424,7 +544,9 @@ export function initPushNotifications(): void {
       setHint(
         isEn()
           ? 'Notification permission is blocked in browser settings.'
-          : 'Bildirim izni tarayıcı ayarlarında engellenmiş. Site ayarlarından izin verin.',
+          : isSamsungInternetBrowser()
+            ? 'Samsung Internet ayarlarında (Site ve İndirmeler → Bildirimler) bu siteye izin verin.'
+            : 'Bildirim izni tarayıcı ayarlarında engellenmiş. Site ayarlarından izin verin.',
       );
       return;
     }
@@ -436,7 +558,7 @@ export function initPushNotifications(): void {
     catsEl?.classList.toggle('hidden', !currentSubscribed);
     setHint('');
     if (currentSubscribed) {
-      removeFloatingPrompt();
+      removePromptPopup();
     }
   };
 
@@ -466,9 +588,9 @@ export function initPushNotifications(): void {
   };
 
   /**
-   * CRITICAL FOR iOS SAFARI PWA:
+   * CRITICAL FOR iOS SAFARI PWA & SAMSUNG INTERNET:
    * Notification.requestPermission() MUST be invoked directly inside the user click handler
-   * BEFORE any awaited network call so Safari never drops the transient user-gesture token.
+   * BEFORE any awaited network call so mobile browsers never drop transient user activation.
    */
   const enableNotificationsFromGesture = async (): Promise<boolean> => {
     if (isBusy) return false;
@@ -484,7 +606,13 @@ export function initPushNotifications(): void {
       return false;
     }
     if (!isPushApiSupported()) {
-      bridge?.showToast(en ? 'Push notifications are not supported here.' : 'Bu cihazda bildirim desteklenmiyor.');
+      bridge?.showToast(
+        en
+          ? 'Push notifications are not supported in this browser.'
+          : isSamsungInternetBrowser()
+            ? 'Samsung Internet bu görünümde bildirimi kısıtlıyor. Chrome ile kurmanız önerilir.'
+            : 'Bu tarayıcıda anlık bildirim desteklenmiyor.',
+      );
       return false;
     }
 
@@ -494,11 +622,23 @@ export function initPushNotifications(): void {
       // 1. Trigger native OS permission prompt IMMEDIATELY while user gesture is active
       let perm: NotificationPermission = Notification.permission;
       if (perm === 'default') {
-        perm = await Notification.requestPermission();
+        perm = await requestNotificationPermissionCompat();
       }
       if (perm !== 'granted') {
+        markPromptPermanentlyRejected();
+        removePromptPopup();
         await renderState();
-        bridge?.showToast(en ? 'Notification permission was not granted.' : 'Bildirim izni verilmedi.');
+        bridge?.showToast(
+          perm === 'denied'
+            ? en
+              ? 'Notification permission is blocked in browser settings.'
+              : isSamsungInternetBrowser()
+                ? 'Samsung Internet bildirim iznini engellemiş. Site ayarlarından açabilirsiniz.'
+                : 'Bildirim izni tarayıcıda engellenmiş. Ayarlardan izin verebilirsiniz.'
+            : en
+              ? 'Notification permission was not granted.'
+              : 'Bildirim izni verilmedi.',
+        );
         return false;
       }
 
@@ -508,11 +648,13 @@ export function initPushNotifications(): void {
         fetchVapidConfig(!cachedVapidPublicKey),
       ]);
 
-      if (!reg) {
+      if (!reg || !reg.pushManager) {
         setHint(
           en
             ? 'Service worker is not active yet. Reload the app once and try again.'
-            : 'Uygulama servisi henüz aktif değil. Sayfayı bir kez yenileyip tekrar deneyin.',
+            : isSamsungInternetBrowser()
+              ? 'Samsung Internet uygulama servisi henüz hazır değil. Sayfayı yenileyip tekrar deneyin veya Chrome kullanın.'
+              : 'Uygulama servisi henüz aktif değil. Sayfayı bir kez yenileyip tekrar deneyin.',
         );
         bridge?.showToast(
           en ? 'Reload once and try enabling notifications again.' : 'Sayfayı yenileyip tekrar deneyin.',
@@ -541,12 +683,20 @@ export function initPushNotifications(): void {
       toggleBtn?.setAttribute('aria-checked', 'true');
       catsEl?.classList.remove('hidden');
       setHint('');
-      removeFloatingPrompt();
+      removePromptPopup();
       bridge?.showToast(en ? 'Push notifications enabled!' : 'Anlık bildirimler açıldı!');
       return true;
     } catch (err) {
       console.warn('Web Push enable error:', err);
-      bridge?.showToast(en ? 'Could not enable notifications.' : 'Bildirimler açılamadı.');
+      const msg = isSamsungInternetBrowser()
+        ? en
+          ? 'Samsung Internet blocked push registration. Try enabling notifications in site settings.'
+          : 'Samsung Internet bildirim kaydını engelledi. Tarayıcı site ayarlarından bildirimlere izin verip tekrar deneyin.'
+        : en
+          ? 'Could not enable notifications.'
+          : 'Bildirimler açılamadı.';
+      setHint(msg);
+      bridge?.showToast(msg);
       return false;
     } finally {
       isBusy = false;
@@ -589,9 +739,9 @@ export function initPushNotifications(): void {
     await syncSubscriptionWithServer(sub, loadLocalPrefs());
   };
 
-  const maybeShowFloatingPrompt = async () => {
-    if (document.getElementById('webPushPromptBanner')) return;
-    if (isPromptDismissedRecently()) return;
+  const maybeShowInAppPromptPopup = async () => {
+    if (document.getElementById('webPushPromptModal')) return;
+    if (isPromptPermanentlyRejected()) return;
     if (isAnyBlockingOverlayOpen()) return;
 
     const vapid = await fetchVapidConfig();
@@ -600,91 +750,105 @@ export function initPushNotifications(): void {
     const iosBrowser = isIosDevice() && !isStandaloneMode();
     if (!iosBrowser) {
       if (!isPushApiSupported()) return;
-      if (Notification.permission !== 'default') return;
+      if (Notification.permission === 'denied') return;
       const reg = await getActiveRegistration();
       const sub = reg ? await reg.pushManager.getSubscription().catch(() => null) : null;
       if (sub) return;
     }
 
-    // Re-check overlay state after async calls
-    if (isAnyBlockingOverlayOpen() || document.getElementById('webPushPromptBanner')) return;
+    if (isAnyBlockingOverlayOpen() || document.getElementById('webPushPromptModal')) return;
 
     const en = isEn();
-    const banner = document.createElement('div');
-    banner.id = 'webPushPromptBanner';
-    banner.setAttribute('role', 'region');
-    banner.setAttribute('aria-label', en ? 'Push notification prompt' : 'Bildirim izni önerisi');
-    banner.className =
-      'fixed left-3 right-3 sm:left-auto sm:right-4 bottom-[calc(env(safe-area-inset-bottom,0px)+4.75rem)] sm:bottom-5 z-40 sm:w-[360px] ios-glass rounded-3xl p-3.5 shadow-2xl border border-blue-500/20 transition-all duration-200 opacity-0 translate-y-3';
+    const overlay = document.createElement('div');
+    overlay.id = 'webPushPromptModal';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.className =
+      'fixed inset-0 z-[65] bg-black/35 backdrop-blur-sm ios-safe-modal flex items-end sm:items-center justify-center p-3.5 sm:p-4 opacity-0 transition-opacity duration-200';
 
     const titleText = iosBrowser
       ? en
-        ? 'Enable iPhone Notifications'
-        : "iPhone'da Anlık Bildirim Al"
+        ? 'Enable Instant Alerts on iPhone'
+        : "iPhone'da Anlık Bildirimleri Aç"
       : en
-        ? 'Stay Updated Instantly'
-        : 'Anlık Bildirimleri Aç';
+        ? "Don't Miss Schedule Updates"
+        : 'Bildirimleri Kaçırma';
     const bodyText = iosBrowser
       ? en
-        ? 'Add this app via Share → Add to Home Screen, then open it from your Home Screen for instant alerts.'
-        : 'Ders iptali ve duyuruların anında gelmesi için Paylaş → Ana Ekrana Ekle ile uygulamayı kurup oradan aç.'
+        ? 'To receive instant class cancellation and announcement alerts on iPhone, tap Share → Add to Home Screen and open the app from there.'
+        : 'Ders iptali, saat/amfi değişikliği ve duyuruların telefonuna anında gelmesi için Paylaş → Ana Ekrana Ekle ile uygulamayı ana ekrana ekleyip oradan aç.'
       : en
-        ? 'Get instant alerts for class cancellations, room/time changes, and announcements.'
-        : 'Ders iptali, saat/amfi değişikliği ve önemli duyurular telefonuna anında düşsün.';
-    const primaryLabel = iosBrowser
+        ? 'Allow notifications so class cancellations, room/time changes, and announcements reach your device instantly. You can change this anytime in Settings.'
+        : 'Ders iptali, saat/amfi değişikliği ve önemli duyuruları kaçırmamak için bildirimlere izin ver. İstediğin zaman Ayarlar menüsünden değiştirebilirsin.';
+    const allowLabel = iosBrowser
       ? en
-        ? 'How to Add'
+        ? 'How to Install'
         : 'Nasıl Kurulur?'
       : en
-        ? 'Enable Notifications'
-        : 'Bildirimleri Aç';
-    const laterLabel = en ? 'Later' : 'Sonra';
+        ? 'Allow Notifications'
+        : 'Bildirimlere İzin Ver';
+    const rejectLabel = en ? 'No Thanks' : 'İstemiyorum';
 
-    banner.innerHTML = `
-      <div class="flex items-start gap-3">
-        <img src="./pwa-192x192.png" alt="" class="w-10 h-10 rounded-2xl shadow-sm shrink-0 object-cover border border-white/20" />
-        <div class="min-w-0 flex-1 space-y-1">
-          <div class="flex items-start justify-between gap-2">
-            <p class="text-xs sm:text-[13px] font-bold text-slate-900 dark:text-white leading-snug">${titleText}</p>
-            <button id="btnWebPushPromptClose" type="button" class="ios-press -mr-1 -mt-1 w-6 h-6 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white transition" aria-label="${laterLabel}">✕</button>
+    overlay.innerHTML = `
+      <div id="webPushPromptCard" class="ios-glass rounded-3xl max-w-sm w-full p-4 sm:p-5 space-y-3.5 shadow-2xl border border-blue-500/20 transform scale-95 translate-y-2 transition-all duration-200">
+        <div class="flex items-start justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <span class="w-10 h-10 rounded-2xl vibrant-icon-badge vibrant-tone-blue shrink-0 flex items-center justify-center">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/>
+              </svg>
+            </span>
+            <h3 class="text-sm sm:text-[15px] font-bold text-slate-900 dark:text-white leading-snug">${titleText}</h3>
           </div>
-          <p class="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">${bodyText}</p>
-          <div class="flex items-center gap-2 pt-1.5">
-            <button id="btnWebPushPromptAction" type="button" class="ios-press vibrant-cta-btn flex-1 min-h-[34px] px-3 py-1.5 rounded-2xl text-[11.5px] font-semibold transition">${primaryLabel}</button>
-            <button id="btnWebPushPromptLater" type="button" class="ios-press ios-pill-control min-h-[34px] px-3 py-1.5 rounded-2xl text-[11.5px] font-semibold text-slate-600 dark:text-slate-300 transition">${laterLabel}</button>
-          </div>
+          <button id="btnWebPushPromptClose" type="button" class="ios-press w-7 h-7 rounded-full ios-pill-control flex items-center justify-center text-slate-500 dark:text-slate-300 shrink-0" aria-label="${rejectLabel}">✕</button>
+        </div>
+        <p class="text-xs sm:text-[12.5px] text-slate-600 dark:text-slate-300 leading-relaxed">${bodyText}</p>
+        <div class="flex flex-col gap-2 pt-0.5">
+          <button id="btnWebPushPromptAllow" type="button" class="ios-press vibrant-cta-btn w-full min-h-[42px] px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-semibold transition">${allowLabel}</button>
+          <button id="btnWebPushPromptReject" type="button" class="ios-press ios-pill-control w-full min-h-[38px] px-4 py-2 rounded-2xl text-xs font-semibold text-slate-600 dark:text-slate-300 transition">${rejectLabel}</button>
         </div>
       </div>
     `;
 
-    document.body.appendChild(banner);
+    document.body.appendChild(overlay);
     window.requestAnimationFrame(() => {
-      banner.classList.remove('opacity-0', 'translate-y-3');
+      overlay.classList.remove('opacity-0');
+      const card = overlay.querySelector<HTMLElement>('#webPushPromptCard');
+      card?.classList.remove('scale-95', 'translate-y-2');
     });
 
-    const dismiss = () => {
-      markPromptDismissed();
-      removeFloatingPrompt();
+    const rejectForever = () => {
+      markPromptPermanentlyRejected();
+      removePromptPopup();
     };
 
-    banner.querySelector('#btnWebPushPromptClose')?.addEventListener('click', dismiss);
-    banner.querySelector('#btnWebPushPromptLater')?.addEventListener('click', dismiss);
-    banner.querySelector('#btnWebPushPromptAction')?.addEventListener('click', () => {
+    overlay.querySelector('#btnWebPushPromptClose')?.addEventListener('click', rejectForever);
+    overlay.querySelector('#btnWebPushPromptReject')?.addEventListener('click', rejectForever);
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) rejectForever();
+    });
+
+    overlay.querySelector('#btnWebPushPromptAllow')?.addEventListener('click', () => {
       if (iosBrowser) {
-        dismiss();
+        rejectForever();
         const installBtn = document.getElementById('btnOpenInstallModal') as HTMLButtonElement | null;
         if (installBtn) {
           installBtn.click();
         } else {
-          const modal = document.getElementById('installModal');
-          modal?.classList.remove('hidden');
+          document.getElementById('installModal')?.classList.remove('hidden');
         }
         return;
       }
-      const actionBtn = banner.querySelector('#btnWebPushPromptAction') as HTMLButtonElement | null;
-      if (actionBtn) actionBtn.disabled = true;
+      const allowBtn = overlay.querySelector('#btnWebPushPromptAllow') as HTMLButtonElement | null;
+      if (allowBtn) {
+        allowBtn.disabled = true;
+        allowBtn.textContent = en ? 'Enabling...' : 'Açılıyor...';
+      }
       void enableNotificationsFromGesture().then((ok) => {
-        if (!ok && actionBtn) actionBtn.disabled = false;
+        if (!ok && allowBtn) {
+          allowBtn.disabled = false;
+          allowBtn.textContent = allowLabel;
+        }
       });
     });
   };
@@ -724,17 +888,17 @@ export function initPushNotifications(): void {
     void fetchVapidConfig();
     void renderState();
     void syncExistingSubscriptionMeta();
-  }, 1200);
+  }, 1000);
 
-  // Show sleek one-tap notification prompt card once app settles (and re-check after login unlock)
+  // Show in-app popup once app settles (and retry once later if user was on auth gate/modal)
   window.setTimeout(() => {
-    void maybeShowFloatingPrompt();
-  }, 2800);
+    void maybeShowInAppPromptPopup();
+  }, 2200);
 
   window.addEventListener('inonu-auth-changed', () => {
     window.setTimeout(() => {
       void syncExistingSubscriptionMeta();
-      void maybeShowFloatingPrompt();
-    }, 1200);
+      void maybeShowInAppPromptPopup();
+    }, 1000);
   });
 }

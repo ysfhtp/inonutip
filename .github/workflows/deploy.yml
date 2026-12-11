@@ -6,6 +6,8 @@ on:
     paths-ignore:
       - "README.md"
       - ".gitignore"
+      - "wrangler.toml"
+      - "cloudflare-worker-pdf-uploader.js"
   workflow_dispatch:
 
 permissions:

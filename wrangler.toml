@@ -1,0 +1,9 @@
+name = "inonu-pdf-uploader"
+main = "cloudflare-worker-pdf-uploader.js"
+compatibility_date = "2025-05-01"
+workers_dev = true
+keep_vars = true
+
+[[r2_buckets]]
+binding = "MY_BUCKET"
+bucket_name = "inonu-tip-pdfleri"

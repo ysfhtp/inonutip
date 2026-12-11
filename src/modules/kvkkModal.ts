@@ -21,119 +21,149 @@ function buildKvkkContentHtml(isEn: boolean): string {
     return `
       <div class="space-y-4 text-xs sm:text-[13px] leading-relaxed text-slate-700 dark:text-slate-200">
         <div class="ios-pill-control rounded-2xl p-3.5 space-y-1.5">
-          <p class="text-[11px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">Personal Data Protection Disclosure Notice (Law No. 6698 – KVKK) &amp; Privacy Policy</p>
+          <p class="text-[11px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">Personal Data Protection Disclosure Notice (Law No. 6698 – KVKK), Privacy Policy &amp; Terms of Use</p>
           <p class="text-[11.5px] text-slate-600 dark:text-slate-300">
-            This Information Notice and Privacy Policy has been prepared pursuant to Article 10 of the Turkish Personal Data Protection Law No. 6698 ("KVKK") and the Communiqué on Principles and Procedures to be Followed in Fulfilling the Obligation to Inform, to transparently set forth the legal framework governing the collection, processing, retention, security, and deletion of personal data of users visiting or signing in to this platform.
+            This comprehensive Information Notice, Privacy Policy, and Terms of Use has been prepared in accordance with Article 10 of the Turkish Personal Data Protection Law No. 6698 ("KVKK"), the Communiqué on Principles and Procedures to be Followed in Fulfilling the Obligation to Inform, and Law No. 5651 on Regulation of Publications on the Internet. It transparently defines how personal data is processed, stored, secured, and deleted on this platform, alongside the legal boundaries of platform operation and user responsibilities.
           </p>
         </div>
 
         <section class="space-y-1.5">
-          <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">ARTICLE 1 – PURPOSE, SCOPE &amp; LEGAL NATURE OF THE PLATFORM</h4>
+          <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">ARTICLE 1 – LEGAL NATURE, NON-COMMERCIAL STATUS &amp; NON-AFFILIATION</h4>
           <p>
-            This digital application ("İnönü Medicine Term I Schedule Platform") is a non-commercial, unofficial academic planning and student utility platform operated by student volunteers and class representatives to facilitate access to Term I course schedules, exam calendars, cafeteria menus, study groups, and course materials.
+            This digital web application ("İnönü Medicine Term I Schedule Platform") is an independent, non-commercial, volunteer-run academic utility created by student volunteers and class representatives solely to help Term I medical students view schedules, exam countdowns, cafeteria menus, study rooms, live polls, and shared study materials more conveniently.
           </p>
           <p>
-            This platform is <strong>not</strong> an official information management system of İnönü University or the Faculty of Medicine (including OBİS, İNÜZEM, or institutional email/ERP systems) and maintains no automated institutional data transfer with official university servers. All data processing activities described herein are conducted strictly within the operational boundaries of this platform by its designated student administrators.
+            This platform is <strong>not</strong> an official portal, software, or information system of İnönü University, the Faculty of Medicine, the Dean's Office, OBİS, İNÜZEM, or any public institution. There is no official institutional partnership or automated data exchange with official university databases. All data processing activities are carried out strictly within the operational scope of this independent student utility.
           </p>
         </section>
 
         <section class="space-y-1.5">
           <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">ARTICLE 2 – CATEGORIES OF PERSONAL DATA PROCESSED</h4>
-          <p>Depending on guest or authenticated usage and the specific modules accessed, the following categories of personal data may be processed:</p>
+          <p>Depending on whether you browse as a guest or authenticate as a student and which features you voluntarily activate, the following categories of personal data may be processed:</p>
           <ul class="list-disc pl-4 space-y-1.5 text-slate-600 dark:text-slate-300">
-            <li><strong>Identity &amp; Authentication Data:</strong> Your 11-digit student identification number is processed locally on your device through a one-way cryptographic hash function (SHA-256) prior to verification. Matched roster records include full name, academic track (TR/EN), masked identifier (last 4 digits), and platform role/permission status (student, assistant representative, program administrator, or main administrator).</li>
-            <li><strong>Academic &amp; Personalization Data:</strong> Selected PSP/MBU and Laboratory (LAB) groups, personal lesson annotations/notes, exam score calculator inputs, interface theme/color palette preferences, dark/light appearance settings, PDF viewing behavior, and language preferences.</li>
-            <li><strong>Community, Voting &amp; Interactive Module Data:</strong> Live poll votes (including vote updates and retractions), cafeteria meal star ratings and qualitative tags, Study Rooms session metadata (display name, group label, room name/code, selected study topic, Pomodoro/focus duration, and online room status), campus study-spot occupancy reports, and messages submitted via the Anonymous Representative Feedback module associated with a pseudonymous sender key.</li>
-            <li><strong>Transaction Security, Session &amp; Technical Log Data:</strong> Browser/device family and operating system string, a randomly generated browser-local device identifier, active presence heartbeat timestamps, last-seen timestamps, failed sign-in attempt counts and cooldown logs, suspicious login alerts, administrative audit trail records, and network IP address data processed strictly for system security and abuse mitigation.</li>
-            <li><strong>Offline Storage &amp; Cache Data:</strong> Course PDF files cached in your browser for offline viewing and locally cached schedule snapshots stored strictly inside your own device's browser storage.</li>
+            <li><strong>Identity &amp; Authentication Data:</strong> Your 11-digit student number is converted locally on your device into a one-way cryptographic digest (SHA-256 hash) prior to verification. Matched directory entries contain full name, program track (TR/EN), masked identifier (last 4 digits only), and platform role (student, assistant representative, program administrator, or main administrator). Short-lived HMAC-SHA256 signed session tokens are kept strictly in runtime memory and expire automatically.</li>
+            <li><strong>Academic &amp; Interface Preference Data:</strong> Selected PSP/MBU and Laboratory (LAB) groups, personal lesson notes stored locally, exam score calculator entries, theme/color palette, dark/light appearance, PDF viewing mode, and language preferences.</li>
+            <li><strong>Push Notification (Web Push) Subscription Data:</strong> Only if you explicitly grant browser/device notification permission: your browser push endpoint hash, end-to-end encryption keys (<code>p256dh</code> and <code>auth</code>), selected notification categories (announcements, cancellations, overrides, polls), program/MBU/LAB targeting metadata, authenticated name/last-4 digits (if signed in), and a generic device/browser label (e.g., iPhone App / Android Chrome). You may revoke notification consent at any time via in-app Settings or browser controls.</li>
+            <li><strong>Community, Polling &amp; Interactive Module Data:</strong> Live poll votes (including updates/retractions), cafeteria meal star ratings and feedback tags, Study Rooms session metadata (display name, group badge, room code/name, study subject, Pomodoro timer state, and active status), campus study-spot occupancy reports, and messages submitted through the Anonymous Representative Feedback channel associated with a pseudonymous sender key.</li>
+            <li><strong>Transaction Security, Anti-Abuse &amp; Technical Log Data:</strong> Browser/OS family string, a randomly generated browser-local device identifier, online presence heartbeats and last-seen timestamps, failed login attempt counts and cooldown windows, suspicious access alerts, administrative audit trail records, and network IP address processed solely to protect system availability and prevent unauthorized access or abuse.</li>
+            <li><strong>Offline Browser Cache Data:</strong> Course PDF files and schedule snapshots cached strictly inside your own device's browser storage for offline access.</li>
           </ul>
         </section>
 
         <section class="space-y-1.5">
-          <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">ARTICLE 3 – PURPOSES OF PROCESSING PERSONAL DATA</h4>
-          <p>Personal data is processed in accordance with the principles of lawfulness, fairness, accuracy, purpose limitation, proportionality, and data minimization set out in Article 4 of Law No. 6698, solely for the following purposes:</p>
+          <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">ARTICLE 3 – PURPOSES OF PERSONAL DATA PROCESSING</h4>
+          <p>In strict adherence to Article 4 of Law No. 6698 (lawfulness, accuracy, purpose limitation, and data minimization), personal data is processed exclusively to:</p>
           <ul class="list-disc pl-4 space-y-1 text-slate-600 dark:text-slate-300">
-            <li>Verifying Term I student eligibility and automatically configuring personalized TR/EN course schedules, exam timetables, and MBU/LAB group highlights;</li>
-            <li>Synchronizing group preferences and enabling cross-device access to restricted modules (PDF downloads, PDF Archive, Live Polls, Cafeteria Ratings, Study Rooms, and Anonymous Representative Feedback);</li>
-            <li>Operating real-time collaborative study rooms, displaying live class averages for polls and cafeteria menus, and delivering representative responses to anonymous student inquiries;</li>
-            <li>Maintaining information security, detecting and blocking brute-force or unauthorized authentication attempts, enforcing temporary account or device restrictions in cases of misuse, and preserving audit logs for administrative accountability;</li>
-            <li>Ensuring uninterrupted offline access to course documents and improving interface responsiveness.</li>
+            <li>Verify Term I student status and personalize TR/EN schedules, MBU/LAB group highlights, exam calendars, and course announcements;</li>
+            <li>Enforce server-side access controls on student-only features and protected PDF resources via short-lived signed session tokens;</li>
+            <li>Deliver opt-in push notifications for urgent class cancellations, room/time changes, announcements, live polls, or targeted messages;</li>
+            <li>Operate collaborative Study Rooms, aggregate anonymous poll/cafeteria statistics, and route representative replies to student feedback;</li>
+            <li>Ensure cybersecurity, prevent brute-force attacks, bot scraping, or spam, enforce temporary access restrictions when terms are violated, and maintain administrative audit logs;</li>
+            <li>Provide reliable offline PWA access and automatic application updates.</li>
           </ul>
         </section>
 
         <section class="space-y-1.5">
           <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">ARTICLE 4 – COLLECTION METHODS, LEGAL GROUNDS &amp; SPECIAL CATEGORIES OF DATA</h4>
-          <p>
-            Personal data is collected electronically through automated or partially automated means when you visit the website, authenticate with your student number, submit forms, cast votes, or participate in interactive modules.
-          </p>
-          <p>Processing relies on the following legal grounds under Article 5 of Law No. 6698:</p>
+          <p>Data is collected electronically via automated or partially automated means when you visit the site, sign in, enable notifications, vote, submit forms, or use interactive tools, relying on Article 5 of KVKK:</p>
           <ul class="list-disc pl-4 space-y-1 text-slate-600 dark:text-slate-300">
-            <li><strong>Article 5(2)(e):</strong> Necessity for the establishment, exercise, or protection of a right (student access verification, dispute resolution, and security log preservation);</li>
-            <li><strong>Article 5(2)(f):</strong> Necessity for the legitimate interests of platform operation and information security, provided that fundamental rights and freedoms of the data subject are not harmed (presence tracking, rate limiting, and misuse prevention);</li>
-            <li><strong>Article 5(2)(ç):</strong> Fulfillment of applicable legal obligations where required by competent authorities;</li>
-            <li><strong>Article 5(1):</strong> Explicit consent with respect to voluntary participation in interactive community features (Study Rooms, polls, cafeteria ratings, and feedback submissions).</li>
+            <li><strong>KVKK Art. 5(2)(e):</strong> Necessity for establishing, exercising, or protecting a right (authentication, session security, and dispute/audit records);</li>
+            <li><strong>KVKK Art. 5(2)(f):</strong> Legitimate interests of platform security and stability without harming fundamental rights (rate limiting, anti-abuse, presence monitoring);</li>
+            <li><strong>KVKK Art. 5(2)(ç):</strong> Compliance with statutory obligations upon valid requests by legally authorized judicial or public authorities;</li>
+            <li><strong>KVKK Art. 5(1) – Explicit Consent:</strong> Voluntary activation of Web Push notifications and optional participation in Study Rooms, live polls, cafeteria ratings, and feedback modules.</li>
           </ul>
           <p>
-            The platform does <strong>not</strong> intentionally request or collect special categories of personal data within the meaning of Article 6 of KVKK (such as health data, biometric data, religious/philosophical beliefs, or criminal records). Users are expressly advised not to include sensitive personal data belonging to themselves or third parties within free-text fields (such as anonymous feedback messages, study room names, or personal notes).
+            The platform does <strong>not</strong> request or process special categories of personal data under Article 6 of KVKK (health data, biometric data, religion, political opinions, criminal history, etc.). Users must not enter sensitive personal data of themselves or third parties into any free-text input field.
           </p>
         </section>
 
         <section class="space-y-1.5">
-          <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">ARTICLE 5 – DATA TRANSFER &amp; CLOUD INFRASTRUCTURE</h4>
+          <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">ARTICLE 5 – PUSH NOTIFICATIONS &amp; DEVICE PERMISSIONS</h4>
           <p>
-            Personal data is <strong>never</strong> sold, rented, licensed, or disclosed to third parties for commercial marketing, behavioral advertising, or cross-site tracking.
+            Web Push notifications are strictly opt-in. Enabling notifications transmits an encrypted browser push endpoint to the platform server so administrators can send class updates. Push payloads are encrypted in transit using RFC 8291 (<code>aes128gcm</code>) and authenticated via ES256 VAPID keys. You can customize notification categories or completely unsubscribe at any time from in-app <strong>Settings → Push Notifications</strong>, which immediately deletes your subscription from the server.
           </p>
           <p>
-            To provide low-latency synchronization, file storage, and DDoS/bot protection, application state records, PDF materials, and security logs are transmitted via encrypted HTTPS/TLS channels and hosted on Cloudflare's cloud infrastructure (Workers &amp; R2 Object Storage) in accordance with Articles 8 and 9 of KVKK. Personal data may additionally be disclosed strictly to legally authorized public institutions or judicial authorities solely upon receipt of a valid, binding legal request.
-          </p>
-        </section>
-
-        <section class="space-y-1.5">
-          <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">ARTICLE 6 – LOCAL STORAGE, CACHE &amp; DEVICE PERMISSIONS</h4>
-          <p>
-            The platform does not employ third-party advertising cookies. Browser-local storage mechanisms (<code>localStorage</code>, <code>sessionStorage</code>, and Service Worker <code>Cache Storage</code>) are utilized exclusively to remember theme/group settings, maintain login session continuity, prevent duplicate voting, and cache downloaded course PDFs for offline reading.
-          </p>
-          <p>
-            The platform does <strong>not</strong> request or collect GPS geolocation, camera, microphone, contact list, SMS, or motion/gyroscope sensor data. Users retain full control over locally stored data and may clear offline PDF caches via in-app Settings or erase all site data at any time through browser privacy controls.
+            The platform <strong>never</strong> requests or collects GPS location, camera, microphone, contacts, SMS, call logs, or photo gallery access.
           </p>
         </section>
 
         <section class="space-y-1.5">
-          <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">ARTICLE 7 – RETENTION PERIOD, ERASURE &amp; ANONYMIZATION</h4>
+          <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">ARTICLE 6 – ACADEMIC ACCURACY DISCLAIMER &amp; LIMITATION OF LIABILITY</h4>
           <p>
-            In accordance with Article 7 of Law No. 6698 and the Regulation on Erasure, Destruction, or Anonymization of Personal Data, personal data is retained only for as long as necessary to fulfill the academic term functionality and security purposes specified herein. Ephemeral presence and study-room activity records expire automatically upon inactivity; temporary restriction records lapse upon their defined expiration timestamp. When the underlying academic period or legitimate processing purpose ceases to exist, personal data is deleted, destroyed, or irreversibly anonymized.
+            All course schedules, lecture hall/amphitheater assignments, exam dates, score calculations, cafeteria menus, and announcements presented on this platform are compiled for informational convenience only. <strong>Official announcements published by the İnönü University Faculty of Medicine Dean's Office, OBİS, and İNÜZEM always take precedence.</strong>
+          </p>
+          <p>
+            Platform volunteers and administrators make reasonable efforts to keep information current, yet cannot guarantee uninterrupted availability or absolute accuracy. Neither the developers nor class representatives may be held legally or financially liable for missed classes, exam scheduling errors, attendance issues, grade miscalculations, notification delivery delays caused by device/OS battery restrictions, or any direct or indirect damages arising from reliance on platform content.
           </p>
         </section>
 
         <section class="space-y-1.5">
-          <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">ARTICLE 8 – TECHNICAL &amp; ADMINISTRATIVE SECURITY MEASURES</h4>
+          <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">ARTICLE 7 – COURSE MATERIALS (PDF) &amp; INTELLECTUAL PROPERTY RIGHTS</h4>
           <p>
-            Pursuant to Article 12 of KVKK, reasonable technical and administrative safeguards are implemented to prevent unlawful processing and unauthorized access, including: client-side SHA-256 one-way hashing of student IDs, mandatory HTTPS/TLS encryption in transit, role-based access control separating student, assistant, program admin, and super-admin privileges, progressive brute-force cooldown throttling, suspicious-access monitoring, and server-side secret separation.
+            Course notes, slides, and PDF documents shared through the platform are provided exclusively for personal educational and exam preparation purposes of enrolled Term I students. Commercial use, redistribution, or unauthorized public sharing is prohibited. If any faculty member, author, or rights holder believes a hosted file infringes copyright or should be removed, submitting a removal request via the class representative or feedback channel will result in prompt takedown in good faith.
           </p>
         </section>
 
         <section class="space-y-1.5">
-          <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">ARTICLE 9 – DATA SUBJECT RIGHTS UNDER ARTICLE 11 OF KVKK</h4>
-          <p>Pursuant to Article 11 of Law No. 6698, every data subject has the right to apply to the platform administrators to:</p>
+          <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">ARTICLE 8 – USER-GENERATED CONTENT &amp; PROHIBITED CONDUCT (LAW NO. 5651)</h4>
+          <p>
+            Users bear sole legal and criminal responsibility for any text, display name, room title, or feedback message they submit. Defamation, harassment, hate speech, threats, impersonation, spam, unauthorized sharing of third-party personal data (phone numbers, T.C. ID numbers, private addresses), or unlawful content is strictly prohibited. Administrators reserve the right to remove violating content without prior notice, restrict offending devices/accounts, and preserve or disclose mandatory technical logs to competent judicial authorities where required by Turkish law.
+          </p>
+        </section>
+
+        <section class="space-y-1.5">
+          <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">ARTICLE 9 – DATA TRANSFERS &amp; CLOUD INFRASTRUCTURE</h4>
+          <p>
+            Personal data is <strong>never</strong> sold, rented, or shared with third-party advertisers, data brokers, or cross-site trackers. Application state, PDF archives, push subscriptions, and security logs are transmitted over HTTPS/TLS and hosted on Cloudflare's cloud infrastructure (Workers &amp; R2 Object Storage), while static frontend delivery is served via GitHub Pages / Cloudflare edge networks, strictly for technical operation and DDoS/bot security under Articles 8 and 9 of KVKK. Disclosures to third parties occur only when legally mandated by competent judicial or public authorities.
+          </p>
+        </section>
+
+        <section class="space-y-1.5">
+          <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">ARTICLE 10 – COOKIES, LOCAL STORAGE &amp; OFFLINE CACHE</h4>
+          <p>
+            No third-party marketing or behavioral tracking cookies are used. Browser storage (<code>localStorage</code>, <code>sessionStorage</code>, and Service Worker <code>Cache Storage</code>) is used strictly for functional continuity (theme, group selection, login persistence, anti-duplicate voting, and offline PDF reading). Users may clear cached PDFs in app Settings or delete all site storage anytime through browser settings.
+          </p>
+        </section>
+
+        <section class="space-y-1.5">
+          <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">ARTICLE 11 – RETENTION PERIODS, ERASURE &amp; ANONYMIZATION</h4>
           <ul class="list-disc pl-4 space-y-1 text-slate-600 dark:text-slate-300">
-            <li>Learn whether their personal data is being processed;</li>
-            <li>Request information if their personal data has been processed;</li>
-            <li>Learn the purpose of processing and whether data is used in accordance with its intended purpose;</li>
+            <li><strong>Signed Session Tokens:</strong> Held in memory only; expire automatically within 2–4 hours or upon closing/logging out.</li>
+            <li><strong>Live Presence &amp; Study Rooms:</strong> Ephemeral records automatically expire upon inactivity or session exit.</li>
+            <li><strong>Push Subscriptions:</strong> Retained only while active; deleted immediately upon unsubscribing or automatically pruned when a push service reports an expired endpoint (HTTP 404/410).</li>
+            <li><strong>Temporary Restrictions &amp; Security Logs:</strong> Retained for the duration of the restriction or the active academic term for security accountability, then purged or irreversibly anonymized.</li>
+            <li><strong>Academic Term Roster &amp; Community Data:</strong> Retained solely for the relevant academic term and erased, destroyed, or anonymized once the purpose ceases pursuant to Article 7 of KVKK.</li>
+          </ul>
+        </section>
+
+        <section class="space-y-1.5">
+          <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">ARTICLE 12 – TECHNICAL &amp; ADMINISTRATIVE SECURITY MEASURES</h4>
+          <p>
+            Pursuant to Article 12 of KVKK, the platform applies layered safeguards: client-side SHA-256 hashing of student IDs, mandatory HTTPS/TLS transport encryption, HMAC-SHA256 signed server sessions, strict CORS origin restrictions, role-based server authorization separating students, assistants, program admins, and main admins, AES-256-GCM encryption at rest for server push signing keys, rate-limiting/brute-force protection, and protected internal storage keys blocked from direct public HTTP access.
+          </p>
+        </section>
+
+        <section class="space-y-1.5">
+          <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">ARTICLE 13 – DATA SUBJECT RIGHTS UNDER ARTICLE 11 OF KVKK</h4>
+          <p>Under Article 11 of Law No. 6698, you have the right to apply to platform administrators to:</p>
+          <ul class="list-disc pl-4 space-y-1 text-slate-600 dark:text-slate-300">
+            <li>Learn whether your personal data is processed and request information regarding such processing;</li>
+            <li>Learn the purpose of processing and whether data is used in accordance with its purpose;</li>
             <li>Know the domestic or foreign third parties to whom personal data is transferred;</li>
-            <li>Request rectification of incomplete or inaccurately processed personal data and notification of such rectification to relevant third parties;</li>
-            <li>Request erasure or destruction of personal data under the conditions stipulated in Article 7 of KVKK;</li>
-            <li>Object to the emergence of an adverse consequence arising exclusively from automated analysis of processed data;</li>
-            <li>Claim remedies in accordance with applicable law in the event of damage caused by unlawful processing.</li>
+            <li>Request rectification of incomplete or inaccurate data and notification of third parties;</li>
+            <li>Request erasure, destruction, or anonymization under Article 7 of KVKK;</li>
+            <li>Object to adverse outcomes resulting exclusively from automated processing;</li>
+            <li>Claim remedies under law if you suffer damage due to unlawful processing.</li>
           </ul>
           <p>
-            Requests regarding these rights may be submitted via the in-app <strong>Anonymous Feedback</strong> channel or directly through the class representative and will be evaluated and concluded free of charge within thirty (30) days at the latest in accordance with the Communiqué on Principles and Procedures for Application to the Data Controller.
+            Applications may be submitted via the in-app <strong>Anonymous Feedback</strong> channel or directly through Term I class representatives and will be resolved free of charge within thirty (30) days at the latest.
           </p>
         </section>
 
         <section class="space-y-1.5">
-          <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">ARTICLE 10 – EFFECTIVE DATE, AMENDMENTS &amp; ACKNOWLEDGMENT</h4>
+          <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">ARTICLE 14 – EFFECTIVE DATE, AMENDMENTS &amp; ACCEPTANCE</h4>
           <p>
-            This Information Notice and Privacy Policy takes effect on the date it is published on the platform and may be updated whenever required by statutory amendments or functional changes. By authenticating and signing in to the platform, you declare that you have read, understood, and accepted this KVKK Information Notice and Privacy Policy within the scope set forth above.
+            This policy takes effect upon publication and may be updated as platform features or statutory rules evolve. Continuing to use the platform, signing in with your student number, or enabling optional features confirms that you have read, understood, and accepted this KVKK Disclosure Notice, Privacy Policy, and Terms of Use under Turkish law.
           </p>
         </section>
       </div>
@@ -143,99 +173,134 @@ function buildKvkkContentHtml(isEn: boolean): string {
   return `
     <div class="space-y-4 text-xs sm:text-[13px] leading-relaxed text-slate-700 dark:text-slate-200">
       <div class="ios-pill-control rounded-2xl p-3.5 space-y-1.5">
-        <p class="text-[11px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">6698 Sayılı Kişisel Verilerin Korunması Kanunu (KVKK) Aydınlatma Metni ve Gizlilik Politikası</p>
+        <p class="text-[11px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">6698 Sayılı Kişisel Verilerin Korunması Kanunu (KVKK) Aydınlatma Metni, Gizlilik Politikası ve Kullanım Koşulları</p>
         <p class="text-[11.5px] text-slate-600 dark:text-slate-300">
-          İşbu Aydınlatma Metni ve Gizlilik Politikası, 6698 sayılı Kişisel Verilerin Korunması Kanunu'nun ("KVKK" veya "Kanun") 10. maddesi ile <em>Aydınlatma Yükümlülüğünün Yerine Getirilmesinde Uyulacak Usul ve Esaslar Hakkında Tebliğ</em> hükümleri çerçevesinde; platformu ziyaret eden ve öğrenci girişi yapan kullanıcıların kişisel verilerinin işlenmesine, saklanmasına, korunmasına, aktarılmasına ve gizlilik izinlerine ilişkin usul ve esasları şeffaf biçimde bildirmek amacıyla düzenlenmiştir.
+          İşbu kapsamlı Aydınlatma Metni, Gizlilik Politikası ve Kullanım Koşulları; 6698 sayılı Kişisel Verilerin Korunması Kanunu'nun ("KVKK") 10. maddesi, <em>Aydınlatma Yükümlülüğünün Yerine Getirilmesinde Uyulacak Usul ve Esaslar Hakkında Tebliğ</em> ve 5651 sayılı <em>İnternet Ortamında Yapılan Yayınların Düzenlenmesi Hakkında Kanun</em> hükümleri çerçevesinde; platformu ziyaret eden, öğrenci girişi yapan veya etkileşimli modülleri kullanan tüm kişilerin kişisel verilerinin işlenmesi, korunması, saklanması, imhası ile platformun hukuki sınırlarını ve kullanıcı sorumluluklarını şeffaf biçimde bildirmek amacıyla hazırlanmıştır.
         </p>
       </div>
 
       <section class="space-y-1.5">
-        <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">MADDE 1 – AMAÇ, KAPSAM VE PLATFORMUN HUKUKİ NİTELİĞİ</h4>
+        <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">MADDE 1 – PLATFORMUN HUKUKİ NİTELİĞİ, TİCARİ OLMAYAN STATÜSÜ VE KURUMSAL BAĞIMSIZLIK</h4>
         <p>
-          İşbu dijital uygulama ("İnönü Tıp Dönem I Ders Programı Platformu"), İnönü Üniversitesi Tıp Fakültesi Dönem I öğrencilerinin ders programı, sınav takvimi, kurul not hesaplama, yemekhane menüsü, ders materyalleri ve çalışma gruplarına erişimini kolaylaştırmak amacıyla öğrenci topluluğu ve sınıf temsilciliği desteğiyle geliştirilmiş, ticari amaç gütmeyen, gayriresmi bir yardımcı platformdur.
+          İşbu dijital web uygulaması ("İnönü Tıp Dönem I Ders Programı Platformu"); İnönü Üniversitesi Tıp Fakültesi Dönem I öğrencilerinin ders programı, sınav takvimi, kurul/final puan hesaplama, yemekhane menüsü, ders PDF materyalleri, çalışma odaları, anketler ve duyurulara daha hızlı ve düzenli erişebilmesi amacıyla gönüllü öğrenciler ve sınıf temsilciliği inisiyatifiyle geliştirilmiş, tamamen <strong>ticari amaç gütmeyen, ücretsiz ve gayriresmi</strong> bir yardımcı öğrenci platformudur.
         </p>
         <p>
-          Platform, İnönü Üniversitesi veya Tıp Fakültesi'nin resmi bilgi yönetim sistemi (OBİS, İNÜZEM, kurumsal e-posta veya resmi öğrenci işleri veri tabanı) <strong>değildir</strong> ve resmi üniversite sistemleriyle doğrudan ya da otomatik bir veri entegrasyonu bulunmamaktadır. İşbu metin kapsamında gerçekleştirilen tüm kişisel veri işleme faaliyetleri, yalnızca platformun işleyişi ve güvenliğiyle sınırlı olarak platform yöneticileri tarafından yürütülmektedir.
+          Platform; İnönü Üniversitesi, Tıp Fakültesi Dekanlığı, Öğrenci İşleri Daire Başkanlığı, OBİS, İNÜZEM veya herhangi bir kamu kurumunun resmi bilgi yönetim sistemi <strong>değildir</strong>. Resmi üniversite sistemleriyle doğrudan ya da otomatik bir veri bağlantısı bulunmamaktadır. Platform üzerinde yer alan kurum ve fakülte adları yalnızca bilgilendirme ve akademik bağlamı tanımlama amacıyla kullanılmakta olup resmi temsil veya kurumsal onay anlamı taşımaz.
         </p>
       </section>
 
       <section class="space-y-1.5">
         <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">MADDE 2 – İŞLENEN KİŞİSEL VERİ KATEGORİLERİ</h4>
-        <p>Platformu misafir veya oturum açmış öğrenci sıfatıyla kullanmanız ve tercih ettiğiniz modüllere göre aşağıda belirtilen kişisel veri kategorileri işlenebilmektedir:</p>
+        <p>Platformu misafir veya oturum açmış öğrenci sıfatıyla kullanmanıza ve gönüllü olarak etkinleştirdiğiniz modüllere göre aşağıdaki kişisel veri kategorileri işlenebilmektedir:</p>
         <ul class="list-disc pl-4 space-y-1.5 text-slate-600 dark:text-slate-300">
-          <li><strong>Kimlik ve Öğrenci Doğrulama Verileri:</strong> 11 haneli öğrenci numaranız, doğrulama aşamasında cihazınız üzerinde tek yönlü kriptografik özetleme (SHA-256 hash) işlemine tabi tutularak eşleştirilir. Doğrulanan kullanıcılar bakımından ad-soyad, öğrenim programı (TR/EN), maskelenmiş numara bilgisi (son 4 hane) ve platform içi yetki/rol düzeyi (öğrenci, yardımcı temsilci, program yöneticisi veya ana yönetici) işlenir.</li>
-          <li><strong>Akademik Tercih ve Kişiselleştirme Verileri:</strong> MBÜ ve Laboratuvar (LAB) grup seçimleriniz, ders bazlı kişisel notlarınız, kurul/final puan hesaplayıcısına girdiğiniz değerler, arayüz tema/renk paleti seçiminiz, açık/koyu görünüm tercihiniz, PDF açma davranışı ve dil ayarlarınız.</li>
-          <li><strong>Topluluk, Oylama ve Etkileşim Verileri:</strong> Canlı anketlerde kullandığınız oylar (oy güncelleme ve geri alma işlemleri dahil), yemekhane menü puanlarınız ve değerlendirme etiketleriniz, Çalışma Odaları katılım verileriniz (görünen ad, grup bilgisi, oda adı/kodu, çalışılan ders konusu, odaklanma/Pomodoro süresi ve oda içi çevrimiçi durum), kampüs mekan yoğunluk bildirimleriniz ile <em>Temsilciye Anonim İlet</em> modülü üzerinden gönderici anahtarına bağlı olarak ilettiğiniz talep ve öneri metinleri.</li>
-          <li><strong>İşlem Güvenliği, Oturum ve Teknik Kayıt (Log) Verileri:</strong> Oturum sürekliliğinin sağlanması, kaba kuvvet (brute-force) saldırılarının önlenmesi, şüpheli erişimlerin tespiti ve kötüye kullanımın engellenmesi amacıyla tarayıcı/cihaz türü, işletim sistemi bilgisi, tarayıcıda rastgele oluşturulan cihaz tanımlayıcısı, çevrimiçi etkinlik ve son görülme zaman damgaları, hatalı giriş sayaçları, yönetici işlem denetim kayıtları ve bağlantı IP adresi bilgileri.</li>
-          <li><strong>Çevrimdışı Önbellek ve Yerel Depolama Verileri:</strong> İnternet bağlantısı olmadan ders dokümanlarına erişebilmeniz için cihazınızın tarayıcı belleğinde saklanan PDF önbelleği ve program verisi kopyaları.</li>
+          <li><strong>Kimlik ve Öğrenci Doğrulama Verileri:</strong> 11 haneli öğrenci numaranız, doğrulama aşamasında cihazınız üzerinde tek yönlü kriptografik özetleme (SHA-256 hash) işlemine tabi tutulur. Doğrulanan kullanıcılar için ad-soyad, öğrenim programı (TR/EN), maskelenmiş numara bilgisi (son 4 hane) ve platform içi yetki düzeyi (öğrenci, yardımcı temsilci, program yöneticisi, ana yönetici) işlenir. Sunucu doğrulaması için üretilen kısa ömürlü imzalı oturum belirteçleri (HMAC-SHA256) yalnızca geçici bellek (RAM) üzerinde tutulur.</li>
+          <li><strong>Akademik Tercih ve Kişiselleştirme Verileri:</strong> MBÜ ve Laboratuvar (LAB) grup seçimleriniz, cihazınızda saklanan ders bazlı kişisel notlarınız, kurul/final not hesaplama girişleriniz, arayüz renk paleti, açık/koyu tema, PDF görüntüleme modu ve dil tercihleriniz.</li>
+          <li><strong>Anlık Bildirim (Web Push) Abonelik Verileri:</strong> Yalnızca cihazınızda açıkça bildirim izni vermeniz halinde; tarayıcı bildirim uç noktası özeti, uçtan uca şifreleme anahtarları (<code>p256dh</code> ve <code>auth</code>), seçtiğiniz bildirim kategorileri (duyurular, ders iptalleri, saat/amfi değişiklikleri, canlı anketler), program/MBÜ/LAB hedefleme bilgisi, oturum açıksa ad-soyad ve son 4 hane bilgisi ile genel cihaz/tarayıcı etiketi (örn. iPhone Uygulama, Android Chrome). Bu izin tamamen isteğe bağlıdır.</li>
+          <li><strong>Topluluk, Oylama ve Etkileşim Verileri:</strong> Canlı anket oylarınız (oy güncelleme ve geri alma dahil), yemekhane menü puanları ve değerlendirme etiketleri, Çalışma Odaları oturum bilgileri (görünen ad, grup bilgisi, oda adı/kodu, çalışılan ders konusu, Pomodoro odaklanma durumu ve oda içi çevrimiçi bilgisi), kampüs mekan yoğunluk bildirimleri ile <em>Temsilciye Anonim İlet</em> modülü üzerinden gönderici anahtarına bağlı olarak ilettiğiniz talep ve öneriler.</li>
+          <li><strong>İşlem Güvenliği, Kötüye Kullanım Önleme ve Teknik Kayıtlar:</strong> Tarayıcı/cihaz ailesi ve işletim sistemi bilgisi, tarayıcıda rastgele oluşturulan cihaz tanımlayıcısı, çevrimiçi etkinlik ve son görülme zaman damgaları, hatalı giriş sayaçları ve bekleme kayıtları, şüpheli erişim uyarıları, yönetici işlem denetim kayıtları (audit log) ile sistem güvenliği ve kötüye kullanımın önlenmesi amacıyla işlenen bağlantı IP adresi bilgisi.</li>
+          <li><strong>Çevrimdışı Önbellek Verileri:</strong> İnternetsiz ortamda görüntüleme amacıyla yalnızca kendi cihazınızın tarayıcı hafızasında tutulan ders PDF'leri ve program önbellek kopyaları.</li>
         </ul>
       </section>
 
       <section class="space-y-1.5">
         <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">MADDE 3 – KİŞİSEL VERİLERİN İŞLENME AMAÇLARI</h4>
-        <p>Kişisel verileriniz, 6698 sayılı Kanun'un 4. maddesinde düzenlenen <em>hukuka ve dürüstlük kurallarına uygun olma, doğru ve gerektiğinde güncel olma, belirli, açık ve meşru amaçlar için işlenme, işlendikleri amaçla bağlantılı, sınırlı ve ölçülü olma</em> ilkelerine riayet edilerek aşağıdaki amaçlarla işlenmektedir:</p>
+        <p>Kişisel verileriniz, KVKK'nın 4. maddesinde düzenlenen <em>hukuka ve dürüstlük kurallarına uygunluk, doğruluk, belirli/açık/meşru amaçla sınırlılık ve ölçülülük</em> ilkeleri doğrultusunda yalnızca şu amaçlarla işlenir:</p>
         <ul class="list-disc pl-4 space-y-1 text-slate-600 dark:text-slate-300">
-          <li>Öğrenci statüsünün doğrulanması ve kullanıcının kendi TR/EN müfredatı ile MBÜ/LAB gruplarına özgü ders, sınav ve duyuru akışının sunulması,</li>
-          <li>Hesap ve grup tercihlerinin cihazlar arasında senkronize edilmesi; giriş kilidi bulunan modüllere (PDF indirme, PDF Arşivi, Canlı Anketler, Yemekhane Puanlama, Çalışma Odaları ve Temsilciye Anonim İlet) yetkili erişimin sağlanması,</li>
-          <li>Çalışma odalarının eş zamanlı işletilmesi, anket ve yemekhane istatistiklerinin anonim toplu ortalamalar halinde gösterilmesi ve öğrenci geri bildirimlerine temsilci yanıtlarının ulaştırılması,</li>
-          <li>Bilgi güvenliği süreçlerinin yürütülmesi, yetkisiz erişim ve otomatik deneme girişimlerinin durdurulması, kural ihlali veya kötüye kullanım halinde geçici hesap/cihaz kısıtlaması uygulanması ve yönetici işlemlerinin denetlenebilirliğinin sağlanması,</li>
-          <li>Uygulama performansının artırılması ve çevrimdışı ders PDF'lerinin kullanıcı cihazında kesintisiz görüntülenebilmesi.</li>
+          <li>Dönem I öğrenci statüsünün doğrulanması ve kişiye özgü TR/EN ders programı, MBÜ/LAB grup vurgulaması ile sınav takviminin sunulması,</li>
+          <li>"Sadece öğrenciler" kilidi bulunan modüllere ve korumalı ders PDF'lerine sunucu tarafında imzalı oturum doğrulamasıyla güvenli erişim sağlanması,</li>
+          <li>Açık rıza ile bildirimleri açan kullanıcılara ders iptali, saat/amfi değişikliği, duyuru, canlı anket veya gerekli hallerde kişiye özel bilgilendirme iletilmesi,</li>
+          <li>Çalışma odalarının anlık işletilmesi, anket ve yemekhane değerlendirmelerinin toplu istatistikler halinde sunulması ve öğrenci geri bildirimlerine temsilci yanıtı verilmesi,</li>
+          <li>Bilgi güvenliğinin sağlanması, kaba kuvvet (brute-force), spam, bot veya yetkisiz erişim girişimlerinin engellenmesi, kural ihlali halinde geçici erişim kısıtlaması uygulanması ve yönetici işlemlerinin denetlenebilirliği,</li>
+          <li>Çevrimdışı PWA erişiminin ve otomatik sürüm güncellemelerinin sorunsuz yürütülmesi.</li>
         </ul>
       </section>
 
       <section class="space-y-1.5">
         <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">MADDE 4 – TOPLAMA YÖNTEMİ, HUKUKİ SEBEPLER VE ÖZEL NİTELİKLİ VERİLER</h4>
-        <p>
-          Kişisel verileriniz; platforma erişim sağlamanız, öğrenci numaranızla giriş yapmanız, form doldurmanız, oy kullanmanız veya etkileşimli modülleri kullanmanız esnasında elektronik ortamda otomatik ya da kısmen otomatik yollarla toplanmaktadır.
-        </p>
-        <p>Söz konusu veriler, 6698 sayılı KVKK'nın 5. maddesi kapsamında aşağıdaki hukuki sebeplere dayanılarak işlenmektedir:</p>
+        <p>Kişisel verileriniz; platformu ziyaret etmeniz, öğrenci numaranızla giriş yapmanız, bildirim izni vermeniz, oy kullanmanız veya form göndermeniz sırasında elektronik ortamda otomatik veya kısmen otomatik yollarla toplanmakta ve KVKK'nın 5. maddesindeki aşağıdaki hukuki sebeplere dayandırılmaktadır:</p>
         <ul class="list-disc pl-4 space-y-1 text-slate-600 dark:text-slate-300">
-          <li><strong>KVKK m. 5/2-e:</strong> <em>"Bir hakkın tesisi, kullanılması veya korunması için veri işlemenin zorunlu olması"</em> (öğrenci erişim doğrulaması, hesap güvenliği ve olası uyuşmazlıklarda işlem güvenliği kayıtlarının muhafazası),</li>
-          <li><strong>KVKK m. 5/2-f:</strong> <em>"İlgili kişinin temel hak ve özgürlüklerine zarar vermemek kaydıyla, veri sorumlusunun meşru menfaatleri için veri işlenmesinin zorunlu olması"</em> (sistem kararlılığı, hatalı giriş koruması, şüpheli erişim engelleme ve temel analitik),</li>
-          <li><strong>KVKK m. 5/2-ç:</strong> <em>"Veri sorumlusunun hukuki yükümlülüğünü yerine getirebilmesi için zorunlu olması"</em> (yetkili makamların kanundan doğan taleplerinin karşılanması),</li>
-          <li><strong>KVKK m. 5/1:</strong> <em>"Açık rıza"</em> (Çalışma Odaları, canlı anketler, yemekhane puanlama ve temsilciye geri bildirim gibi isteğe bağlı topluluk özelliklerine katılım).</li>
+          <li><strong>KVKK m. 5/2-e:</strong> <em>"Bir hakkın tesisi, kullanılması veya korunması için veri işlemenin zorunlu olması"</em> (öğrenci doğrulaması, imzalı oturum güvenliği ve olası uyuşmazlıklarda işlem güvenliği kayıtlarının muhafazası),</li>
+          <li><strong>KVKK m. 5/2-f:</strong> <em>"İlgili kişinin temel hak ve özgürlüklerine zarar vermemek kaydıyla, veri sorumlusunun meşru menfaatleri için veri işlenmesinin zorunlu olması"</em> (sistem kararlılığı, hatalı giriş sınırlaması, şüpheli erişim engelleme ve temel erişim istatistikleri),</li>
+          <li><strong>KVKK m. 5/2-ç:</strong> <em>"Hukuki yükümlülüğün yerine getirilmesi için zorunlu olması"</em> (yetkili yargı ve kamu mercilerinin kanundan doğan bağlayıcı taleplerinin karşılanması),</li>
+          <li><strong>KVKK m. 5/1 – Açık Rıza:</strong> Anlık bildirim (Web Push) aboneliğinin etkinleştirilmesi ile Çalışma Odaları, canlı anketler, yemekhane puanlama ve temsilciye geri bildirim gibi isteğe bağlı etkileşimli özelliklerin kullanımı.</li>
         </ul>
         <p>
-          Platform, KVKK'nın 6. maddesinde sayılan <strong>özel nitelikli kişisel verileri</strong> (sağlık bilgileri, biyometrik veri, dini/felsefi inanç, siyasi düşünce, ceza mahkûmiyeti vb.) kasten talep etmez ve işlemez. Kullanıcıların serbest metin alanlarına (anonim temsilci iletileri, oda adları, ders notları vb.) kendilerine veya üçüncü kişilere ait özel nitelikli kişisel veri girmemeleri önemle hatırlatılır.
+          Platform, KVKK'nın 6. maddesinde sayılan <strong>özel nitelikli kişisel verileri</strong> (sağlık verisi, biyometrik/genetik veri, dini/felsefi inanç, siyasi düşünce, ceza mahkûmiyeti vb.) talep etmez ve kasten işlemez. Kullanıcıların serbest metin alanlarına kendilerine veya üçüncü kişilere ait özel nitelikli kişisel veri ya da hassas bilgi girmemeleri kendi sorumluluklarındadır.
         </p>
       </section>
 
       <section class="space-y-1.5">
-        <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">MADDE 5 – KİŞİSEL VERİLERİN AKTARILMASI VE BULUT ALTYAPISI</h4>
+        <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">MADDE 5 – ANLIK BİLDİRİMLER (WEB PUSH) VE CİHAZ İZİNLERİ</h4>
         <p>
-          Kişisel verileriniz; reklam, ticari pazarlama, veri ticareti veya üçüncü taraf profilleme amacıyla gerçek veya tüzel kişilere <strong>kesinlikle satılmaz, kiralanmaz ve aktarılmaz</strong>.
+          Anlık bildirim özelliği tamamen isteğe bağlıdır ve yalnızca kullanıcının açık onayı ile devreye girer. Bildirim içerikleri RFC 8291 (<code>aes128gcm</code>) standardıyla uçtan uca şifrelenerek ve ES256 VAPID imzasıyla cihazınıza ulaştırılır. Kullanıcı dilediği zaman uygulama içi <strong>Ayarlar → Anlık Bildirimler</strong> bölümünden kategorileri özelleştirebilir veya tek dokunuşla aboneliği tamamen kapatabilir; kapatma işlemi abonelik kaydını sunucudan derhal siler.
         </p>
         <p>
-          Uygulamanın kesintisiz çalışması, içerik dağıtımı, bulut senkronizasyonu ve siber saldırı (DDoS/bot) koruması amacıyla yalnızca teknik gereklilik kapsamındaki kayıtlar HTTPS/TLS şifrelemesi altında Cloudflare bulut altyapısı (Workers ve R2 Nesne Depolama) üzerinde barındırılmakta olup bu aktarım 6698 sayılı Kanun'un 8. ve 9. maddelerindeki güvenceler çerçevesinde yürütülmektedir. Bunun dışında kişisel verileriniz, yalnızca mevzuat gereği yetkili kılınmış kamu kurum ve kuruluşları ile yargı mercilerinin usulüne uygun ve bağlayıcı talebi halinde yasal sınırlar dahilinde paylaşılabilir.
-        </p>
-      </section>
-
-      <section class="space-y-1.5">
-        <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">MADDE 6 – YEREL DEPOLAMA, ÖNBELLEK VE CİHAZ İZİNLERİ (GİZLİLİK İZİNLERİ)</h4>
-        <p>
-          Platformda üçüncü taraf reklam veya takip çerezleri kullanılmamaktadır. Tarayıcı içi yerel depolama alanları (<code>localStorage</code>, <code>sessionStorage</code> ve Service Worker <code>Cache Storage</code>) yalnızca tema ve grup tercihlerinizi hatırlamak, oturum devamlılığını sağlamak, mükerrer oylamayı önlemek ve indirilen ders PDF'lerini çevrimdışı erişime hazır tutmak amacıyla cihazınızda saklanır.
-        </p>
-        <p>
-          Platform; GPS konum bilgisi, kamera, mikrofon, rehber, SMS veya hareket/jiroskop sensörü verilerini <strong>talep etmez ve toplamaz</strong>. Cihazınızda tutulan yerel önbellek ve tercih verileri tamamen kendi kontrolünüzdedir; dilediğiniz zaman uygulama içi <strong>Ayarlar</strong> menüsünden PDF önbelleğini temizleyebilir veya tarayıcı gizlilik ayarlarından tüm site verilerini kalıcı olarak silebilirsiniz.
+          Platform; GPS konum bilgisi, kamera, mikrofon, telefon rehberi, SMS, arama kaydı veya fotoğraf galerisine <strong>kesinlikle erişmez ve izin istemez</strong>.
         </p>
       </section>
 
       <section class="space-y-1.5">
-        <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">MADDE 7 – SAKLAMA SÜRESİ, SİLME, YOK ETME VE ANONİMLEŞTİRME</h4>
+        <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">MADDE 6 – AKADEMİK BİLGİ DOĞRULUĞU VE SORUMLULUK REDDİ</h4>
         <p>
-          Kişisel verileriniz, KVKK'nın 7. maddesi ile <em>Kişisel Verilerin Silinmesi, Yok Edilmesi veya Anonim Hale Getirilmesi Hakkında Yönetmelik</em> uyarınca yalnızca ilgili akademik dönemin gerektirdiği ve güvenlik amaçlarının zorunlu kıldığı süre boyunca muhafaza edilir. Anlık çevrimiçi durum ve çalışma odası oturum kayıtları etkinlik sona erdiğinde otomatik olarak güncellenir veya düşer; süreli erişim kısıtlamaları belirlenen bitiş tarihinde kendiliğinden sona erer. İşleme amacının ortadan kalkması halinde ilgili kişisel veriler silinir, yok edilir veya geri döndürülemeyecek şekilde anonim hale getirilir.
+          Platformda yayımlanan ders saatleri, amfi/laboratuvar konumları, kurul/final sınav tarihleri, puan hesaplama sonuçları, yemekhane menüleri ve duyurular yalnızca bilgilendirme ve planlama kolaylığı amacı taşır. <strong>Her koşulda İnönü Üniversitesi Tıp Fakültesi Dekanlığı, OBİS ve İNÜZEM üzerinden yayımlanan resmi duyuru ve belgeler esastır.</strong>
+        </p>
+        <p>
+          Platform geliştiricileri ve sınıf temsilcileri içerikleri güncel tutmak için makul özeni göstermekle birlikte; ani fakülte değişiklikleri, yazım/aktarım hataları, internet kesintileri, cihaz pil tasarrufu kaynaklı bildirim gecikmeleri veya teknik aksaklıklar nedeniyle doğabilecek ders/sınav kaçırma, not hesaplama farklılığı yahut doğrudan/dolaylı hiçbir maddi veya manevi zarardan hukuken sorumlu tutulamaz.
         </p>
       </section>
 
       <section class="space-y-1.5">
-        <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">MADDE 8 – VERİ GÜVENLİĞİNE İLİŞKİN TEKNİK VE İDARİ TEDBİRLER</h4>
+        <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">MADDE 7 – DERS MATERYALLERİ (PDF) VE FİKRİ MÜLKİYET HAKLARI</h4>
         <p>
-          6698 sayılı Kanun'un 12. maddesi uyarınca kişisel verilerin hukuka aykırı olarak işlenmesini ve erişilmesini önlemek ile muhafazasını sağlamak amacıyla; öğrenci numaralarının istemci tarafında tek yönlü SHA-256 özetiyle doğrulanması, uçtan uca HTTPS/TLS şifreli veri iletimi, öğrenci/yardımcı/program yöneticisi/ana yönetici arasında rol bazlı yetkilendirme ayrımı, hatalı girişlerde kademeli bekleme (rate-limit) koruması, şüpheli erişim tespiti ve yönetici gizli anahtar koruması dâhil olmak üzere uygun teknik ve idari tedbirler uygulanmaktadır.
+          Platform üzerinden paylaşılan ders notları, sunumlar ve PDF dokümanları yalnızca Dönem I öğrencilerinin bireysel eğitim ve ders çalışma ihtiyaçları içindir. Materyallerin ticari amaçla kullanılması, kopyalanması veya yetkisiz biçimde kamuya açık mecralarda dağıtılması yasaktır. Herhangi bir öğretim üyesi, yazar veya hak sahibi, platformda yer alan bir içeriğin telif hakkını ihlal ettiğini veya kaldırılması gerektiğini bildirdiğinde (temsilcilik veya geri bildirim kanalı aracılığıyla), ilgili materyal iyi niyet çerçevesinde <strong>derhal yayından kaldırılır</strong>.
         </p>
       </section>
 
       <section class="space-y-1.5">
-        <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">MADDE 9 – İLGİLİ KİŞİNİN KVKK MADDE 11 KAPSAMINDAKİ HAKLARI VE BAŞVURU</h4>
+        <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">MADDE 8 – KULLANICI İÇERİKLERİ VE HUKUKA AYKIRI KULLANIM YASAĞI (5651 SAYILI KANUN)</h4>
+        <p>
+          Çalışma odası adları, görünen kullanıcı adları, anonim temsilci iletileri ve değerlendirme alanlarına girilen tüm içeriklerden doğrudan ilgili kullanıcı hukuken ve cezai olarak sorumludur. Hakaret, tehdit, nefret söylemi, kişilik haklarına saldırı, kimliğe bürünme, spam veya üçüncü kişilere ait kişisel verilerin (T.C. kimlik numarası, telefon, adres, fotoğraf vb.) izinsiz paylaşımı kesinlikle yasaktır. Platform yöneticileri kural ihlali tespit edilen içerikleri ön bildirim olmaksızın kaldırma, ilgili cihaz/hesabın erişimini kısıtlama ve kanunen yetkili adli makamların talebi halinde zorunlu teknik kayıtları paylaşma hakkını saklı tutar.
+        </p>
+      </section>
+
+      <section class="space-y-1.5">
+        <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">MADDE 9 – KİŞİSEL VERİLERİN AKTARILMASI VE BULUT ALTYAPISI</h4>
+        <p>
+          Kişisel verileriniz; reklam, pazarlama, veri ticareti veya üçüncü taraf davranışsal takip amacıyla hiçbir gerçek veya tüzel kişiye <strong>satılmaz, kiralanmaz ve aktarılmaz</strong>.
+        </p>
+        <p>
+          Uygulamanın kesintisiz çalışması, içerik dağıtımı, bulut senkronizasyonu ve siber saldırı (DDoS/bot) koruması amacıyla yalnızca teknik zorunluluk kapsamındaki veriler HTTPS/TLS şifrelemesi altında Cloudflare bulut altyapısında (Workers ve R2 Nesne Depolama) barındırılmakta; statik ön yüz dosyaları GitHub Pages / kenar sunucuları üzerinden sunulmaktadır. Bu teknik altyapı kullanımı KVKK'nın 8. ve 9. maddelerindeki güvenceler çerçevesinde yürütülür. Yasal zorunluluklar dışında üçüncü kişilere aktarım yapılmaz.
+        </p>
+      </section>
+
+      <section class="space-y-1.5">
+        <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">MADDE 10 – ÇEREZLER, YEREL DEPOLAMA VE ÇEVRİMDIŞI ÖNBELLEK</h4>
+        <p>
+          Platformda üçüncü taraf reklam veya izleme çerezi kullanılmaz. Tarayıcı içi yerel depolama alanları (<code>localStorage</code>, <code>sessionStorage</code> ve Service Worker <code>Cache Storage</code>) yalnızca tema/grup tercihlerini hatırlamak, oturum sürekliliğini korumak, mükerrer oylamayı önlemek ve indirilen ders PDF'lerini çevrimdışı erişime hazır tutmak için cihazınızda saklanır. Dilediğiniz zaman uygulama içi <strong>Ayarlar</strong> menüsünden PDF önbelleğini temizleyebilir veya tarayıcı ayarlarından tüm site verilerini kalıcı olarak silebilirsiniz.
+        </p>
+      </section>
+
+      <section class="space-y-1.5">
+        <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">MADDE 11 – SAKLAMA SÜRELERİ, SİLME, YOK ETME VE ANONİMLEŞTİRME</h4>
+        <p>KVKK'nın 7. maddesi ve ilgili Yönetmelik uyarınca veriler yalnızca amaçla orantılı süreler boyunca saklanır:</p>
+        <ul class="list-disc pl-4 space-y-1 text-slate-600 dark:text-slate-300">
+          <li><strong>İmzalı Oturum Belirteçleri:</strong> Yalnızca geçici bellekte tutulur; 2–4 saat içinde veya çıkış yapıldığında kendiliğinden geçersiz olur.</li>
+          <li><strong>Çevrimiçi Durum ve Çalışma Odaları:</strong> Etkinlik sona erdiğinde veya oturum kapatıldığında otomatik olarak düşer.</li>
+          <li><strong>Anlık Bildirim Abonelikleri:</strong> Kullanıcı bildirimi kapattığında veya tarayıcı abonelik anahtarı geçersizleştiğinde (HTTP 404/410) sunucudan otomatik silinir.</li>
+          <li><strong>Güvenlik Kayıtları ve Süreli Kısıtlamalar:</strong> Kısıtlama süresi veya ilgili akademik dönem boyunca güvenlik denetimi amacıyla muhafaza edilir, ardından silinir ya da anonimleştirilir.</li>
+          <li><strong>Akademik Dönem Kayıtları:</strong> İlgili eğitim-öğretim dönemi ve işleme amacı sona erdiğinde veriler silinir, yok edilir veya geri döndürülemeyecek şekilde anonim hale getirilir.</li>
+        </ul>
+      </section>
+
+      <section class="space-y-1.5">
+        <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">MADDE 12 – VERİ GÜVENLİĞİNE İLİŞKİN TEKNİK VE İDARİ TEDBİRLER</h4>
+        <p>
+          KVKK'nın 12. maddesi kapsamında hukuka aykırı erişimi ve veri ihlallerini önlemek amacıyla; öğrenci numaralarının istemci tarafında tek yönlü SHA-256 özetiyle doğrulanması, zorunlu HTTPS/TLS şifreli iletim, HMAC-SHA256 imzalı sunucu oturumları, alan adı bazlı CORS erişim kısıtlaması, öğrenci/yardımcı/program yöneticisi/ana yönetici arasında sunucu düzeyinde rol bazlı yetki ayrımı, sunucu bildirim anahtarlarının AES-256-GCM ile şifreli saklanması, kaba kuvvet (rate-limit) koruması ve dahili veritabanı dosyalarının dış HTTP erişimine tamamen kapatılması dâhil çok katmanlı teknik ve idari tedbirler uygulanmaktadır.
+        </p>
+      </section>
+
+      <section class="space-y-1.5">
+        <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">MADDE 13 – İLGİLİ KİŞİNİN KVKK MADDE 11 KAPSAMINDAKİ HAKLARI VE BAŞVURU</h4>
         <p>6698 sayılı Kanun'un 11. maddesi uyarınca platform yöneticilerine başvurarak kendinizle ilgili olarak;</p>
         <ul class="list-disc pl-4 space-y-1 text-slate-600 dark:text-slate-300">
           <li><strong>a)</strong> Kişisel verilerinizin işlenip işlenmediğini öğrenme,</li>
@@ -243,19 +308,19 @@ function buildKvkkContentHtml(isEn: boolean): string {
           <li><strong>c)</strong> Kişisel verilerinizin işlenme amacını ve bunların amacına uygun kullanılıp kullanılmadığını öğrenme,</li>
           <li><strong>ç)</strong> Yurt içinde veya yurt dışında kişisel verilerinizin aktarıldığı üçüncü kişileri bilme,</li>
           <li><strong>d)</strong> Kişisel verilerinizin eksik veya yanlış işlenmiş olması hâlinde bunların düzeltilmesini isteme ve bu kapsamda yapılan işlemin verilerin aktarıldığı üçüncü kişilere bildirilmesini talep etme,</li>
-          <li><strong>e)</strong> KVKK'nın 7. maddesinde öngörülen şartlar çerçevesinde kişisel verilerinizin silinmesini veya yok edilmesini isteme,</li>
+          <li><strong>e)</strong> KVKK'nın 7. maddesinde öngörülen şartlar çerçevesinde kişisel verilerinizin silinmesini, yok edilmesini veya anonimleştirilmesini isteme,</li>
           <li><strong>f)</strong> İşlenen verilerin münhasıran otomatik sistemler vasıtasıyla analiz edilmesi suretiyle aleyhinize bir sonucun ortaya çıkmasına itiraz etme,</li>
           <li><strong>g)</strong> Kişisel verilerinizin kanuna aykırı olarak işlenmesi sebebiyle zarara uğramanız hâlinde zararın giderilmesini talep etme</li>
         </ul>
         <p>
-          haklarına sahipsiniz. Bu haklarınıza ilişkin taleplerinizi, <em>Veri Sorumlusuna Başvuru Usul ve Esasları Hakkında Tebliğ</em> çerçevesinde uygulama içi <strong>Temsilciye Anonim İlet</strong> alanı veya sınıf temsilciliği aracılığıyla iletebilirsiniz. Başvurularınız niteliğine göre en kısa sürede ve en geç <strong>otuz (30) gün</strong> içinde ücretsiz olarak sonuçlandırılır.
+          haklarına sahipsiniz. Taleplerinizi uygulama içi <strong>Temsilciye Anonim İlet</strong> alanı veya Dönem I sınıf temsilciliği aracılığıyla iletebilirsiniz. Başvurularınız niteliğine göre en kısa sürede ve en geç <strong>otuz (30) gün</strong> içinde ücretsiz olarak sonuçlandırılır.
         </p>
       </section>
 
       <section class="space-y-1.5">
-        <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">MADDE 10 – YÜRÜRLÜK, GÜNCELLEME VE KABUL BEYANI</h4>
+        <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">MADDE 14 – YÜRÜRLÜK, DEĞİŞİKLİKLER, KABUL BEYANI VE UYUŞMAZLIKLAR</h4>
         <p>
-          İşbu KVKK Aydınlatma Metni ve Gizlilik Politikası, platformda yayımlandığı tarihte yürürlüğe girer. Mevzuat değişiklikleri veya platform özelliklerindeki güncellemeler doğrultusunda metinde değişiklik yapılabilir; güncel metin her zaman giriş ekranı, Ayarlar menüsü ve Sınav sekmesi altından erişime açıktır. Platforma öğrenci numaranız ile giriş yapmanız, işbu Aydınlatma Metni ve Gizlilik Politikası'nı okuduğunuzu, anladığınızı ve kişisel verilerinizin belirtilen kapsam, amaç ve hukuki sebepler çerçevesinde işlenmesini kabul ettiğinizi beyan ettiğiniz anlamına gelir.
+          İşbu KVKK Aydınlatma Metni, Gizlilik Politikası ve Kullanım Koşulları platformda yayımlandığı tarihte yürürlüğe girer. Mevzuat değişiklikleri veya yeni platform özellikleri doğrultusunda metin güncellenebilir; en güncel sürüm her zaman giriş ekranı, Ayarlar menüsü ve Bilgi/Sınav sekmesi üzerinden erişime açıktır. Platformu kullanmaya devam etmeniz, öğrenci numaranız ile giriş yapmanız veya isteğe bağlı modülleri etkinleştirmeniz; işbu metni okuduğunuzu, anladığınızı ve Türkiye Cumhuriyeti kanunları çerçevesinde belirtilen kapsam, amaç, sorumluluk sınırları ve hukuki sebepleri kabul ettiğinizi beyan ettiğiniz anlamına gelir.
         </p>
       </section>
     </div>

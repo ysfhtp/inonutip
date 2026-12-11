@@ -1,6 +1,8 @@
 import './polyfills.ts';
 import {createRoot} from 'react-dom/client';
 import {registerSW} from 'virtual:pwa-register';
+
+declare const __APP_BUILD_ID__: string;
 import {initErrorMonitor} from './modules/errorMonitor.ts';
 import {initAvesisProfiles} from './modules/avesisProfiles.ts';
 import App from './App.tsx';
@@ -341,16 +343,64 @@ if (import.meta.env.DEV) {
   try {
     if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && navigator.serviceWorker) {
       let refreshing = false;
-      navigator.serviceWorker.addEventListener('controllerchange', () => {
+      const triggerSafeReload = () => {
         if (refreshing) return;
         refreshing = true;
         window.location.reload();
-      });
+      };
+
+      navigator.serviceWorker.addEventListener('controllerchange', triggerSafeReload);
+
+      const currentBuildId = typeof __APP_BUILD_ID__ === 'string' ? __APP_BUILD_ID__ : '';
+      let lastVersionCheckMs = 0;
+
+      const checkRemoteVersionAndReload = async (minGapMs = 12_000) => {
+        if (!currentBuildId || currentBuildId === 'dev') return;
+        if (refreshing) return;
+        if (document.visibilityState === 'hidden') return;
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+        const now = Date.now();
+        if (now - lastVersionCheckMs < minGapMs) return;
+        lastVersionCheckMs = now;
+        try {
+          const resp = await fetch(`./version.json?t=${now}`, {
+            cache: 'no-store',
+            credentials: 'same-origin',
+          });
+          if (!resp.ok) return;
+          const json = (await resp.json()) as { buildId?: string } | null;
+          const remoteBuildId = typeof json?.buildId === 'string' ? json.buildId.trim() : '';
+          if (!remoteBuildId || remoteBuildId === 'dev' || remoteBuildId === currentBuildId) return;
+          try {
+            if (sessionStorage.getItem('inonu_auto_reloaded_build_v1') === remoteBuildId) {
+              return;
+            }
+            sessionStorage.setItem('inonu_auto_reloaded_build_v1', remoteBuildId);
+          } catch {
+            // ignore sessionStorage errors
+          }
+          // Ask SW to fetch the new bundle first, then reload automatically
+          try {
+            const reg = await navigator.serviceWorker.getRegistration();
+            if (reg) {
+              await reg.update().catch(() => {});
+              if (reg.waiting) {
+                reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+              }
+            }
+          } catch {
+            // ignore SW update errors
+          }
+          window.setTimeout(triggerSafeReload, 600);
+        } catch {
+          // offline or transient network error — skip silently
+        }
+      };
 
       if (navigator.serviceWorker.ready && typeof navigator.serviceWorker.ready.then === 'function') {
         navigator.serviceWorker.ready.then((reg) => {
           let lastUpdateCheckMs = Date.now();
-          const triggerUpdateCheck = (minGapMs = 60_000) => {
+          const triggerUpdateCheck = (minGapMs = 20_000) => {
             if (document.visibilityState === 'hidden') return;
             if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
             const now = Date.now();
@@ -365,16 +415,31 @@ if (import.meta.env.DEV) {
           }
 
           window.setInterval(() => {
-            triggerUpdateCheck(4 * 60 * 1000);
-          }, 5 * 60 * 1000);
+            triggerUpdateCheck(45_000);
+          }, 60_000);
 
           document.addEventListener('visibilitychange', () => {
-            if (document.visibilityState === 'visible') triggerUpdateCheck(60_000);
+            if (document.visibilityState === 'visible') triggerUpdateCheck(15_000);
           });
-          window.addEventListener('focus', () => triggerUpdateCheck(60_000));
-          window.addEventListener('pageshow', () => triggerUpdateCheck(60_000));
+          window.addEventListener('focus', () => triggerUpdateCheck(15_000));
+          window.addEventListener('pageshow', () => triggerUpdateCheck(15_000));
+          window.addEventListener('online', () => triggerUpdateCheck(5_000));
         }).catch(() => {});
       }
+
+      // Fast version.json check — catches updates immediately even if SW update check lags
+      window.setTimeout(() => {
+        void checkRemoteVersionAndReload(0);
+      }, 2500);
+      window.setInterval(() => {
+        void checkRemoteVersionAndReload(35_000);
+      }, 45_000);
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') void checkRemoteVersionAndReload(10_000);
+      });
+      window.addEventListener('focus', () => void checkRemoteVersionAndReload(10_000));
+      window.addEventListener('pageshow', () => void checkRemoteVersionAndReload(10_000));
+      window.addEventListener('online', () => void checkRemoteVersionAndReload(3_000));
     }
   } catch {
     // Ignore restricted ServiceWorker errors in mobile WebViews

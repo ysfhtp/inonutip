@@ -1,5 +1,5 @@
 /* Web Push handler imported into the Workbox PWA Service Worker
- * Optimized for iOS Safari PWA (16.4+), Android Chrome (Browser & PWA), and Desktop browsers.
+ * Optimized for iOS Safari PWA (16.4+), Android Chrome / Samsung Internet (Browser & PWA), and Desktop browsers.
  */
 
 var CATEGORY_META = {
@@ -101,9 +101,9 @@ self.addEventListener('push', function (event) {
     ? data.sentAtMs
     : Date.now();
 
+  // No large side logo/icon image — show clean text notification with status bar monochrome badge only
   var richOptions = {
     body: body,
-    icon: './pwa-192x192.png',
     badge: './push-badge-96.png',
     tag: tag,
     renotify: true,
@@ -118,7 +118,6 @@ self.addEventListener('push', function (event) {
 
   var minimalOptions = {
     body: body,
-    icon: './pwa-192x192.png',
     badge: './push-badge-96.png',
     tag: tag,
     data: { url: safeUrl, category: category },
