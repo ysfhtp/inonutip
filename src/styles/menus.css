@@ -4016,7 +4016,6 @@ button[aria-expanded="true"] .analytics-chevron {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.45rem;
   pointer-events: none;
   max-width: calc(100vw - 1.5rem);
 }
@@ -4027,7 +4026,8 @@ button[aria-expanded="true"] .analytics-chevron {
   align-items: center;
   justify-content: center;
   gap: 0.38rem;
-  padding: 0.4rem 0.82rem;
+  height: 34px;
+  padding: 0 0.82rem;
   border-radius: 9999px;
   font-size: 11.5px;
   font-weight: 700;
@@ -4040,11 +4040,26 @@ button[aria-expanded="true"] .analytics-chevron {
   box-shadow: 0 10px 26px -10px rgba(15, 23, 42, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.6);
   opacity: 1;
   transform: translate3d(0, 0, 0) scale(1);
-  transition:
-    opacity 0.22s ease,
-    transform 0.28s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)),
-    background-color 0.18s ease;
   white-space: nowrap;
+  box-sizing: border-box;
+}
+.top-center-float-pill {
+  max-width: 180px;
+  margin-left: 0;
+  overflow: hidden;
+  transition:
+    opacity 0.2s ease 0.03s,
+    transform 0.28s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)),
+    max-width 0.28s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)),
+    width 0.28s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)),
+    padding 0.28s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)),
+    margin 0.28s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)),
+    border-color 0.2s ease,
+    box-shadow 0.2s ease,
+    background-color 0.18s ease;
+}
+.top-center-float-pill:not(.is-hidden) + .top-center-float-pill:not(.is-hidden) {
+  margin-left: 0.45rem;
 }
 .dark .top-center-float-pill,
 .dark .modal-scroll-top-pill {
@@ -4054,8 +4069,10 @@ button[aria-expanded="true"] .analytics-chevron {
 .top-center-scroll-pill,
 .modal-scroll-top-pill {
   width: 34px;
+  max-width: 34px;
   height: 34px;
   padding: 0;
+  flex-shrink: 0;
   color: #0f172a;
 }
 .dark .top-center-scroll-pill,
@@ -4065,8 +4082,28 @@ button[aria-expanded="true"] .analytics-chevron {
 .top-center-float-pill.is-hidden {
   opacity: 0;
   pointer-events: none;
-  transform: translate3d(0, -10px, 0) scale(0.9);
-  position: absolute;
+  transform: translate3d(0, -6px, 0) scale(0.76);
+  max-width: 0;
+  padding-left: 0;
+  padding-right: 0;
+  margin-left: 0;
+  border-left-width: 0;
+  border-right-width: 0;
+  border-color: transparent;
+  box-shadow: none;
+  transition:
+    opacity 0.14s ease,
+    transform 0.22s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)),
+    max-width 0.26s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)),
+    width 0.26s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)),
+    padding 0.26s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)),
+    margin 0.26s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)),
+    border-color 0.14s ease,
+    box-shadow 0.14s ease;
+}
+.top-center-scroll-pill.is-hidden {
+  width: 0;
+  max-width: 0;
 }
 .modal-scroll-top-pill {
   position: fixed;
@@ -4074,6 +4111,10 @@ button[aria-expanded="true"] .analytics-chevron {
   left: 50%;
   transform: translate3d(-50%, 0, 0) scale(1);
   z-index: 98;
+  transition:
+    opacity 0.22s ease,
+    transform 0.28s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)),
+    background-color 0.18s ease;
 }
 .modal-scroll-top-pill.is-hidden {
   opacity: 0;

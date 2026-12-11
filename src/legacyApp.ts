@@ -5972,6 +5972,7 @@ export function initInonuApp() {
 
     if (imgUrl) {
       placeholder.style.display = 'none';
+      imgWrap.classList.add('cursor-zoom-in');
       const img = document.createElement('img');
       dishImgEl = img;
       img.src = imgUrl;
@@ -6024,12 +6025,21 @@ export function initInonuApp() {
         }
 
         hasValidPhoto = false;
+        imgWrap.classList.remove('cursor-zoom-in');
         img.style.display = 'none';
         placeholder.style.display = 'flex';
       });
       imgWrap.appendChild(img);
     }
     imgWrap.appendChild(placeholder);
+
+    imgWrap.addEventListener('click', (e) => {
+      if (e.defaultPrevented || !hasValidPhoto) return;
+      const activeSrc = dishImgEl?.currentSrc || dishImgEl?.src || imgUrl || '';
+      if (!activeSrc) return;
+      triggerHaptic('selection');
+      openFoodPhotoModal(activeSrc, titleStr, descStr, isoDate, card, imgWrap.getBoundingClientRect());
+    });
 
     const body = document.createElement('div');
     body.className = 'p-2.5 flex-1 flex flex-col justify-between gap-1';

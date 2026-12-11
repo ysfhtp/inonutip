@@ -730,11 +730,11 @@ function initTopCenterFloatingPills(): void {
   stack.id = 'floatingTopCenterStack';
   stack.className = 'top-center-float-stack';
   stack.innerHTML = `
-    <button id="btnFloatingTodayJump" type="button" class="ios-press top-center-float-pill is-hidden" aria-label="Bugüne Dön">
+    <button id="btnFloatingTodayJump" type="button" class="ios-press top-center-float-pill is-hidden" aria-label="Bugün">
       <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
         <path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
       </svg>
-      <span id="lblFloatingTodayJump">Bugüne Dön</span>
+      <span id="lblFloatingTodayJump">Bugün</span>
     </button>
     <button id="btnMainScrollTop" type="button" class="ios-press top-center-float-pill top-center-scroll-pill is-hidden" aria-label="En Üste Çık" title="En Üste Çık">
       <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
@@ -762,6 +762,7 @@ function initTopCenterFloatingPills(): void {
   const mainUpBtn = document.getElementById('btnMainScrollTop') as HTMLButtonElement;
 
   let activeModalScroller: HTMLElement | null = null;
+  let mainUpVisible = false;
 
   const isAnyFullOverlayBlocking = (): boolean => {
     if (document.documentElement.classList.contains('site-locked-locked')) return true;
@@ -795,15 +796,21 @@ function initTopCenterFloatingPills(): void {
     stack.style.top = `${h + 10}px`;
   };
 
+  const setPillVisible = (btn: HTMLButtonElement, visible: boolean) => {
+    btn.classList.toggle('is-hidden', !visible);
+    btn.tabIndex = visible ? 0 : -1;
+    btn.setAttribute('aria-hidden', visible ? 'false' : 'true');
+  };
+
   const syncMainPills = () => {
     const bridge = getBridge();
     const isEn = getLangIsEn();
-    if (todayLbl) todayLbl.textContent = isEn ? 'Today' : 'Bugüne Dön';
 
     const blocked = isAnyFullOverlayBlocking();
     if (blocked || !bridge) {
-      todayBtn.classList.add('is-hidden');
-      mainUpBtn.classList.add('is-hidden');
+      mainUpVisible = false;
+      setPillVisible(todayBtn, false);
+      setPillVisible(mainUpBtn, false);
       return;
     }
 
@@ -816,10 +823,25 @@ function initTopCenterFloatingPills(): void {
     } else if (tab === 'food') {
       showToday = bridge.isFoodOnToday ? !bridge.isFoodOnToday() : false;
     }
-    todayBtn.classList.toggle('is-hidden', !showToday);
+    const pillLabel =
+      tab === 'weekly'
+        ? isEn
+          ? 'This Week'
+          : 'Bu Hafta'
+        : isEn
+          ? 'Today'
+          : 'Bugün';
+    if (todayLbl) todayLbl.textContent = pillLabel;
+    todayBtn.setAttribute('aria-label', pillLabel);
+    setPillVisible(todayBtn, showToday);
 
     const scrolledY = window.scrollY || document.documentElement.scrollTop || 0;
-    mainUpBtn.classList.toggle('is-hidden', scrolledY < 380);
+    if (!mainUpVisible && scrolledY >= 380) {
+      mainUpVisible = true;
+    } else if (mainUpVisible && scrolledY <= 320) {
+      mainUpVisible = false;
+    }
+    setPillVisible(mainUpBtn, mainUpVisible);
   };
 
   const MODAL_SCROLLER_SPECS: Array<{ modalId: string; scrollerId: string }> = [
