@@ -5,6 +5,7 @@ import {
   hasRealCloudWriteSecret,
   mutateCachedCloudSnapshot,
   saveCloudAccessConfigPatch,
+  setProgramAdminToken,
   subscribeCloudSnapshot,
   type CloudStoreSnapshot,
   type Unsubscribe,
@@ -3345,7 +3346,14 @@ export function hasProgramAdminPassword(authHash: string): boolean {
 export async function verifyProgramAdminPassword(
   authHash: string,
   plainPassword: string,
-): Promise<{ ok: boolean; pwdSig: string; writeSecret?: string; missingWriteKey?: boolean; noPasswordSet?: boolean }> {
+): Promise<{
+  ok: boolean;
+  pwdSig: string;
+  writeSecret?: string;
+  programAdminToken?: string;
+  missingWriteKey?: boolean;
+  noPasswordSet?: boolean;
+}> {
   const role = getProgramAdminRoleForHash(authHash);
   if (!role.isProgramAdmin) return { ok: false, pwdSig: '' };
   const cfg = state.programAdmins;
@@ -3359,21 +3367,61 @@ export async function verifyProgramAdminPassword(
   if (checks.length === 0) {
     return { ok: false, pwdSig: '', noPasswordSet: true };
   }
+  const hashedByProg: { tr?: string; en?: string } = {};
+  let localMatchedItem: { prog: 'tr' | 'en'; expected: string; wrapped: string } | null = null;
   for (const item of checks) {
     const hashed = await hashProgramAdminPassword(item.prog, plainPassword);
+    hashedByProg[item.prog] = hashed;
     if (hashed && hashed === item.expected) {
-      const unwrapped = item.wrapped
-        ? await unwrapWriteSecretWithPassword(item.prog, plainPassword, item.wrapped)
-        : '';
-      return {
-        ok: true,
-        pwdSig: getProgramAdminPasswordSigForHash(authHash),
-        writeSecret: unwrapped,
-        missingWriteKey: !unwrapped,
-      };
+      localMatchedItem = item;
     }
   }
-  return { ok: false, pwdSig: '' };
+  if (!localMatchedItem) {
+    return { ok: false, pwdSig: '' };
+  }
+
+  // Prefer server-issued scoped HMAC role token (true server-side RBAC, never holds Main Admin secret)
+  try {
+    const srvRes = await cfStoreRequest<{
+      ok?: boolean;
+      token?: string;
+      pwdSig?: string;
+      expiresAtMs?: number;
+    }>('program-admin-session', {
+      method: 'POST',
+      body: {
+        authHash: String(authHash || '').trim().toLowerCase(),
+        trPasswordHash: hashedByProg.tr || '',
+        enPasswordHash: hashedByProg.en || '',
+      },
+      silentNotFound: true,
+    });
+    if (srvRes.ok && srvRes.data?.token && srvRes.data.token.startsWith('pa1.')) {
+      setProgramAdminToken(srvRes.data.token, srvRes.data.expiresAtMs, authHash);
+      return {
+        ok: true,
+        pwdSig: srvRes.data.pwdSig || getProgramAdminPasswordSigForHash(authHash),
+        programAdminToken: srvRes.data.token,
+        writeSecret: '',
+        missingWriteKey: false,
+      };
+    }
+    if (srvRes.status === 401 || srvRes.status === 403) {
+      return { ok: false, pwdSig: '' };
+    }
+  } catch {
+    // Fallback below only if Worker hasn't been redeployed yet
+  }
+
+  const unwrapped = localMatchedItem.wrapped
+    ? await unwrapWriteSecretWithPassword(localMatchedItem.prog, plainPassword, localMatchedItem.wrapped)
+    : '';
+  return {
+    ok: true,
+    pwdSig: getProgramAdminPasswordSigForHash(authHash),
+    writeSecret: unwrapped,
+    missingWriteKey: !unwrapped,
+  };
 }
 
 export function getBlockedDeviceFallback(deviceId: string): BlockedDeviceFallback | null {

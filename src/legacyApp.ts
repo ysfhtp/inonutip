@@ -22,7 +22,13 @@ import {
 import { createFoodPhotoZoomController } from './modules/foodPhotoZoom.ts';
 import { tagPdfBlobWithCanary } from './modules/pdfCanary.ts';
 import { reportHoneypotAttempt } from './modules/presenceAnalytics.ts';
-import { getLocalVisitorDeviceId } from './firebaseSync.ts';
+import {
+  clearProgramAdminToken,
+  clearStudentSessionToken,
+  ensureStudentSessionToken,
+  getLocalVisitorDeviceId,
+  getWorkerAuthHeadersForUrl,
+} from './firebaseSync.ts';
 import {
   renderAdminBulkBar,
   hideAdminBulkBar,
@@ -8698,6 +8704,8 @@ export function initInonuApp() {
     if (api && typeof api.clearAdminWriteSecret === 'function') {
       api.clearAdminWriteSecret();
     }
+    clearStudentSessionToken();
+    clearProgramAdminToken();
     (window as any).__INONU_ADMIN_SECURITY__?.syncAllUI?.();
     closeAdminModal();
     closeGroupModal();
@@ -9411,7 +9419,17 @@ export function initInonuApp() {
       if (!driveDl) {
         try {
           showPdfDownloadProgressBanner(displayTitle, state.lang === 'en' ? 'Downloading PDF...' : 'PDF indiriliyor...', 12);
-          const resp = await fetch(namedFetchUrl, { mode: 'cors' });
+          const workerAuthHeaders = await getWorkerAuthHeadersForUrl(namedFetchUrl);
+          const resp = await fetch(namedFetchUrl, { mode: 'cors', headers: workerAuthHeaders });
+          if (resp.status === 401) {
+            closePdfDownloadBanner(true);
+            showToast(
+              state.lang === 'en'
+                ? 'Student login is required to access this PDF.'
+                : "Bu PDF'e erişmek için öğrenci girişi yapmanız gerekiyor."
+            );
+            return;
+          }
           if (resp.ok) {
             const ct = (resp.headers.get('content-type') || '').toLowerCase();
             if (ct.includes('pdf') || ct.includes('octet-stream') || /\.pdf(\?|$)/i.test(safeUrl)) {
@@ -11190,6 +11208,7 @@ export function initInonuApp() {
         'extras-overrides': isEn ? 'Lesson Overrides' : 'Saat / Amfi Değişikliği',
         'extras-extra-lessons': isEn ? 'Extra Lessons' : 'Ek / Telafi Ders',
         'extras-banner': isEn ? 'Emergency Banner' : 'Acil / Bakım Bannerı',
+        'extras-push': isEn ? 'Push Notifications' : 'Bildirim Gönder',
         'extras-program-admins': isEn ? 'TR & EN Admin Settings' : 'Admin Ayarları (TR & EN)',
         'extras-analytics': isEn ? 'Active & Past Sessions' : 'Aktif & Geçmiş Oturumlar',
         'extras-audit': isEn ? 'Audit Log & Export' : 'İşlem Geçmişi & Excel',
@@ -14619,6 +14638,7 @@ export function initInonuApp() {
           if (verifiedProgramAdmin && verifiedProgramAdminSecret && typeof api.setAdminWriteSecret === 'function') {
             api.setAdminWriteSecret(verifiedProgramAdminSecret);
           }
+          void ensureStudentSessionToken(true);
           if (isAdminAttempt && verifiedAdminPwdVal) {
             storeAdminPasswordCredential(verifiedAdminPwdVal);
           }
@@ -15589,7 +15609,8 @@ export function initInonuApp() {
           'extras-polls': 'adminPaneExtrasPolls',
           'extras-overrides': 'adminPaneExtrasOverrides',
           'extras-extra-lessons': 'adminPaneExtrasExtraLessons',
-          'extras-banner': 'adminPaneExtrasBanner'
+          'extras-banner': 'adminPaneExtrasBanner',
+          'extras-push': 'adminPaneExtrasPush'
         };
         const id = map[adminState.activeTab];
         return id ? document.getElementById(id) : null;
@@ -18100,6 +18121,7 @@ export function initInonuApp() {
           programAdminPwdSig: verifiedProgramAdminPwdSig,
           at: Date.now()
         });
+        void ensureStudentSessionToken(true);
         if (verifiedProgramAdmin && verifiedProgramAdminSecret && typeof api.setAdminWriteSecret === 'function') {
           api.setAdminWriteSecret(verifiedProgramAdminSecret);
         }

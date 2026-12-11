@@ -4,8 +4,11 @@
 //
 // Cloudflare Dashboard -> Workers & Pages -> Settings -> Variables and Secrets:
 // 1. R2 Bucket binding: MY_BUCKET (mevcut bucket'ınız — EK AYAR GEREKMEZ)
-// 2. Secret env variable: ADMIN_SECRET (uygulamadaki admin şifreniz veya 64 haneli hex write secret)
+// 2. Secret env variable: ADMIN_SECRET (uygulamadaki ana admin şifreniz veya 64 haneli hex write secret)
 // 3. Optional env variable: R2_PUBLIC_BASE_URL (boş bırakılırsa PDF'ler Worker üzerinden stream edilir)
+// 4. Optional env variable: ALLOWED_ORIGINS (virgülle ayrılmış izinli alan adları, örn: https://site.github.io,https://tip.example.com)
+// 5. Optional secret env variable: SESSION_SIGNING_SECRET (boş bırakılırsa ADMIN_SECRET üzerinden HMAC anahtarı türetilir)
+// 6. Optional Web Push env variables: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY (Secret), VAPID_SUBJECT (örn: mailto:admin@inonu-tip.app)
 
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024; // 50 MB max per PDF
 const MATERIALS_META_KEY = '_meta/materials.json';
@@ -15,6 +18,12 @@ const DB_STUDY_ROOMS_INDEX_KEY = '_db/study_rooms_index.json';
 const DB_QUOTA_TELEMETRY_KEY = '_db/quota_telemetry.json';
 const DB_PRESENCE_SESSIONS_KEY = '_db/presence_sessions_v1.json';
 const DB_BLOCKED_DEVICES_KEY = '_db/blocked_devices_v1.json';
+const DB_PUSH_SUBSCRIPTIONS_KEY = '_db/push_subscriptions_v1.json';
+
+const STUDENT_SESSION_TTL_MS = 2 * 60 * 60 * 1000; // 2 saat
+const PROGRAM_ADMIN_TOKEN_TTL_MS = 4 * 60 * 60 * 1000; // 4 saat
+let cachedAccessConfig = null;
+let cachedAccessConfigAt = 0;
 
 const CLOUDFLARE_FREE_LIMITS = {
   dailyWorkerRequests: 100_000,
@@ -210,22 +219,68 @@ const ADMIN_DELETE_COLLECTIONS = new Set([
   'readStats',
 ]);
 
-function corsHeaders() {
-  return {
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, X-Admin-Secret, X-Device-Id, X-Device-Fp, X-Device-Hw, X-Device-Gpu, Range',
-    'Access-Control-Expose-Headers': 'Content-Length, Content-Disposition, ETag',
-  };
+const DEFAULT_ALLOWED_ORIGIN_PATTERNS = [
+  /^https:\/\/[a-z0-9-]+\.github\.io$/i,
+  /^https:\/\/[a-z0-9-]+\.pages\.dev$/i,
+  /^https:\/\/[a-z0-9-]+\.run\.app$/i,
+  /^https:\/\/inonu-pdf-uploader\.icinvpn81\.workers\.dev$/i,
+  /^http:\/\/localhost(?::\d{2,5})?$/i,
+  /^http:\/\/127\.0\.0\.1(?::\d{2,5})?$/i,
+];
+
+function parseConfiguredOrigins(env) {
+  const raw = String(env?.ALLOWED_ORIGINS || '').trim();
+  if (!raw) return [];
+  return raw
+    .split(',')
+    .map((s) => s.trim().replace(/\/+$/, '').toLowerCase())
+    .filter(Boolean);
 }
 
-function jsonResponse(payload, status = 200, extraHeaders = {}) {
+function isOriginAllowed(origin, env) {
+  const cleanOrigin = String(origin || '').trim().replace(/\/+$/, '');
+  if (!cleanOrigin) return true; // Same-origin / non-browser requests without Origin header
+  const lower = cleanOrigin.toLowerCase();
+  const configured = parseConfiguredOrigins(env);
+  if (configured.length > 0) {
+    if (configured.includes(lower)) return true;
+    // Allow explicit wildcard host patterns like https://*.example.com if user configured them
+    for (const pat of configured) {
+      if (pat.includes('*')) {
+        const escaped = pat.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\\\*/g, '[a-z0-9-]+');
+        if (new RegExp(`^${escaped}$`, 'i').test(lower)) return true;
+      }
+    }
+    // Always keep localhost dev origins unless STRICT_CORS=1
+    if (String(env?.STRICT_CORS || '') !== '1' && /^http:\/\/(localhost|127\.0\.0\.1)(?::\d{2,5})?$/i.test(cleanOrigin)) {
+      return true;
+    }
+    return false;
+  }
+  return DEFAULT_ALLOWED_ORIGIN_PATTERNS.some((re) => re.test(cleanOrigin));
+}
+
+function getCorsHeaders(request, env) {
+  const origin = request?.headers?.get('Origin') || '';
+  const base = {
+    'Vary': 'Origin',
+    'Access-Control-Allow-Methods': 'GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Admin-Secret, X-Program-Admin-Token, X-Device-Id, X-Device-Fp, X-Device-Hw, X-Device-Gpu, Range',
+    'Access-Control-Expose-Headers': 'Content-Length, Content-Disposition, ETag',
+  };
+  if (origin && isOriginAllowed(origin, env)) {
+    base['Access-Control-Allow-Origin'] = origin;
+  }
+  return base;
+}
+
+function makeJsonResponse(payload, status = 200, cors = {}, extraHeaders = {}) {
   return new Response(JSON.stringify(payload), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
-      ...corsHeaders(),
+      ...cors,
       ...extraHeaders,
     },
   });
@@ -249,7 +304,7 @@ async function deriveWriteSecretHex(password) {
     .join('');
 }
 
-async function verifySecret(request, env) {
+async function verifyMainAdminSecret(request, env) {
   const expected = String(env.ADMIN_SECRET || '').trim();
   const provided = String(request.headers.get('X-Admin-Secret') || '').trim();
   if (!expected || !provided) return false;
@@ -258,6 +313,403 @@ async function verifySecret(request, env) {
   }
   const derivedExpected = await deriveWriteSecretHex(expected);
   return timingSafeEqualStr(provided.toLowerCase(), derivedExpected);
+}
+
+// Backwards-compatible alias strictly verifying Main Admin
+const verifySecret = verifyMainAdminSecret;
+
+// ==================== HMAC SIGNED TOKENS (STUDENT & PROGRAM ADMIN) ====================
+
+function bytesToBase64Url(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    bin += String.fromCharCode(bytes[i]);
+  }
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function base64UrlToBytes(str) {
+  const clean = String(str || '').replace(/-/g, '+').replace(/_/g, '/');
+  const pad = clean.length % 4 === 0 ? '' : '='.repeat(4 - (clean.length % 4));
+  const bin = atob(clean + pad);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) {
+    out[i] = bin.charCodeAt(i);
+  }
+  return out;
+}
+
+async function getHmacSigningKey(env) {
+  const rawSecret = String(env.SESSION_SIGNING_SECRET || env.ADMIN_SECRET || '').trim();
+  if (!rawSecret) return null;
+  const keyBytes = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(`inonu-tip-hmac-signing-v1|${rawSecret}`),
+  );
+  return crypto.subtle.importKey('raw', keyBytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
+}
+
+async function signHmacToken(prefix, payloadObj, env) {
+  const key = await getHmacSigningKey(env);
+  if (!key) return '';
+  const payloadB64 = bytesToBase64Url(new TextEncoder().encode(JSON.stringify(payloadObj)));
+  const signingInput = `${prefix}.${payloadB64}`;
+  const sigBuf = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(signingInput));
+  const sigB64 = bytesToBase64Url(new Uint8Array(sigBuf));
+  return `${signingInput}.${sigB64}`;
+}
+
+async function verifyHmacToken(token, expectedPrefix, env) {
+  const raw = String(token || '').trim();
+  if (!raw) return null;
+  const parts = raw.split('.');
+  if (parts.length !== 3 || parts[0] !== expectedPrefix) return null;
+  const key = await getHmacSigningKey(env);
+  if (!key) return null;
+  const signingInput = `${parts[0]}.${parts[1]}`;
+  let sigBytes;
+  try {
+    sigBytes = base64UrlToBytes(parts[2]);
+  } catch {
+    return null;
+  }
+  const valid = await crypto.subtle.verify('HMAC', key, sigBytes, new TextEncoder().encode(signingInput));
+  if (!valid) return null;
+  try {
+    const payload = JSON.parse(new TextDecoder().decode(base64UrlToBytes(parts[1])));
+    if (!payload || typeof payload !== 'object') return null;
+    if (Number(payload.exp) <= Date.now()) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+function extractBearerToken(request) {
+  const auth = String(request.headers.get('Authorization') || '').trim();
+  if (!auth.toLowerCase().startsWith('bearer ')) return '';
+  return auth.slice(7).trim();
+}
+
+async function verifyStudentSessionToken(request, env, reqUrl = null, allowQueryParam = false) {
+  const bearer = extractBearerToken(request);
+  const queryTok = allowQueryParam && reqUrl ? String(reqUrl.searchParams.get('st') || '').trim() : '';
+  const candidate = bearer.startsWith('st1.') ? bearer : queryTok.startsWith('st1.') ? queryTok : '';
+  if (!candidate) return null;
+  const payload = await verifyHmacToken(candidate, 'st1', env);
+  if (!payload || payload.typ !== 'student' || !VALID_HEX32_RE.test(String(payload.sub || ''))) {
+    return null;
+  }
+  return payload;
+}
+
+function getProgramAdminConfigForHash(accessCfg, authHash) {
+  const cleanHash = String(authHash || '').trim().toLowerCase();
+  const paCfg = accessCfg?.programAdmins && typeof accessCfg.programAdmins === 'object' ? accessCfg.programAdmins : null;
+  if (!paCfg || !VALID_HEX32_RE.test(cleanHash)) return null;
+  const trAdmins = Array.isArray(paCfg.trAdmins) ? paCfg.trAdmins : [];
+  const enAdmins = Array.isArray(paCfg.enAdmins) ? paCfg.enAdmins : [];
+  const inTr = trAdmins.some((e) => String(e?.authHash || '').trim().toLowerCase() === cleanHash);
+  const inEn = enAdmins.some((e) => String(e?.authHash || '').trim().toLowerCase() === cleanHash);
+  if (!inTr && !inEn) return null;
+  const progs = [];
+  if (inTr) progs.push('tr');
+  if (inEn) progs.push('en');
+  const permKeys = ['announcements', 'cancellations', 'materials', 'exams', 'overrides', 'extraLessons', 'polls', 'feedback'];
+  const defaultPerms = {
+    announcements: true,
+    cancellations: true,
+    materials: true,
+    exams: true,
+    overrides: true,
+    extraLessons: true,
+    polls: false,
+    feedback: false,
+  };
+  const permissions = {};
+  for (const k of permKeys) {
+    const trAllow = inTr && (paCfg.trPermissions && typeof paCfg.trPermissions[k] === 'boolean' ? paCfg.trPermissions[k] : defaultPerms[k]);
+    const enAllow = inEn && (paCfg.enPermissions && typeof paCfg.enPermissions[k] === 'boolean' ? paCfg.enPermissions[k] : defaultPerms[k]);
+    permissions[k] = Boolean(trAllow || enAllow);
+  }
+  const sigParts = [];
+  if (inTr && paCfg.trPasswordHash) sigParts.push(`tr:${String(paCfg.trPasswordHash).slice(0, 12)}`);
+  if (inEn && paCfg.enPasswordHash) sigParts.push(`en:${String(paCfg.enPasswordHash).slice(0, 12)}`);
+  return {
+    progs,
+    permissions,
+    pwdSig: sigParts.join('|'),
+    trPasswordHash: String(paCfg.trPasswordHash || ''),
+    enPasswordHash: String(paCfg.enPasswordHash || ''),
+  };
+}
+
+async function verifyProgramAdminToken(request, env, bundle) {
+  const headerTok = String(request.headers.get('X-Program-Admin-Token') || '').trim();
+  const bearerTok = extractBearerToken(request);
+  const candidate = headerTok.startsWith('pa1.') ? headerTok : bearerTok.startsWith('pa1.') ? bearerTok : '';
+  if (!candidate) return null;
+  const payload = await verifyHmacToken(candidate, 'pa1', env);
+  if (!payload || payload.typ !== 'program_admin' || !VALID_HEX32_RE.test(String(payload.sub || ''))) {
+    return null;
+  }
+  const liveRole = getProgramAdminConfigForHash(bundle?.config?.access, payload.sub);
+  if (!liveRole) return null;
+  // Immediate revocation if password hash changed
+  if (liveRole.pwdSig && payload.pwdSig && liveRole.pwdSig !== payload.pwdSig) {
+    return null;
+  }
+  return {
+    sub: payload.sub,
+    progs: liveRole.progs,
+    permissions: liveRole.permissions,
+  };
+}
+
+const COLLECTION_PERMISSION_MAP = {
+  announcements: 'announcements',
+  cancelledLessons: 'cancellations',
+  examCountdowns: 'exams',
+  livePolls: 'polls',
+  lessonOverrides: 'overrides',
+  extraLessons: 'extraLessons',
+  studentFeedback: 'feedback',
+  quickLinks: null, // Main Admin only
+  readStats: null, // Main Admin only
+};
+
+async function verifyScopedAdminAccess(request, env, bundle, scope = {}) {
+  if (await verifyMainAdminSecret(request, env)) {
+    return { ok: true, role: 'main_admin', progs: ['tr', 'en'] };
+  }
+  const pa = await verifyProgramAdminToken(request, env, bundle);
+  if (!pa) {
+    return { ok: false, status: 401, error: 'UNAUTHORIZED' };
+  }
+  const reqPerm = scope.permission || null;
+  if (!reqPerm) {
+    return { ok: false, status: 403, error: 'MAIN_ADMIN_ONLY' };
+  }
+  if (!pa.permissions[reqPerm]) {
+    return { ok: false, status: 403, error: 'PERMISSION_DENIED' };
+  }
+  const targetProg = String(scope.targetProg || '').trim().toLowerCase();
+  const managesBoth = pa.progs.includes('tr') && pa.progs.includes('en');
+  if (targetProg === 'tr' || targetProg === 'en') {
+    if (!pa.progs.includes(targetProg)) {
+      return { ok: false, status: 403, error: 'PROGRAM_SCOPE_DENIED' };
+    }
+  } else if (scope.requireExplicitProgForSingle && !managesBoth) {
+    return { ok: false, status: 403, error: 'PROGRAM_SCOPE_REQUIRED' };
+  }
+  return { ok: true, role: 'program_admin', progs: pa.progs, permissions: pa.permissions, sub: pa.sub };
+}
+
+async function getCachedAccessConfig(bucket, force = false) {
+  const now = Date.now();
+  if (!force && cachedAccessConfig !== null && now - cachedAccessConfigAt < 15_000) {
+    return cachedAccessConfig;
+  }
+  const bundle = await readBundle(bucket);
+  cachedAccessConfig = bundle?.config?.access && typeof bundle.config.access === 'object' ? bundle.config.access : {};
+  cachedAccessConfigAt = now;
+  return cachedAccessConfig;
+}
+
+function invalidateAccessConfigCache() {
+  cachedAccessConfig = null;
+  cachedAccessConfigAt = 0;
+}
+
+async function isStudentOrAdminAuthorized(request, env, bundle, reqUrl = null, allowQueryParam = false) {
+  if (await verifyMainAdminSecret(request, env)) return true;
+  if (await verifyProgramAdminToken(request, env, bundle)) return true;
+  const studentPayload = await verifyStudentSessionToken(request, env, reqUrl, allowQueryParam);
+  if (!studentPayload) return false;
+  // Re-check if student was recently restricted by admin
+  const meta = bundle?.config?.access?.studentMeta?.[studentPayload.sub];
+  if (meta && meta.restricted) {
+    const until = Number(meta.restrictedUntilMs) || 0;
+    if (until === 0 || Date.now() < until) return false;
+  }
+  return true;
+}
+
+// ==================== WEB PUSH (PURE WEB CRYPTO RFC 8291 + ES256 VAPID) ====================
+
+function isVapidConfigured(env) {
+  const pub = String(env?.VAPID_PUBLIC_KEY || '').trim();
+  const priv = String(env?.VAPID_PRIVATE_KEY || '').trim();
+  return pub.length >= 80 && priv.length >= 40;
+}
+
+function isSafePushEndpoint(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl || '').trim());
+    if (u.protocol !== 'https:') return false;
+    const host = u.hostname.toLowerCase();
+    if (
+      !host ||
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '::1' ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      /^(10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[0-1])\.)/.test(host)
+    ) {
+      return false;
+    }
+    return u.href.length <= 2048;
+  } catch {
+    return false;
+  }
+}
+
+async function hashPushEndpoint(endpoint) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(endpoint || '')));
+  return Array.from(new Uint8Array(digest))
+    .slice(0, 16)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+async function readPushSubscriptions(bucket) {
+  const raw = await readJsonKey(bucket, DB_PUSH_SUBSCRIPTIONS_KEY, null);
+  if (!raw || typeof raw !== 'object') {
+    return { subscriptions: {}, history: [], updatedAtMs: 0 };
+  }
+  return {
+    subscriptions: raw.subscriptions && typeof raw.subscriptions === 'object' ? raw.subscriptions : {},
+    history: Array.isArray(raw.history) ? raw.history.slice(0, 25) : [],
+    updatedAtMs: Number(raw.updatedAtMs) || 0,
+  };
+}
+
+async function writePushSubscriptions(bucket, store) {
+  const entries = Object.entries(store.subscriptions || {});
+  const trimmed = {};
+  if (entries.length > 2000) {
+    entries
+      .sort((a, b) => (Number(b[1]?.updatedAtMs) || 0) - (Number(a[1]?.updatedAtMs) || 0))
+      .slice(0, 2000)
+      .forEach(([k, v]) => {
+        trimmed[k] = v;
+      });
+  } else {
+    for (const [k, v] of entries) trimmed[k] = v;
+  }
+  const payload = {
+    subscriptions: trimmed,
+    history: Array.isArray(store.history) ? store.history.slice(0, 25) : [],
+    updatedAtMs: Date.now(),
+  };
+  await writeJsonKey(bucket, DB_PUSH_SUBSCRIPTIONS_KEY, payload);
+  return payload;
+}
+
+function concatBytes(...arrays) {
+  const total = arrays.reduce((sum, a) => sum + a.length, 0);
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const arr of arrays) {
+    out.set(arr, offset);
+    offset += arr.length;
+  }
+  return out;
+}
+
+async function hmacSha256(keyBytes, dataBytes) {
+  const key = await crypto.subtle.importKey('raw', keyBytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return new Uint8Array(await crypto.subtle.sign('HMAC', key, dataBytes));
+}
+
+async function signVapidJwt(endpointUrl, env) {
+  const pubB64 = String(env.VAPID_PUBLIC_KEY || '').trim();
+  const privB64 = String(env.VAPID_PRIVATE_KEY || '').trim();
+  const subject = String(env.VAPID_SUBJECT || 'mailto:admin@inonu-tip.app').trim();
+  const pubBytes = base64UrlToBytes(pubB64);
+  if (pubBytes.length !== 65 || pubBytes[0] !== 0x04) {
+    throw new Error('INVALID_VAPID_PUBLIC_KEY');
+  }
+  const jwk = {
+    kty: 'EC',
+    crv: 'P-256',
+    x: bytesToBase64Url(pubBytes.slice(1, 33)),
+    y: bytesToBase64Url(pubBytes.slice(33, 65)),
+    d: privB64,
+    ext: true,
+  };
+  const privKey = await crypto.subtle.importKey('jwk', jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+  const origin = new URL(endpointUrl).origin;
+  const headerB64 = bytesToBase64Url(new TextEncoder().encode(JSON.stringify({ typ: 'JWT', alg: 'ES256' })));
+  const exp = Math.floor(Date.now() / 1000) + 12 * 60 * 60;
+  const payloadB64 = bytesToBase64Url(new TextEncoder().encode(JSON.stringify({ aud: origin, exp, sub: subject })));
+  const unsigned = `${headerB64}.${payloadB64}`;
+  const sigBuf = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, privKey, new TextEncoder().encode(unsigned));
+  const sigB64 = bytesToBase64Url(new Uint8Array(sigBuf));
+  return { jwt: `${unsigned}.${sigB64}`, publicKey: pubB64 };
+}
+
+async function encryptWebPushPayload(subscription, payloadString) {
+  const uaPublic = base64UrlToBytes(subscription.keys.p256dh);
+  const authSecret = base64UrlToBytes(subscription.keys.auth);
+  if (uaPublic.length !== 65 || uaPublic[0] !== 0x04 || authSecret.length < 16) {
+    throw new Error('INVALID_SUBSCRIPTION_KEYS');
+  }
+
+  // Generate ephemeral P-256 ECDH keypair
+  const localKeyPair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+  const asPublic = new Uint8Array(await crypto.subtle.exportKey('raw', localKeyPair.publicKey));
+  const peerKey = await crypto.subtle.importKey('raw', uaPublic, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+  const sharedSecret = new Uint8Array(
+    await crypto.subtle.deriveBits({ name: 'ECDH', public: peerKey }, localKeyPair.privateKey, 256),
+  );
+
+  // RFC 8291 key derivation
+  const enc = new TextEncoder();
+  const prkKey = await hmacSha256(authSecret, sharedSecret);
+  const keyInfo = concatBytes(enc.encode('WebPush: info\0'), uaPublic, asPublic, new Uint8Array([1]));
+  const ikm = await hmacSha256(prkKey, keyInfo);
+
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const prk = await hmacSha256(salt, ikm);
+  const cekFull = await hmacSha256(prk, concatBytes(enc.encode('Content-Encoding: aes128gcm\0'), new Uint8Array([1])));
+  const nonceFull = await hmacSha256(prk, concatBytes(enc.encode('Content-Encoding: nonce\0'), new Uint8Array([1])));
+  const cek = cekFull.slice(0, 16);
+  const nonce = nonceFull.slice(0, 12);
+
+  // Plaintext + final record delimiter 0x02
+  const plainBytes = concatBytes(enc.encode(payloadString), new Uint8Array([2]));
+  const aesKey = await crypto.subtle.importKey('raw', cek, { name: 'AES-GCM' }, false, ['encrypt']);
+  const ciphertext = new Uint8Array(
+    await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce, tagLength: 128 }, aesKey, plainBytes),
+  );
+
+  // aes128gcm binary header: salt(16) || rs(4, BE=4096) || idlen(1=65) || asPublic(65) || ciphertext
+  const rsBytes = new Uint8Array(4);
+  new DataView(rsBytes.buffer).setUint32(0, 4096, false);
+  return concatBytes(salt, rsBytes, new Uint8Array([asPublic.length]), asPublic, ciphertext);
+}
+
+async function sendWebPushNotification(subscription, payloadObj, env, urgency = 'normal') {
+  if (!isSafePushEndpoint(subscription?.endpoint)) {
+    return { ok: false, expired: true, status: 400 };
+  }
+  const bodyBytes = await encryptWebPushPayload(subscription, JSON.stringify(payloadObj));
+  const { jwt, publicKey } = await signVapidJwt(subscription.endpoint, env);
+  const resp = await fetch(subscription.endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/octet-stream',
+      'Content-Encoding': 'aes128gcm',
+      'TTL': '86400',
+      'Urgency': urgency === 'high' ? 'high' : 'normal',
+      'Authorization': `vapid t=${jwt}, k=${publicKey}`,
+    },
+    body: bodyBytes,
+  });
+  const expired = resp.status === 404 || resp.status === 410;
+  return { ok: resp.ok, expired, status: resp.status };
 }
 
 function isProtectedInternalKey(key) {
@@ -894,13 +1346,307 @@ async function checkPublicWriteNotBlocked(request, env, reqUrl) {
   if (match.incognitoMatched && deviceId) {
     await ensureIncognitoBlockRecorded(env.MY_BUCKET, blockedStore, deviceId, match, net.ip, deviceFp, hwMeta).catch(() => {});
   }
-  return jsonResponse({ ok: false, error: 'DEVICE_BLOCKED', blockInfo: match.blockInfo }, 403);
+  return makeJsonResponse({ ok: false, error: 'DEVICE_BLOCKED', blockInfo: match.blockInfo }, 403, getCorsHeaders(request, env));
 }
 
-async function handleStoreApi(request, env, reqUrl, subPath) {
+async function handleStoreApi(request, env, reqUrl, subPath, cors = {}) {
   const bucket = env.MY_BUCKET;
   const method = request.method;
   const parts = subPath.split('/').filter(Boolean).map((p) => decodeURIComponent(p));
+  const corsHeaders = () => cors;
+  const jsonResponse = (payload, status = 200, extraHeaders = {}) => makeJsonResponse(payload, status, cors, extraHeaders);
+
+  // ==================== SIGNED SESSIONS (STUDENT & PROGRAM ADMIN) ====================
+  // POST /api/store/student-session -> Mint short-lived HMAC-SHA256 student session token
+  if (method === 'POST' && parts.length === 1 && parts[0] === 'student-session') {
+    const blockedResp = await checkPublicWriteNotBlocked(request, env, reqUrl);
+    if (blockedResp) return blockedResp;
+    const body = await parseJsonBody(request);
+    if (!body) return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
+    const authHash = String(body.authHash || '').trim().toLowerCase();
+    if (!VALID_HEX32_RE.test(authHash)) {
+      return jsonResponse({ ok: false, error: 'INVALID_STUDENT_HASH' }, 400);
+    }
+    const bundle = await readBundle(bucket);
+    const meta = bundle?.config?.access?.studentMeta?.[authHash];
+    if (meta && meta.restricted) {
+      const until = Number(meta.restrictedUntilMs) || 0;
+      if (until === 0 || Date.now() < until) {
+        return jsonResponse({ ok: false, error: 'STUDENT_RESTRICTED' }, 403);
+      }
+    }
+    const now = Date.now();
+    const exp = now + STUDENT_SESSION_TTL_MS;
+    const prog = body.prog === 'en' ? 'en' : body.prog === 'tr' ? 'tr' : '';
+    const group = ['I', 'II', 'III', 'IV', 'V'].includes(String(body.group || '').toUpperCase())
+      ? String(body.group).toUpperCase()
+      : '';
+    const last4 = String(body.last4 || '').replace(/[^0-9]/g, '').slice(-4);
+    const token = await signHmacToken('st1', { typ: 'student', sub: authHash, prog, group, last4, iat: now, exp }, env);
+    if (!token) {
+      return jsonResponse({ ok: false, error: 'SIGNING_NOT_CONFIGURED' }, 503);
+    }
+    return jsonResponse({ ok: true, token, expiresAtMs: exp });
+  }
+
+  // POST /api/store/program-admin-session -> Verify program admin credentials server-side & mint scoped role token
+  if (method === 'POST' && parts.length === 1 && parts[0] === 'program-admin-session') {
+    const blockedResp = await checkPublicWriteNotBlocked(request, env, reqUrl);
+    if (blockedResp) return blockedResp;
+    const body = await parseJsonBody(request);
+    if (!body) return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
+    const authHash = String(body.authHash || '').trim().toLowerCase();
+    const trHash = String(body.trPasswordHash || (body.prog === 'tr' ? body.passwordHash : '') || '').trim().toLowerCase();
+    const enHash = String(body.enPasswordHash || (body.prog === 'en' ? body.passwordHash : '') || '').trim().toLowerCase();
+    if (!VALID_HEX32_RE.test(authHash)) {
+      return jsonResponse({ ok: false, error: 'INVALID_AUTH_HASH' }, 400);
+    }
+    const bundle = await readBundle(bucket);
+    const roleCfg = getProgramAdminConfigForHash(bundle?.config?.access, authHash);
+    if (!roleCfg) {
+      return jsonResponse({ ok: false, error: 'NOT_PROGRAM_ADMIN' }, 403);
+    }
+    let matched = false;
+    if (roleCfg.progs.includes('tr') && roleCfg.trPasswordHash && trHash) {
+      if (timingSafeEqualStr(trHash, roleCfg.trPasswordHash.toLowerCase())) matched = true;
+    }
+    if (!matched && roleCfg.progs.includes('en') && roleCfg.enPasswordHash && enHash) {
+      if (timingSafeEqualStr(enHash, roleCfg.enPasswordHash.toLowerCase())) matched = true;
+    }
+    if (!matched) {
+      return jsonResponse({ ok: false, error: 'INVALID_CREDENTIALS' }, 401);
+    }
+    const now = Date.now();
+    const exp = now + PROGRAM_ADMIN_TOKEN_TTL_MS;
+    const token = await signHmacToken(
+      'pa1',
+      {
+        typ: 'program_admin',
+        sub: authHash,
+        progs: roleCfg.progs,
+        perms: roleCfg.permissions,
+        pwdSig: roleCfg.pwdSig,
+        iat: now,
+        exp,
+      },
+      env,
+    );
+    if (!token) {
+      return jsonResponse({ ok: false, error: 'SIGNING_NOT_CONFIGURED' }, 503);
+    }
+    return jsonResponse({
+      ok: true,
+      token,
+      progs: roleCfg.progs,
+      permissions: roleCfg.permissions,
+      pwdSig: roleCfg.pwdSig,
+      expiresAtMs: exp,
+    });
+  }
+
+  // ==================== WEB PUSH NOTIFICATIONS ====================
+  // GET /api/store/push/public-key -> Return VAPID public key & readiness
+  if ((method === 'GET' || method === 'HEAD') && parts.length === 2 && parts[0] === 'push' && parts[1] === 'public-key') {
+    if (method === 'HEAD') {
+      return new Response(null, { status: 200, headers: { 'Cache-Control': 'no-store', ...corsHeaders() } });
+    }
+    const enabled = isVapidConfigured(env);
+    return jsonResponse({
+      ok: true,
+      enabled,
+      publicKey: enabled ? String(env.VAPID_PUBLIC_KEY || '').trim() : '',
+    });
+  }
+
+  // POST /api/store/push/subscribe -> Register or update a device push subscription
+  if (method === 'POST' && parts.length === 2 && parts[0] === 'push' && parts[1] === 'subscribe') {
+    const blockedResp = await checkPublicWriteNotBlocked(request, env, reqUrl);
+    if (blockedResp) return blockedResp;
+    const body = await parseJsonBody(request);
+    if (!body) return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
+    const sub = body.subscription && typeof body.subscription === 'object' ? body.subscription : null;
+    const endpoint = String(sub?.endpoint || '').trim();
+    const p256dh = String(sub?.keys?.p256dh || '').trim();
+    const auth = String(sub?.keys?.auth || '').trim();
+    if (!isSafePushEndpoint(endpoint) || p256dh.length < 40 || auth.length < 16) {
+      return jsonResponse({ ok: false, error: 'INVALID_SUBSCRIPTION' }, 400);
+    }
+    const subKey = await hashPushEndpoint(endpoint);
+    const prog = body.prog === 'en' ? 'en' : body.prog === 'tr' ? 'tr' : '';
+    const mbu = ['I', 'II', 'III', 'IV', 'V'].includes(String(body.mbu || '').toUpperCase())
+      ? String(body.mbu).toUpperCase()
+      : '';
+    const lab = body.lab === '1' || body.lab === '2' ? body.lab : '';
+    const studentHash = VALID_HEX32_RE.test(String(body.studentHash || '').trim().toLowerCase())
+      ? String(body.studentHash).trim().toLowerCase()
+      : '';
+    const rawPrefs = body.prefs && typeof body.prefs === 'object' ? body.prefs : {};
+    const prefs = {
+      announcements: rawPrefs.announcements !== false,
+      cancellations: rawPrefs.cancellations !== false,
+      overrides: rawPrefs.overrides !== false,
+      polls: rawPrefs.polls !== false,
+      custom: rawPrefs.custom !== false,
+    };
+    const store = await readPushSubscriptions(bucket);
+    const now = Date.now();
+    store.subscriptions[subKey] = {
+      id: subKey,
+      endpoint,
+      keys: { p256dh, auth },
+      prog,
+      mbu,
+      lab,
+      studentHash,
+      prefs,
+      deviceId: getRequestDeviceId(request, reqUrl),
+      updatedAtMs: now,
+    };
+    await writePushSubscriptions(bucket, store);
+    return jsonResponse({ ok: true, id: subKey, updatedAtMs: now });
+  }
+
+  // POST /api/store/push/unsubscribe -> Remove a device push subscription
+  if (method === 'POST' && parts.length === 2 && parts[0] === 'push' && parts[1] === 'unsubscribe') {
+    const body = await parseJsonBody(request);
+    if (!body) return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
+    const endpoint = String(body.endpoint || '').trim();
+    if (!endpoint) return jsonResponse({ ok: false, error: 'MISSING_ENDPOINT' }, 400);
+    const subKey = await hashPushEndpoint(endpoint);
+    const store = await readPushSubscriptions(bucket);
+    if (store.subscriptions[subKey]) {
+      delete store.subscriptions[subKey];
+      await writePushSubscriptions(bucket, store);
+    }
+    return jsonResponse({ ok: true, removed: subKey });
+  }
+
+  // GET /api/store/push/stats -> Main Admin only subscriber stats & recent sends
+  if (method === 'GET' && parts.length === 2 && parts[0] === 'push' && parts[1] === 'stats') {
+    if (!(await verifyMainAdminSecret(request, env))) {
+      return jsonResponse({ ok: false, error: 'UNAUTHORIZED' }, 401);
+    }
+    const store = await readPushSubscriptions(bucket);
+    const list = Object.values(store.subscriptions || {});
+    let trCount = 0;
+    let enCount = 0;
+    let unknownCount = 0;
+    for (const s of list) {
+      if (s?.prog === 'tr') trCount += 1;
+      else if (s?.prog === 'en') enCount += 1;
+      else unknownCount += 1;
+    }
+    return jsonResponse({
+      ok: true,
+      vapidConfigured: isVapidConfigured(env),
+      total: list.length,
+      trCount,
+      enCount,
+      unknownCount,
+      history: store.history || [],
+    });
+  }
+
+  // POST /api/store/push/send -> Main Admin only push notification broadcast
+  if (method === 'POST' && parts.length === 2 && parts[0] === 'push' && parts[1] === 'send') {
+    if (!(await verifyMainAdminSecret(request, env))) {
+      return jsonResponse({ ok: false, error: 'UNAUTHORIZED' }, 401);
+    }
+    if (!isVapidConfigured(env)) {
+      return jsonResponse({ ok: false, error: 'VAPID_NOT_CONFIGURED' }, 503);
+    }
+    const body = await parseJsonBody(request);
+    if (!body) return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
+    const title = String(body.title || '').trim().slice(0, 120);
+    const message = String(body.body || body.message || '').trim().slice(0, 320);
+    if (!title || !message) {
+      return jsonResponse({ ok: false, error: 'MISSING_TITLE_OR_BODY' }, 400);
+    }
+    const targetProg = body.targetProg === 'tr' ? 'tr' : body.targetProg === 'en' ? 'en' : '';
+    const targetMbu = ['I', 'II', 'III', 'IV', 'V'].includes(String(body.targetMbu || '').toUpperCase())
+      ? String(body.targetMbu).toUpperCase()
+      : '';
+    const targetLab = body.targetLab === '1' || body.targetLab === '2' ? body.targetLab : '';
+    const validCategories = ['announcements', 'cancellations', 'overrides', 'polls', 'custom'];
+    const category = validCategories.includes(String(body.category || '')) ? String(body.category) : 'custom';
+    const urgency = body.urgency === 'high' || category === 'cancellations' ? 'high' : 'normal';
+    const rawUrl = String(body.url || './').trim();
+    const safeUrl = rawUrl.startsWith('./') || rawUrl.startsWith('/') || rawUrl.startsWith('#') ? rawUrl.slice(0, 200) : './';
+
+    const store = await readPushSubscriptions(bucket);
+    const allEntries = Object.entries(store.subscriptions || {});
+    const targets = allEntries.filter(([, s]) => {
+      if (!s || !s.endpoint || !s.keys?.p256dh || !s.keys?.auth) return false;
+      if (targetProg && s.prog && s.prog !== targetProg) return false;
+      if (targetMbu && s.mbu && s.mbu !== targetMbu) return false;
+      if (targetLab && s.lab && s.lab !== targetLab) return false;
+      if (s.prefs && s.prefs[category] === false) return false;
+      return true;
+    });
+
+    const payloadObj = {
+      title,
+      body: message,
+      category,
+      tag: `inonu-${category}-${Date.now()}`,
+      url: safeUrl,
+      sentAtMs: Date.now(),
+    };
+
+    let delivered = 0;
+    let failed = 0;
+    const expiredKeys = [];
+    const batchSize = 20;
+    for (let i = 0; i < targets.length; i += batchSize) {
+      const batch = targets.slice(i, i + batchSize);
+      const results = await Promise.all(
+        batch.map(async ([subKey, sub]) => {
+          try {
+            const res = await sendWebPushNotification(sub, payloadObj, env, urgency);
+            return { subKey, ...res };
+          } catch {
+            return { subKey, ok: false, expired: false, status: 0 };
+          }
+        }),
+      );
+      for (const r of results) {
+        if (r.ok) delivered += 1;
+        else {
+          failed += 1;
+          if (r.expired) expiredKeys.push(r.subKey);
+        }
+      }
+    }
+
+    for (const k of expiredKeys) {
+      delete store.subscriptions[k];
+    }
+    const histEntry = {
+      id: `push_${Date.now().toString(36)}`,
+      title,
+      body: message,
+      category,
+      targetProg,
+      targetMbu,
+      targetLab,
+      targeted: targets.length,
+      delivered,
+      failed,
+      pruned: expiredKeys.length,
+      sentAtMs: Date.now(),
+    };
+    store.history = [histEntry, ...(store.history || [])].slice(0, 25);
+    await writePushSubscriptions(bucket, store);
+
+    return jsonResponse({
+      ok: true,
+      targeted: targets.length,
+      delivered,
+      failed,
+      pruned: expiredKeys.length,
+      entry: histEntry,
+    });
+  }
 
   // ==================== PRESENCE SESSIONS & DEVICE BLOCKING ====================
   // POST /api/store/presence/leave -> Immediate disconnect beacon when user leaves or closes tab
@@ -1653,7 +2399,18 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
         publicPolls[pId] = pubPoll;
       }
     }
-    const publicBundle = { ...bundle, livePolls: publicPolls };
+    // Strip wrapped main write secrets from public snapshot so Program Admins / clients never receive them
+    const isCallerMainAdmin = await verifyMainAdminSecret(request, env);
+    let sanitizedAccess = bundle.config?.access || null;
+    if (!isCallerMainAdmin && sanitizedAccess && typeof sanitizedAccess === 'object' && sanitizedAccess.programAdmins && typeof sanitizedAccess.programAdmins === 'object') {
+      const { trWrappedWriteSecret: _omitTrWrap, enWrappedWriteSecret: _omitEnWrap, ...safePa } = sanitizedAccess.programAdmins;
+      sanitizedAccess = { ...sanitizedAccess, programAdmins: safePa };
+    }
+    const publicBundle = {
+      ...bundle,
+      config: { ...bundle.config, access: sanitizedAccess },
+      livePolls: publicPolls,
+    };
     return jsonResponse({
       ok: true,
       blocked: false,
@@ -1663,9 +2420,9 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
     });
   }
 
-  // GET /api/store/poll-voters (Admin-only voter breakdown)
+  // GET /api/store/poll-voters (Main Admin ONLY voter breakdown)
   if (method === 'GET' && parts.length === 1 && parts[0] === 'poll-voters') {
-    if (!(await verifySecret(request, env))) {
+    if (!(await verifyMainAdminSecret(request, env))) {
       return jsonResponse({ ok: false, error: 'UNAUTHORIZED' }, 401);
     }
     const bundle = await readBundle(bucket);
@@ -1680,9 +2437,9 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
     return jsonResponse({ ok: true, votersByPoll });
   }
 
-  // PUT /api/store/config/<access|emergencyBanner|maintenance> (Admin)
+  // PUT /api/store/config/<access|emergencyBanner|maintenance> (Main Admin ONLY)
   if (method === 'PUT' && parts.length === 2 && parts[0] === 'config') {
-    if (!(await verifySecret(request, env))) {
+    if (!(await verifyMainAdminSecret(request, env))) {
       return jsonResponse({ ok: false, error: 'UNAUTHORIZED' }, 401);
     }
     const cfgKey = parts[1];
@@ -1694,14 +2451,14 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
     const bundle = await readBundle(bucket);
     bundle.config[cfgKey] = { ...body, updatedAtMs: Number(body.updatedAtMs) || Date.now() };
     await writeBundle(bucket, bundle);
+    if (cfgKey === 'access') {
+      invalidateAccessConfigCache();
+    }
     return jsonResponse({ ok: true, key: cfgKey, data: bundle.config[cfgKey] });
   }
 
-  // PUT /api/store/collection/<col>/<id> (Admin)
+  // PUT /api/store/collection/<col>/<id> (Main Admin or Scoped Program Admin)
   if (method === 'PUT' && parts.length === 3 && parts[0] === 'collection') {
-    if (!(await verifySecret(request, env))) {
-      return jsonResponse({ ok: false, error: 'UNAUTHORIZED' }, 401);
-    }
     const col = parts[1];
     const docId = parts[2];
     if (!ADMIN_WRITE_COLLECTIONS.has(col) || !VALID_ID_RE.test(docId)) {
@@ -1711,6 +2468,16 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
     if (!body) return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
     const bundle = await readBundle(bucket);
     const existingDoc = bundle[col]?.[docId];
+    const docProg = String(body.targetProg || body.prog || existingDoc?.targetProg || existingDoc?.prog || '').trim().toLowerCase();
+    const progScopedCols = new Set(['announcements', 'cancelledLessons', 'examCountdowns', 'livePolls', 'lessonOverrides', 'extraLessons']);
+    const authRes = await verifyScopedAdminAccess(request, env, bundle, {
+      permission: COLLECTION_PERMISSION_MAP[col] || null,
+      targetProg: docProg,
+      requireExplicitProgForSingle: progScopedCols.has(col),
+    });
+    if (!authRes.ok) {
+      return jsonResponse({ ok: false, error: authRes.error }, authRes.status);
+    }
     const nextDoc = { ...body, id: docId, updatedAtMs: Number(body.updatedAtMs) || Date.now() };
     if (col === 'livePolls' && existingDoc && existingDoc.voters && typeof existingDoc.voters === 'object' && !body.voters) {
       nextDoc.voters = existingDoc.voters;
@@ -1723,17 +2490,25 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
     return jsonResponse({ ok: true, collection: col, id: docId, data: responseDoc });
   }
 
-  // DELETE /api/store/collection/<col>/<id> (Admin)
+  // DELETE /api/store/collection/<col>/<id> (Main Admin or Scoped Program Admin)
   if (method === 'DELETE' && parts.length === 3 && parts[0] === 'collection') {
-    if (!(await verifySecret(request, env))) {
-      return jsonResponse({ ok: false, error: 'UNAUTHORIZED' }, 401);
-    }
     const col = parts[1];
     const docId = parts[2];
     if (!ADMIN_DELETE_COLLECTIONS.has(col) || !VALID_ID_RE.test(docId)) {
       return jsonResponse({ ok: false, error: 'INVALID_COLLECTION_OR_ID' }, 400);
     }
     const bundle = await readBundle(bucket);
+    const existingDoc = bundle[col]?.[docId];
+    const docProg = String(existingDoc?.targetProg || existingDoc?.prog || '').trim().toLowerCase();
+    const progScopedCols = new Set(['announcements', 'cancelledLessons', 'examCountdowns', 'livePolls', 'lessonOverrides', 'extraLessons']);
+    const authRes = await verifyScopedAdminAccess(request, env, bundle, {
+      permission: COLLECTION_PERMISSION_MAP[col] || null,
+      targetProg: docProg,
+      requireExplicitProgForSingle: progScopedCols.has(col) && Boolean(existingDoc),
+    });
+    if (!authRes.ok) {
+      return jsonResponse({ ok: false, error: authRes.error }, authRes.status);
+    }
     delete bundle[col][docId];
     await writeBundle(bucket, bundle);
     return jsonResponse({ ok: true, collection: col, deleted: docId });
@@ -1831,6 +2606,11 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
       updatedAtMs: now,
     };
     const bundle = await readBundle(bucket);
+    if (bundle?.config?.access?.loginOnly?.feedback || bundle?.config?.access?.requireStudentLogin) {
+      if (!(await isStudentOrAdminAuthorized(request, env, bundle))) {
+        return jsonResponse({ ok: false, error: 'STUDENT_LOGIN_REQUIRED' }, 401);
+      }
+    }
     bundle.studentFeedback[id] = rec;
     const entries = Object.values(bundle.studentFeedback);
     if (entries.length > 400) {
@@ -1863,6 +2643,11 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
     const poll = bundle.livePolls[pollId];
     if (!poll || !Array.isArray(poll.options) || (!isSyncIdentity && !poll.active)) {
       return jsonResponse({ ok: false, error: 'POLL_NOT_ACTIVE' }, 404);
+    }
+    if (!isSyncIdentity && (bundle?.config?.access?.loginOnly?.polls || bundle?.config?.access?.requireStudentLogin || poll.loginOnly)) {
+      if (!(await isStudentOrAdminAuthorized(request, env, bundle))) {
+        return jsonResponse({ ok: false, error: 'STUDENT_LOGIN_REQUIRED' }, 401);
+      }
     }
     const counts = poll.options.map((_, i) => Math.max(0, Math.floor(Number(poll.counts?.[i]) || 0)));
     const voters = poll.voters && typeof poll.voters === 'object' ? { ...poll.voters } : {};
@@ -1986,6 +2771,11 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
       : [];
 
     const bundle = await readBundle(bucket);
+    if (bundle?.config?.access?.loginOnly?.foodRatings || bundle?.config?.access?.requireStudentLogin) {
+      if (!(await isStudentOrAdminAuthorized(request, env, bundle))) {
+        return jsonResponse({ ok: false, error: 'STUDENT_LOGIN_REQUIRED' }, 401);
+      }
+    }
     const cur = bundle.foodRatings[dateIso] || {
       id: dateIso,
       ratingCount: 0,
@@ -2169,6 +2959,13 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
     if (!name || !/^[A-Z0-9]{6}$/.test(code) || !VALID_HEX32_RE.test(creatorKey)) {
       return jsonResponse({ ok: false, error: 'INVALID_ROOM' }, 400);
     }
+    const accessCfg = await getCachedAccessConfig(bucket);
+    if (accessCfg?.loginOnly?.studyRooms || accessCfg?.requireStudentLogin) {
+      const bundle = await readBundle(bucket);
+      if (!(await isStudentOrAdminAuthorized(request, env, bundle))) {
+        return jsonResponse({ ok: false, error: 'STUDENT_LOGIN_REQUIRED' }, 401);
+      }
+    }
     const existing = await readJsonKey(bucket, studyRoomKey(roomId), null);
     const members = existing?.members && typeof existing.members === 'object' ? existing.members : {};
     const reactions = existing?.reactions && typeof existing.reactions === 'object' ? existing.reactions : {};
@@ -2223,6 +3020,13 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
     }
     const body = await parseJsonBody(request);
     if (!body) return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
+    const accessCfg = await getCachedAccessConfig(bucket);
+    if (accessCfg?.loginOnly?.studyRooms || accessCfg?.requireStudentLogin) {
+      const bundle = await readBundle(bucket);
+      if (!(await isStudentOrAdminAuthorized(request, env, bundle))) {
+        return jsonResponse({ ok: false, error: 'STUDENT_LOGIN_REQUIRED' }, 401);
+      }
+    }
     const state = await readJsonKey(bucket, studyRoomKey(roomId), null);
     if (!state || !state.room) {
       return jsonResponse({ ok: false, error: 'ROOM_NOT_FOUND' }, 404);
@@ -2295,6 +3099,13 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
     if (!VALID_ID_RE.test(id) || !VALID_HEX32_RE.test(memberKey) || !emoji) {
       return jsonResponse({ ok: false, error: 'INVALID_REACTION' }, 400);
     }
+    const accessCfg = await getCachedAccessConfig(bucket);
+    if (accessCfg?.loginOnly?.studyRooms || accessCfg?.requireStudentLogin) {
+      const bundle = await readBundle(bucket);
+      if (!(await isStudentOrAdminAuthorized(request, env, bundle))) {
+        return jsonResponse({ ok: false, error: 'STUDENT_LOGIN_REQUIRED' }, 401);
+      }
+    }
     const state = await readJsonKey(bucket, studyRoomKey(roomId), null);
     if (!state || !state.room) {
       return jsonResponse({ ok: false, error: 'ROOM_NOT_FOUND' }, 404);
@@ -2328,8 +3139,31 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
 
 export default {
   async fetch(request, env, ctx) {
+    const reqOrigin = request.headers.get('Origin') || '';
+    const originAllowed = isOriginAllowed(reqOrigin, env);
+    const cors = getCorsHeaders(request, env);
+    const corsHeaders = () => cors;
+    const jsonResponse = (payload, status = 200, extraHeaders = {}) => makeJsonResponse(payload, status, cors, extraHeaders);
+
     if (request.method === 'OPTIONS') {
-      return new Response(null, { status: 204, headers: corsHeaders() });
+      if (reqOrigin && !originAllowed) {
+        return new Response(null, { status: 403, headers: { 'Vary': 'Origin' } });
+      }
+      return new Response(null, { status: 204, headers: cors });
+    }
+
+    if (reqOrigin && !originAllowed) {
+      const hasAuthHeader = Boolean(
+        request.headers.get('Authorization') ||
+        request.headers.get('X-Admin-Secret') ||
+        request.headers.get('X-Program-Admin-Token'),
+      );
+      if (request.method !== 'GET' && request.method !== 'HEAD') {
+        return jsonResponse({ ok: false, error: 'CORS_ORIGIN_FORBIDDEN' }, 403);
+      }
+      if (hasAuthHeader) {
+        return jsonResponse({ ok: false, error: 'CORS_ORIGIN_FORBIDDEN' }, 403);
+      }
     }
 
     if (!env.MY_BUCKET) {
@@ -2360,7 +3194,7 @@ export default {
     // Full Cloudflare R2 Database API (/api/store/*)
     if (cleanPath === 'api/store' || cleanPath.startsWith('api/store/')) {
       const subPath = cleanPath.slice('api/store'.length).replace(/^\/+/, '');
-      return handleStoreApi(request, env, reqUrl, subPath);
+      return handleStoreApi(request, env, reqUrl, subPath, cors);
     }
 
     // Public GET /materials metadata index
@@ -2386,7 +3220,7 @@ export default {
       );
     }
 
-    // Public read stream for stored lesson PDFs
+    // Protected/Public read stream for stored lesson PDFs
     if (request.method === 'GET' || request.method === 'HEAD') {
       const rawPathKey = decodeURIComponent(reqUrl.pathname.replace(/^\/+/, ''));
       if (!rawPathKey) {
@@ -2396,12 +3230,26 @@ export default {
             service: 'inonu-pdf-uploader',
             cloudflareStore: true,
             materialsIndex: true,
+            webPush: isVapidConfigured(env),
           },
           200,
         );
       }
       if (isProtectedInternalKey(rawPathKey)) {
         return jsonResponse({ ok: false, error: 'INVALID_KEY' }, 400);
+      }
+      const accessCfg = await getCachedAccessConfig(env.MY_BUCKET);
+      const pdfProtected = Boolean(
+        accessCfg?.requireStudentLogin ||
+        accessCfg?.requireLoginForPdf ||
+        accessCfg?.loginOnly?.pdfArchive,
+      );
+      if (pdfProtected) {
+        const bundle = await readBundle(env.MY_BUCKET);
+        const authorized = await isStudentOrAdminAuthorized(request, env, bundle, reqUrl, true);
+        if (!authorized) {
+          return jsonResponse({ ok: false, error: 'STUDENT_LOGIN_REQUIRED' }, 401);
+        }
       }
       const object = await env.MY_BUCKET.get(rawPathKey);
       if (!object) {
@@ -2420,7 +3268,7 @@ export default {
         const fallbackFromKey = rawPathKey.replace(/^\d+-[a-z0-9]{3,6}-/i, '') || 'ders-notu.pdf';
         headers.set('Content-Disposition', buildContentDisposition(fallbackFromKey, false));
       }
-      headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+      headers.set('Cache-Control', pdfProtected ? 'private, no-store' : 'public, max-age=31536000, immutable');
       headers.set('etag', object.httpEtag);
       return new Response(request.method === 'HEAD' ? null : object.body, {
         status: 200,
@@ -2428,9 +3276,9 @@ export default {
       });
     }
 
-    if (!(await verifySecret(request, env))) {
-      return jsonResponse({ ok: false, error: 'UNAUTHORIZED' }, 401);
-    }
+    // Admin / Scoped Program Admin routes below (materials & PDF upload/delete)
+    const isMainAdmin = await verifyMainAdminSecret(request, env);
+    const bundleForAuth = isMainAdmin ? null : await readBundle(env.MY_BUCKET);
 
     // Admin POST /materials -> upsert material metadata in R2
     if (request.method === 'POST' && cleanPath === 'materials') {
@@ -2441,6 +3289,16 @@ export default {
       const rec = normalizeMaterialRecord(body);
       if (!rec) {
         return jsonResponse({ ok: false, error: 'INVALID_MATERIAL' }, 400);
+      }
+      if (!isMainAdmin) {
+        const authRes = await verifyScopedAdminAccess(request, env, bundleForAuth, {
+          permission: 'materials',
+          targetProg: rec.targetProg || rec.prog || '',
+          requireExplicitProgForSingle: true,
+        });
+        if (!authRes.ok) {
+          return jsonResponse({ ok: false, error: authRes.error }, authRes.status);
+        }
       }
       const idx = await readMaterialsIndex(env.MY_BUCKET);
       const nextItems = idx.items.filter((m) => m && m.id !== rec.id);
@@ -2466,6 +3324,16 @@ export default {
       }
       const idx = await readMaterialsIndex(env.MY_BUCKET);
       const existing = idx.items.find((m) => m && m.id === matId);
+      if (!isMainAdmin) {
+        const authRes = await verifyScopedAdminAccess(request, env, bundleForAuth, {
+          permission: 'materials',
+          targetProg: existing?.targetProg || existing?.prog || reqUrl.searchParams.get('prog') || '',
+          requireExplicitProgForSingle: Boolean(existing),
+        });
+        if (!authRes.ok) {
+          return jsonResponse({ ok: false, error: authRes.error }, authRes.status);
+        }
+      }
       const pdfUrlParam = reqUrl.searchParams.get('url') || existing?.pdfUrl || '';
       const r2Key = extractR2Key(pdfUrlParam, reqUrl.searchParams.get('name'));
       if (r2Key && !isProtectedInternalKey(r2Key) && r2Key !== 'materials' && !r2Key.startsWith('materials/')) {
@@ -2491,6 +3359,15 @@ export default {
 
     // Admin POST /?name=... -> upload raw PDF binary to R2
     if (request.method === 'POST') {
+      if (!isMainAdmin) {
+        const authRes = await verifyScopedAdminAccess(request, env, bundleForAuth, {
+          permission: 'materials',
+          targetProg: reqUrl.searchParams.get('prog') || '',
+        });
+        if (!authRes.ok) {
+          return jsonResponse({ ok: false, error: authRes.error }, authRes.status);
+        }
+      }
       const contentType = String(request.headers.get('content-type') || '').toLowerCase();
       if (contentType && !contentType.includes('pdf') && !contentType.includes('octet-stream')) {
         return jsonResponse({ ok: false, error: 'INVALID_CONTENT_TYPE' }, 415);
@@ -2543,6 +3420,15 @@ export default {
 
     // Admin DELETE /?url=...&name=... -> delete raw PDF object from R2
     if (request.method === 'DELETE') {
+      if (!isMainAdmin) {
+        const authRes = await verifyScopedAdminAccess(request, env, bundleForAuth, {
+          permission: 'materials',
+          targetProg: reqUrl.searchParams.get('prog') || '',
+        });
+        if (!authRes.ok) {
+          return jsonResponse({ ok: false, error: authRes.error }, authRes.status);
+        }
+      }
       const key = extractR2Key(reqUrl.searchParams.get('url'), reqUrl.searchParams.get('name'));
       if (isProtectedInternalKey(key)) {
         return jsonResponse({ ok: false, error: 'MISSING_KEY' }, 400);

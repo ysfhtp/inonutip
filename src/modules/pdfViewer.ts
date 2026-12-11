@@ -1,7 +1,7 @@
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { getBridge } from './bridge.ts';
-import { getLocalVisitorDeviceId } from '../firebaseSync.ts';
+import { getLocalVisitorDeviceId, getWorkerAuthHeadersForUrl } from '../firebaseSync.ts';
 import { tagPdfBlobWithCanary } from './pdfCanary.ts';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -561,7 +561,11 @@ export async function openPdfPreview(opts: PdfViewerOpenOptions): Promise<void> 
       source = { data: new Uint8Array(buf) };
     } else if (opts.url) {
       try {
-        const resp = await fetch(opts.url, { mode: 'cors' });
+        const authHeaders = await getWorkerAuthHeadersForUrl(opts.url);
+        const resp = await fetch(opts.url, { mode: 'cors', headers: authHeaders });
+        if (resp.status === 401) {
+          throw new Error('STUDENT_LOGIN_REQUIRED');
+        }
         if (resp.ok) {
           const buf = await resp.arrayBuffer();
           if (!modalOpen || gen !== renderGeneration) return;
@@ -571,7 +575,10 @@ export async function openPdfPreview(opts: PdfViewerOpenOptions): Promise<void> 
         } else {
           source = { url: opts.url };
         }
-      } catch {
+      } catch (fetchErr) {
+        if (fetchErr instanceof Error && fetchErr.message === 'STUDENT_LOGIN_REQUIRED') {
+          throw fetchErr;
+        }
         source = { url: opts.url };
       }
     } else {

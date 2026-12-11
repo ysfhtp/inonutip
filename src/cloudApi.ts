@@ -63,6 +63,8 @@ import {
   getLastCloudWriteStatus,
   getCachedCloudSnapshot,
   mutateCachedCloudSnapshot,
+  getWorkerAdminAuthHeaders,
+  getWorkerAuthHeadersForUrl,
 } from './firebaseSync.ts';
 
 export {
@@ -3454,7 +3456,7 @@ export async function deleteServerPdfByUrl(pdfUrl: string, adminSecret?: string)
     return;
   }
 
-  if (isR2ManagedPdfUrl(clean) && secret) {
+  if (isR2ManagedPdfUrl(clean)) {
     try {
       const parsed = new URL(clean);
       const objectKey = parsed.pathname.replace(/^\/+/, '');
@@ -3462,7 +3464,7 @@ export async function deleteServerPdfByUrl(pdfUrl: string, adminSecret?: string)
       recordQuotaOp({ requests: 1, classA: 1 });
       await fetch(delUrl, {
         method: 'DELETE',
-        headers: { 'X-Admin-Secret': secret },
+        headers: getWorkerAdminAuthHeaders(secret),
       });
     } catch {
       // Best effort R2 cleanup
@@ -3505,8 +3507,9 @@ function uploadPdfToCloudflareWorker(
     xhr.open('POST', uploadUrl, true);
     xhr.timeout = 180_000;
     xhr.setRequestHeader('Content-Type', 'application/pdf');
-    if (secret) {
-      xhr.setRequestHeader('X-Admin-Secret', secret);
+    const authHeaders = getWorkerAdminAuthHeaders(secret);
+    for (const [hk, hv] of Object.entries(authHeaders)) {
+      if (hv) xhr.setRequestHeader(hk, hv);
     }
 
     const cleanupSignal = () => {
@@ -3763,8 +3766,12 @@ export async function downloadLessonMaterialChunks(
         : candidateUrl.includes('?')
           ? `${candidateUrl}&download=1`
           : `${candidateUrl}?download=1`;
-      const resp = await fetch(dlUrl, { cache: 'no-store' });
+      const dlHeaders = await getWorkerAuthHeadersForUrl(dlUrl);
+      const resp = await fetch(dlUrl, { cache: 'no-store', headers: dlHeaders });
       const ct = (resp.headers.get('content-type') || '').toLowerCase();
+      if (resp.status === 401) {
+        throw new Error('STUDENT_LOGIN_REQUIRED');
+      }
       if (resp.ok && !ct.includes('text/html')) {
         const blob = await resp.blob();
         void saveStaticPdfBlob(cleanId, `${cleanId}.pdf`, blob).catch(() => {});
@@ -3895,7 +3902,7 @@ async function saveCloudflareMaterialRecord(
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-Admin-Secret': secret,
+        ...getWorkerAdminAuthHeaders(secret),
       },
       body: JSON.stringify({
         id: material.id,
@@ -3957,7 +3964,7 @@ async function deleteCloudflareMaterialRecord(
     const delUrl = `${CLOUDFLARE_PDF_WORKER_URL}materials/${encodeURIComponent(id)}?url=${encodeURIComponent(pdfUrl || '')}`;
     const resp = await fetch(delUrl, {
       method: 'DELETE',
-      headers: { 'X-Admin-Secret': secret },
+      headers: getWorkerAdminAuthHeaders(secret),
     });
     lastCfMaterialWriteStatus = resp.status;
     if (!resp.ok) return false;

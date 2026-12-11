@@ -10,6 +10,8 @@ import { initCommitteeScores } from './committeeScores.ts';
 import { initAdminBiometricAndLock } from './adminBiometricAndLock.ts';
 import { initAdminCommandPalette } from './adminCommandPalette.ts';
 import { initUxEnhancements } from './uxEnhancements.ts';
+import { initPushNotifications } from './pushNotifications.ts';
+import { ensureStudentSessionToken } from '../firebaseSync.ts';
 
 export function initModularMenus(): void {
   initLiveStore();
@@ -22,8 +24,10 @@ export function initModularMenus(): void {
     initAdminBiometricAndLock();
     initAdminCommandPalette();
     initUxEnhancements();
+    initPushNotifications();
     initCommitteeScores();
     initLazyModules();
     scheduleDeferredEnhancements();
+    void ensureStudentSessionToken();
   });
 }

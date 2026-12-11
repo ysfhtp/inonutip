@@ -86,6 +86,186 @@ export function hasRealCloudWriteSecret(explicitSecret?: string): boolean {
   return /^[a-f0-9]{64}$/.test(resolved) && resolved !== DEFAULT_ADMIN_SESSION_SECRET;
 }
 
+// ==================== IN-MEMORY SIGNED TOKENS (NEVER PERSISTED TO STORAGE) ====================
+
+let studentSessionToken = '';
+let studentSessionExpMs = 0;
+let studentSessionHash = '';
+let inFlightStudentSessionReq: Promise<string> | null = null;
+
+let programAdminToken = '';
+let programAdminExpMs = 0;
+let programAdminHash = '';
+
+export function setProgramAdminToken(token: string, expiresAtMs?: number, authHash?: string): void {
+  const clean = typeof token === 'string' ? token.trim() : '';
+  if (!clean || !clean.startsWith('pa1.')) {
+    clearProgramAdminToken();
+    return;
+  }
+  programAdminToken = clean;
+  programAdminExpMs = Number(expiresAtMs) > Date.now() ? Number(expiresAtMs) : Date.now() + 3.5 * 60 * 60 * 1000;
+  programAdminHash = String(authHash || '').trim().toLowerCase();
+}
+
+export function getProgramAdminToken(): string {
+  if (!programAdminToken) return '';
+  if (programAdminExpMs > 0 && Date.now() >= programAdminExpMs - 15_000) {
+    clearProgramAdminToken();
+    return '';
+  }
+  return programAdminToken;
+}
+
+export function clearProgramAdminToken(): void {
+  programAdminToken = '';
+  programAdminExpMs = 0;
+  programAdminHash = '';
+}
+
+export function hasCloudWriteCredentials(explicitSecret?: string): boolean {
+  return hasRealCloudWriteSecret(explicitSecret) || Boolean(getProgramAdminToken());
+}
+
+export function getWorkerAdminAuthHeaders(explicitSecret?: string): Record<string, string> {
+  if (hasRealCloudWriteSecret(explicitSecret)) {
+    return { 'X-Admin-Secret': getCloudWriteSecret(explicitSecret) };
+  }
+  const paTok = getProgramAdminToken();
+  if (paTok) {
+    return { 'X-Program-Admin-Token': paTok };
+  }
+  return { 'X-Admin-Secret': getCloudWriteSecret(explicitSecret) };
+}
+
+export function getStudentSessionToken(): string {
+  if (!studentSessionToken) return '';
+  if (studentSessionExpMs > 0 && Date.now() >= studentSessionExpMs - 30_000) {
+    studentSessionToken = '';
+    studentSessionExpMs = 0;
+    return '';
+  }
+  return studentSessionToken;
+}
+
+export function clearStudentSessionToken(): void {
+  studentSessionToken = '';
+  studentSessionExpMs = 0;
+  studentSessionHash = '';
+  inFlightStudentSessionReq = null;
+}
+
+function readLocalAuthSessionInfo(): { hash: string; prog: string; group: string; last4: string } | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(AUTH_SESSION_LS_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const hash = String(parsed?.hash || '').trim().toLowerCase();
+    if (!/^[a-f0-9]{32}$/.test(hash)) return null;
+    return {
+      hash,
+      prog: parsed?.prog === 'en' ? 'en' : parsed?.prog === 'tr' ? 'tr' : '',
+      group: String(parsed?.group || '').trim().toUpperCase(),
+      last4: String(parsed?.last4 || '').trim().slice(-4),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function ensureStudentSessionToken(forceRefresh = false): Promise<string> {
+  const sess = readLocalAuthSessionInfo();
+  if (!sess) {
+    clearStudentSessionToken();
+    return '';
+  }
+  if (
+    !forceRefresh &&
+    studentSessionToken &&
+    studentSessionHash === sess.hash &&
+    studentSessionExpMs > Date.now() + 5 * 60 * 1000
+  ) {
+    return studentSessionToken;
+  }
+  if (!forceRefresh && inFlightStudentSessionReq) {
+    return inFlightStudentSessionReq;
+  }
+  let reqPromise: Promise<string> | null = null;
+  reqPromise = (async (): Promise<string> => {
+    try {
+      const devId = getLocalVisitorDeviceId();
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (devId) headers['X-Device-Id'] = devId;
+      const resp = await fetch(`${CLOUDFLARE_STORE_BASE_URL}api/store/student-session`, {
+        method: 'POST',
+        headers,
+        cache: 'no-store',
+        body: JSON.stringify({
+          authHash: sess.hash,
+          prog: sess.prog,
+          group: sess.group,
+          last4: sess.last4,
+        }),
+      });
+      if (!resp.ok) {
+        if (resp.status === 403) clearStudentSessionToken();
+        return '';
+      }
+      const data = (await resp.json().catch(() => null)) as { ok?: boolean; token?: string; expiresAtMs?: number } | null;
+      if (data?.ok && typeof data.token === 'string' && data.token.startsWith('st1.')) {
+        studentSessionToken = data.token;
+        studentSessionHash = sess.hash;
+        studentSessionExpMs = Number(data.expiresAtMs) || Date.now() + 110 * 60 * 1000;
+        return studentSessionToken;
+      }
+      return '';
+    } catch {
+      return '';
+    } finally {
+      if (inFlightStudentSessionReq === reqPromise) {
+        inFlightStudentSessionReq = null;
+      }
+    }
+  })();
+  inFlightStudentSessionReq = reqPromise;
+  return reqPromise;
+}
+
+export function isWorkerManagedUrl(rawUrl: string): boolean {
+  try {
+    const u = new URL(rawUrl, typeof window !== 'undefined' ? window.location.href : 'https://localhost');
+    const base = new URL(CLOUDFLARE_STORE_BASE_URL);
+    return u.origin === base.origin;
+  } catch {
+    return false;
+  }
+}
+
+export async function getWorkerAuthHeadersForUrl(
+  rawUrl: string,
+  explicitSecret?: string,
+): Promise<Record<string, string>> {
+  if (!isWorkerManagedUrl(rawUrl)) return {};
+  const headers: Record<string, string> = {};
+  const devId = getLocalVisitorDeviceId();
+  if (devId) headers['X-Device-Id'] = devId;
+  if (hasRealCloudWriteSecret(explicitSecret)) {
+    headers['X-Admin-Secret'] = getCloudWriteSecret(explicitSecret);
+    return headers;
+  }
+  const paTok = getProgramAdminToken();
+  if (paTok) {
+    headers['X-Program-Admin-Token'] = paTok;
+    return headers;
+  }
+  const stTok = await ensureStudentSessionToken();
+  if (stTok) {
+    headers['Authorization'] = `Bearer ${stTok}`;
+  }
+  return headers;
+}
+
 let lastCloudAdminWriteStatus = 0;
 
 export function getLastCloudWriteStatus(): number {
@@ -521,7 +701,21 @@ export async function cfStoreRequest<T = Record<string, unknown>>(
     headers['Content-Type'] = 'application/json';
   }
   if (options?.admin) {
-    headers['X-Admin-Secret'] = getCloudWriteSecret(options.adminSecret);
+    Object.assign(headers, getWorkerAdminAuthHeaders(options.adminSecret));
+  } else if (
+    isWrite &&
+    baseSubPath !== 'student-session' &&
+    baseSubPath !== 'program-admin-session' &&
+    !baseSubPath.startsWith('presence/')
+  ) {
+    const stTok = getStudentSessionToken() || (await ensureStudentSessionToken());
+    if (stTok) {
+      headers['Authorization'] = `Bearer ${stTok}`;
+    } else if (hasRealCloudWriteSecret()) {
+      headers['X-Admin-Secret'] = getCloudWriteSecret();
+    } else if (getProgramAdminToken()) {
+      headers['X-Program-Admin-Token'] = getProgramAdminToken();
+    }
   }
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timeoutId = controller
