@@ -1,7 +1,9 @@
 import { getBridge } from './bridge.ts';
 
 const STORAGE_KEY = 'inonu_tip_d1_ios_v3_committeeScores_v1';
-const COMMITTEE_COUNT = 5;
+const COMMITTEE_AKTS = [9, 12, 12, 12, 15] as const;
+const COMMITTEE_COUNT = COMMITTEE_AKTS.length;
+const TOTAL_PROGRAM_AKTS = COMMITTEE_AKTS.reduce((sum, w) => sum + w, 0);
 
 type ScoreMap = Record<string, number | null>;
 
@@ -36,26 +38,28 @@ function formatScore(v: number): string {
 function getStrings(lang: 'tr' | 'en') {
   if (lang === 'en') {
     return {
-      title: 'Committee Score History (C1–C5)',
-      avgLabel: (n: number, avg: string) => `${n}/${COMMITTEE_COUNT} Avg: ${avg}`,
-      emptyAvg: 'Type or save scores',
+      title: 'Committee Scores (ECTS Weighted)',
+      avgLabel: (akts: number, avg: string) => `${akts}/${TOTAL_PROGRAM_AKTS} ECTS · Avg: ${avg}`,
+      emptyAvg: 'Weights: 9·12·12·12·15',
       saveBtn: (i: number, val: string) => `Save ${val} to C${i}`,
       clearBtn: (i: number) => `Clear C${i}`,
       shortPrefix: 'C',
-      inputAria: (i: number) => `Committee ${i} Score`,
-      savedToast: (i: number, val: string) => `Committee ${i} saved (${val}) • Average updated`,
+      aktsUnit: 'ECTS',
+      inputAria: (i: number, akts: number) => `Committee ${i} Score (${akts} ECTS)`,
+      savedToast: (i: number, val: string) => `Committee ${i} saved (${val}) • ECTS weighted average updated`,
       clearedToast: (i: number) => `Committee ${i} cleared`,
     };
   }
   return {
-    title: 'Kurul Notu Geçmişi (K1–K5)',
-    avgLabel: (n: number, avg: string) => `${n}/${COMMITTEE_COUNT} Ort: ${avg}`,
-    emptyAvg: 'Puan yazın veya kaydedin',
+    title: 'Kurul Notları (AKTS Ağırlıklı)',
+    avgLabel: (akts: number, avg: string) => `${akts}/${TOTAL_PROGRAM_AKTS} AKTS · Ort: ${avg}`,
+    emptyAvg: 'AKTS: 9·12·12·12·15',
     saveBtn: (i: number, val: string) => `K${i}'e Kaydet (${val})`,
     clearBtn: (i: number) => `K${i} Temizle`,
     shortPrefix: 'K',
-    inputAria: (i: number) => `${i}. Kurul Puanı`,
-    savedToast: (i: number, val: string) => `${i}. Kurul kaydedildi (${val}) • Ortalama güncellendi`,
+    aktsUnit: 'AKTS',
+    inputAria: (i: number, akts: number) => `${i}. Kurul Puanı (${akts} AKTS)`,
+    savedToast: (i: number, val: string) => `${i}. Kurul kaydedildi (${val}) • AKTS ağırlıklı ortalama güncellendi`,
     clearedToast: (i: number) => `${i}. Kurul temizlendi`,
   };
 }
@@ -98,15 +102,25 @@ export function initCommitteeScores(): void {
     return Number.isFinite(n) && n >= 0 && n <= 100 ? Math.round(n * 100) / 100 : null;
   };
 
-  const computeAvg = (): { count: number; avg: number | null } => {
-    const vals: number[] = [];
+  const computeAvg = (): { count: number; totalAkts: number; avg: number | null } => {
+    let count = 0;
+    let totalAkts = 0;
+    let weightedSum = 0;
     for (let i = 1; i <= COMMITTEE_COUNT; i++) {
       const v = scores[String(i)];
-      if (typeof v === 'number' && Number.isFinite(v)) vals.push(v);
+      if (typeof v === 'number' && Number.isFinite(v)) {
+        const akts = COMMITTEE_AKTS[i - 1];
+        count += 1;
+        totalAkts += akts;
+        weightedSum += v * akts;
+      }
     }
-    if (!vals.length) return { count: 0, avg: null };
-    const sum = vals.reduce((a, b) => a + b, 0);
-    return { count: vals.length, avg: Math.round((sum / vals.length) * 100) / 100 };
+    if (count === 0 || totalAkts <= 0) return { count: 0, totalAkts: 0, avg: null };
+    return {
+      count,
+      totalAkts,
+      avg: Math.round((weightedSum / totalAkts) * 100) / 100,
+    };
   };
 
   const syncKurulOrtInput = (avg: number | null, clearWhenEmpty = false) => {
@@ -124,6 +138,7 @@ export function initCommitteeScores(): void {
     wrap: HTMLDivElement;
     label: HTMLLabelElement;
     input: HTMLInputElement;
+    aktsEl: HTMLSpanElement;
   }
 
   const slots: SlotNodes[] = [];
@@ -132,12 +147,12 @@ export function initCommitteeScores(): void {
     const bridge = getBridge();
     const lang = bridge?.getState().lang === 'en' ? 'en' : 'tr';
     const loc = getStrings(lang);
-    const { count, avg } = computeAvg();
+    const { count, totalAkts, avg } = computeAvg();
     const curVal = getCurrentCalculatedScore();
     const curStr = curVal !== null ? curVal.toFixed(2) : '--';
 
     titleEl.textContent = loc.title;
-    const avgTxt = count > 0 && avg !== null ? loc.avgLabel(count, avg.toFixed(2)) : loc.emptyAvg;
+    const avgTxt = count > 0 && avg !== null ? loc.avgLabel(totalAkts, avg.toFixed(2)) : loc.emptyAvg;
     if (window.__INONU_FX__?.rollText) {
       window.__INONU_FX__.rollText(avgBadge, avgTxt);
     } else {
@@ -149,13 +164,15 @@ export function initCommitteeScores(): void {
       const slot = slots[i - 1];
       if (!slot) continue;
       const v = scores[String(i)];
+      const akts = COMMITTEE_AKTS[i - 1];
       const hasVal = typeof v === 'number';
       const isSelected = i === selectedIdx;
 
       slot.wrap.classList.toggle('is-selected', isSelected);
       slot.wrap.classList.toggle('is-filled', hasVal);
       slot.label.textContent = `${loc.shortPrefix}${i}`;
-      slot.input.setAttribute('aria-label', loc.inputAria(i));
+      slot.aktsEl.textContent = `${akts} ${loc.aktsUnit}`;
+      slot.input.setAttribute('aria-label', loc.inputAria(i, akts));
       if (document.activeElement !== slot.input) {
         slot.input.value = hasVal ? formatScore(v) : '';
       }
@@ -253,10 +270,14 @@ export function initCommitteeScores(): void {
       }
     });
 
+    const aktsEl = document.createElement('span');
+    aktsEl.className = 'cs-slot-akts';
+
     wrap.appendChild(label);
     wrap.appendChild(input);
+    wrap.appendChild(aktsEl);
     gridEl.appendChild(wrap);
-    slots.push({ wrap, label, input });
+    slots.push({ wrap, label, input, aktsEl });
   }
 
   btnSave.addEventListener('click', () => {

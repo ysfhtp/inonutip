@@ -140,6 +140,21 @@
   color: var(--palette-accent-active-dark, #60a5fa);
 }
 
+.cs-slot-akts {
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  line-height: 1.1;
+  color: #64748b;
+  opacity: 0.85;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+.dark .cs-slot-akts {
+  color: #94a3b8;
+}
+
 .cs-slot-val,
 .cs-slot-input {
   font-size: 12.5px;

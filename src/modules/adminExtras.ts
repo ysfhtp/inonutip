@@ -1,15 +1,19 @@
 import { getBridge } from './bridge.ts';
 import {
+  clearAdminPollVoters,
   deleteExtraLesson,
   deleteLessonOverride,
   deleteLivePoll,
   deleteStudentFeedback,
+  fetchAdminPollVoters,
+  getAdminPollVoters,
   getBannerReadCount,
   getBannerRuntimeStatus,
   getLessonOverrideForSlot,
   getLiveStore,
   getMaintenanceStatus,
   getOverrideRuntimeStatus,
+  isAdminPollVotersEndpointMissing,
   saveEmergencyBanner,
   saveExtraLesson,
   saveLessonOverride,
@@ -20,6 +24,7 @@ import {
   updateStudentFeedback,
   type BannerTone,
   type LoginOnlyConfig,
+  type PollVoterRecord,
 } from './liveStore.ts';
 import { hashStudentId, normalizeStudentId } from '../studentAllowlist.ts';
 import { renderRevealableStudentIdHtml } from './adminBiometricAndLock.ts';
@@ -224,7 +229,7 @@ export function initAdminExtras(): void {
         <input id="adminPollQuestionInput" type="text" maxlength="200" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="Anket sorusu (örn. Telafi dersi hangi gün olsun?)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-sm font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40" />
         <div id="adminPollOptionsWrap" class="space-y-2">
           <input type="text" maxlength="80" data-poll-opt-inp autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="Seçenek 1" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40" />
-          <input type="text" maxlength="80" data-poll-opt-inp autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="Seçenek 2" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40" />
+          <input type="text" maxlength="80" data-poll-opt-inp autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="Seçenek 2 (opsiyonel)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40" />
           <input type="text" maxlength="80" data-poll-opt-inp autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="Seçenek 3 (opsiyonel)" class="w-full ios-pill-control rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40" />
         </div>
         <div class="flex items-center justify-between gap-2 flex-wrap">
@@ -1309,6 +1314,7 @@ export function initAdminExtras(): void {
   });
 
   // ==================== POLLS FORM ====================
+  const expandedPollVoters = new Set<string>();
   const pollOptsWrap = document.getElementById('adminPollOptionsWrap')!;
   document.getElementById('btnAdminPollAddOpt')?.addEventListener('click', () => {
     const existingCount = pollOptsWrap.querySelectorAll('[data-poll-opt-inp]').length;
@@ -1345,8 +1351,8 @@ export function initAdminExtras(): void {
     const options = Array.from(pollOptsWrap.querySelectorAll<HTMLInputElement>('[data-poll-opt-inp]'))
       .map((i) => i.value.trim())
       .filter(Boolean);
-    if (!question || options.length < 2) {
-      getBridge()?.showToast('Soru ve en az 2 seçenek girin.');
+    if (!question || options.length < 1) {
+      getBridge()?.showToast('Soru ve en az 1 seçenek girin.');
       return;
     }
     const lockedProg = getBridge()?.getProgramAdminLockedProg?.() || '';
@@ -1595,6 +1601,10 @@ export function initAdminExtras(): void {
     // Polls list
     const pollsList = document.getElementById('adminPollsList');
     if (pollsList) {
+      const isMainAdmin = Boolean(getBridge()?.isAdmin());
+      if (!isMainAdmin && expandedPollVoters.size > 0) {
+        expandedPollVoters.clear();
+      }
       const pollFilter = pollsList.dataset.statusFilter || 'all';
       document.querySelectorAll<HTMLButtonElement>('[data-poll-status-filter]').forEach((b) => {
         b.classList.toggle('is-active', (b.dataset.pollStatusFilter || 'all') === pollFilter);
@@ -1618,6 +1628,83 @@ export function initAdminExtras(): void {
             const total = p.counts.reduce((a, b) => a + b, 0);
             const delay = Math.min(idx * 42, 300);
             const isLoginOnly = Boolean(p.loginOnly);
+            const votersList: PollVoterRecord[] = isMainAdmin ? Object.values(getAdminPollVoters(p.id)) : [];
+            const isVotersOpen = isMainAdmin && expandedPollVoters.has(p.id);
+
+            let votersPanelHtml = '';
+            if (isVotersOpen) {
+              const groupsHtml = p.options
+                .map((optLabel, optIdx) => {
+                  const optVoters = votersList
+                    .filter((v) => v.optionIndex === optIdx)
+                    .sort((a, b) => (b.votedAtMs || 0) - (a.votedAtMs || 0));
+                  const rowsHtml =
+                    optVoters.length === 0
+                      ? `<div class="text-[10.5px] text-slate-400 dark:text-slate-500 italic px-1 py-0.5">Kayıtlı oy veren yok.</div>`
+                      : optVoters
+                          .map((v) => {
+                            const metaParts: string[] = [];
+                            if (v.last4) metaParts.push(`••••${escapeHtml(v.last4)}`);
+                            if (v.prog) metaParts.push(v.prog.toUpperCase());
+                            if (v.group) metaParts.push(`Grup ${escapeHtml(v.group)}`);
+                            if (v.isGuest) metaParts.push('Misafir');
+                            const timeTxt = v.votedAtMs ? formatFeedbackTime(v.votedAtMs) : '';
+                            return `
+                              <div class="flex items-center justify-between gap-2 px-2 py-1 rounded-xl bg-black/[0.03] dark:bg-white/[0.04] text-[10.5px]">
+                                <div class="min-w-0 flex items-center gap-1.5 flex-wrap">
+                                  <span class="font-bold text-slate-800 dark:text-slate-100 truncate">${escapeHtml(v.name || 'Misafir')}</span>
+                                  ${
+                                    metaParts.length > 0
+                                      ? `<span class="text-[9.5px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums">${metaParts.join(' · ')}</span>`
+                                      : ''
+                                  }
+                                </div>
+                                ${
+                                  timeTxt
+                                    ? `<span class="text-[9.5px] text-slate-400 dark:text-slate-500 tabular-nums shrink-0">${escapeHtml(timeTxt)}</span>`
+                                    : ''
+                                }
+                              </div>
+                            `;
+                          })
+                          .join('');
+                  return `
+                    <div class="space-y-1">
+                      <div class="flex items-center justify-between gap-2 text-[10.5px] font-bold text-slate-700 dark:text-slate-200 px-0.5">
+                        <span class="truncate">${escapeHtml(optLabel)}</span>
+                        <span class="text-[10px] text-blue-600 dark:text-blue-400 tabular-nums shrink-0">${optVoters.length} kişi</span>
+                      </div>
+                      <div class="space-y-1">${rowsHtml}</div>
+                    </div>
+                  `;
+                })
+                .join('');
+
+              const untrackedCount = Math.max(0, total - votersList.length);
+              const workerOutdated = isAdminPollVotersEndpointMissing();
+              votersPanelHtml = `
+                <div class="mt-2 pt-2.5 border-t border-slate-200/70 dark:border-white/10 space-y-2">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-[10px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">Oy Verenler (Sadece Ana Yönetici)</span>
+                    <button type="button" data-poll-voters-refresh="1" class="ios-press px-2 py-0.5 rounded-full ios-pill-control text-[10px] font-semibold text-slate-600 dark:text-slate-300">Yenile</button>
+                  </div>
+                  ${
+                    workerOutdated
+                      ? `<div class="rounded-xl bg-amber-500/12 border border-amber-500/25 px-2.5 py-1.5 text-[10.5px] font-medium text-amber-800 dark:text-amber-300">Cloudflare Worker henüz güncellenmedi. Yeni ve senkronize oyların burada görünmesi için güncel Worker dosyasını yayınlayın.</div>`
+                      : ''
+                  }
+                  <div class="space-y-2 max-h-56 overflow-y-auto pr-0.5">
+                    ${groupsHtml}
+                  </div>
+                  ${
+                    untrackedCount > 0
+                      ? `<div class="text-[10px] text-slate-400 dark:text-slate-500">Not: ${untrackedCount} oy kimlik takibi gelmeden önce anonim kaydedildi — o öğrenciler siteyi tekrar açtığında seçimleri otomatik olarak buraya düşer.</div>`
+                      : ''
+                  }
+                </div>
+              `;
+            }
+
             return `
               <div data-bulk-id="${escapeHtml(p.id)}" class="ios-pill-control rounded-2xl p-3 space-y-2 admin-stagger-item" style="--admin-delay:${delay}ms">
                 <div class="flex items-start justify-between gap-2">
@@ -1640,10 +1727,16 @@ export function initAdminExtras(): void {
                     .join('')}
                 </div>
                 <div class="flex items-center justify-end gap-1.5 flex-wrap pt-1">
+                  ${
+                    isMainAdmin
+                      ? `<button type="button" data-poll-voters-toggle="${escapeHtml(p.id)}" class="ios-press px-2.5 py-1 rounded-full text-[11px] font-semibold ${isVotersOpen ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400' : 'ios-pill-control text-slate-600 dark:text-slate-300'}">${isVotersOpen ? 'Oy Verenleri Gizle' : `Oy Verenler (${votersList.length})`}</button>`
+                      : ''
+                  }
                   <button type="button" data-poll-login-toggle="${escapeHtml(p.id)}" class="ios-press px-2.5 py-1 rounded-full text-[11px] font-semibold ${isLoginOnly ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300' : 'ios-pill-control text-slate-600 dark:text-slate-300'}">${isLoginOnly ? 'Herkese Aç' : 'Sadece Öğrenciler'}</button>
                   <button type="button" data-poll-toggle="${escapeHtml(p.id)}" class="ios-press px-3 py-1 rounded-full ios-pill-control text-[11px] font-semibold text-slate-700 dark:text-slate-200">${p.active ? 'Kapat' : 'Aç'}</button>
                   <button type="button" data-poll-del="${escapeHtml(p.id)}" class="ios-press px-3 py-1 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 text-[11px] font-semibold">Sil</button>
                 </div>
+                ${votersPanelHtml}
               </div>
             `;
           })
@@ -2101,6 +2194,32 @@ export function initAdminExtras(): void {
         return;
       }
 
+      const pollVotersToggle = t.closest<HTMLButtonElement>('[data-poll-voters-toggle]');
+      if (pollVotersToggle) {
+        if (!getBridge()?.isAdmin()) return;
+        const id = pollVotersToggle.getAttribute('data-poll-voters-toggle') || '';
+        if (!id) return;
+        getBridge()?.triggerHaptic('selection');
+        if (expandedPollVoters.has(id)) {
+          expandedPollVoters.delete(id);
+          renderAdminLists(true);
+        } else {
+          expandedPollVoters.add(id);
+          renderAdminLists(true);
+          void fetchAdminPollVoters();
+        }
+        return;
+      }
+
+      const pollVotersRefresh = t.closest<HTMLButtonElement>('[data-poll-voters-refresh]');
+      if (pollVotersRefresh) {
+        if (!getBridge()?.isAdmin()) return;
+        getBridge()?.triggerHaptic('selection');
+        await fetchAdminPollVoters();
+        getBridge()?.showToast('Oy veren listesi güncellendi.');
+        return;
+      }
+
       const pollLoginToggle = t.closest<HTMLButtonElement>('[data-poll-login-toggle]');
       if (pollLoginToggle) {
         const id = pollLoginToggle.getAttribute('data-poll-login-toggle') || '';
@@ -2197,6 +2316,12 @@ export function initAdminExtras(): void {
       if (lockedProg) pollProgDraft = lockedProg;
       setSegActive('adminPollProgSeg', 'data-poll-prog', pollProgDraft);
       applyLockedProgToSeg('adminPollProgSeg', 'data-poll-prog', lockedProg);
+      if (getBridge()?.isAdmin()) {
+        void fetchAdminPollVoters();
+      } else {
+        clearAdminPollVoters();
+        expandedPollVoters.clear();
+      }
       renderAdminLists(true);
     } else if (activeTab === 'site-settings') {
       maintDraftDirty = false;
@@ -2252,6 +2377,13 @@ export function initAdminExtras(): void {
     },
     openOverrideForSlot,
   };
+
+  window.addEventListener('inonu-ui-sync', () => {
+    if (!getBridge()?.isAdmin()) {
+      clearAdminPollVoters();
+      expandedPollVoters.clear();
+    }
+  });
 
   subscribeLiveStore(() => renderAdminLists(false));
 }

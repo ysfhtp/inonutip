@@ -1646,13 +1646,38 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
       readBundle(bucket),
       readMaterialsIndex(bucket),
     ]);
+    const publicPolls = {};
+    for (const [pId, pObj] of Object.entries(bundle.livePolls || {})) {
+      if (pObj && typeof pObj === 'object') {
+        const { voters: _omitVoters, ...pubPoll } = pObj;
+        publicPolls[pId] = pubPoll;
+      }
+    }
+    const publicBundle = { ...bundle, livePolls: publicPolls };
     return jsonResponse({
       ok: true,
       blocked: false,
-      bundle,
+      bundle: publicBundle,
       materials,
       serverTimeMs: Date.now(),
     });
+  }
+
+  // GET /api/store/poll-voters (Admin-only voter breakdown)
+  if (method === 'GET' && parts.length === 1 && parts[0] === 'poll-voters') {
+    if (!(await verifySecret(request, env))) {
+      return jsonResponse({ ok: false, error: 'UNAUTHORIZED' }, 401);
+    }
+    const bundle = await readBundle(bucket);
+    const votersByPoll = {};
+    for (const [pId, pObj] of Object.entries(bundle.livePolls || {})) {
+      if (pObj && typeof pObj === 'object' && pObj.voters && typeof pObj.voters === 'object') {
+        votersByPoll[pId] = pObj.voters;
+      } else {
+        votersByPoll[pId] = {};
+      }
+    }
+    return jsonResponse({ ok: true, votersByPoll });
   }
 
   // PUT /api/store/config/<access|emergencyBanner|maintenance> (Admin)
@@ -1685,9 +1710,17 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
     const body = await parseJsonBody(request);
     if (!body) return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
     const bundle = await readBundle(bucket);
-    bundle[col][docId] = { ...body, id: docId, updatedAtMs: Number(body.updatedAtMs) || Date.now() };
+    const existingDoc = bundle[col]?.[docId];
+    const nextDoc = { ...body, id: docId, updatedAtMs: Number(body.updatedAtMs) || Date.now() };
+    if (col === 'livePolls' && existingDoc && existingDoc.voters && typeof existingDoc.voters === 'object' && !body.voters) {
+      nextDoc.voters = existingDoc.voters;
+    }
+    bundle[col][docId] = nextDoc;
     await writeBundle(bucket, bundle);
-    return jsonResponse({ ok: true, collection: col, id: docId, data: bundle[col][docId] });
+    const responseDoc = col === 'livePolls'
+      ? (({ voters: _omitVoters, ...pub }) => pub)(nextDoc)
+      : nextDoc;
+    return jsonResponse({ ok: true, collection: col, id: docId, data: responseDoc });
   }
 
   // DELETE /api/store/collection/<col>/<id> (Admin)
@@ -1812,7 +1845,7 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
     return jsonResponse({ ok: true, data: rec });
   }
 
-  // POST /api/store/poll-vote/<pollId> (Public student vote or retract)
+  // POST /api/store/poll-vote/<pollId> (Public student vote, retract, or identity backfill)
   if (method === 'POST' && parts.length === 2 && parts[0] === 'poll-vote') {
     const blockedResp = await checkPublicWriteNotBlocked(request, env, reqUrl);
     if (blockedResp) return blockedResp;
@@ -1822,20 +1855,95 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
     }
     const body = await parseJsonBody(request);
     if (!body) return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
-    const isRetract = body.action === 'retract' || Number(body.optionIndex) === -1;
+    const isSyncIdentity = body.action === 'sync-identity';
+    const isRetract = !isSyncIdentity && (body.action === 'retract' || Number(body.optionIndex) === -1);
     const optionIndex = Number(body.optionIndex);
     const prevChoice = body.prevChoice === null || body.prevChoice === undefined ? null : Number(body.prevChoice);
     const bundle = await readBundle(bucket);
     const poll = bundle.livePolls[pollId];
-    if (!poll || !poll.active || !Array.isArray(poll.options)) {
+    if (!poll || !Array.isArray(poll.options) || (!isSyncIdentity && !poll.active)) {
       return jsonResponse({ ok: false, error: 'POLL_NOT_ACTIVE' }, 404);
     }
     const counts = poll.options.map((_, i) => Math.max(0, Math.floor(Number(poll.counts?.[i]) || 0)));
+    const voters = poll.voters && typeof poll.voters === 'object' ? { ...poll.voters } : {};
+    const sanitizeVoterRecord = (rawVoter, optIdx, existingRec) => {
+      if (!rawVoter || typeof rawVoter !== 'object') return null;
+      const cleanKey = String(rawVoter.key || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
+      if (!cleanKey) return null;
+      return {
+        key: cleanKey,
+        name: String(rawVoter.name || 'Misafir').trim().slice(0, 120) || 'Misafir',
+        last4: String(rawVoter.last4 || '').trim().slice(-4),
+        group: String(rawVoter.group || '').trim().slice(0, 24),
+        prog: rawVoter.prog === 'en' ? 'en' : rawVoter.prog === 'tr' ? 'tr' : '',
+        optionIndex: optIdx,
+        votedAtMs: Number(existingRec?.votedAtMs) > 0 ? Number(existingRec.votedAtMs) : Date.now(),
+        isGuest: Boolean(rawVoter.isGuest),
+      };
+    };
+    const trimVotersCap = () => {
+      const voterKeys = Object.keys(voters);
+      if (voterKeys.length > 2000) {
+        voterKeys
+          .sort((a, b) => (Number(voters[b]?.votedAtMs) || 0) - (Number(voters[a]?.votedAtMs) || 0))
+          .slice(2000)
+          .forEach((oldKey) => {
+            delete voters[oldKey];
+          });
+      }
+    };
+
+    if (isSyncIdentity) {
+      if (!Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex >= poll.options.length) {
+        return jsonResponse({ ok: false, error: 'INVALID_OPTION' }, 400);
+      }
+      const existingKey = String(body.voter?.key || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
+      const existingRec = existingKey ? voters[existingKey] : null;
+      const rec = sanitizeVoterRecord(body.voter, optionIndex, existingRec);
+      if (!rec) {
+        return jsonResponse({ ok: false, error: 'INVALID_VOTER' }, 400);
+      }
+      const replaceGuestKey = String(body.replaceGuestKey || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
+      let removedGuest = false;
+      if (!rec.isGuest && replaceGuestKey && replaceGuestKey !== rec.key && replaceGuestKey in voters) {
+        delete voters[replaceGuestKey];
+        removedGuest = true;
+      }
+      const isUnchanged =
+        !removedGuest &&
+        existingRec &&
+        existingRec.optionIndex === rec.optionIndex &&
+        existingRec.name === rec.name &&
+        existingRec.last4 === rec.last4 &&
+        existingRec.group === rec.group &&
+        existingRec.prog === rec.prog &&
+        Boolean(existingRec.isGuest) === Boolean(rec.isGuest);
+      if (isUnchanged) {
+        const { voters: _omitVoters, ...publicPoll } = poll;
+        return jsonResponse({ ok: true, synced: true, unchanged: true, data: publicPoll });
+      }
+      voters[rec.key] = rec;
+      trimVotersCap();
+      const updated = { ...poll, counts, voters, updatedAtMs: poll.updatedAtMs || Date.now() };
+      bundle.livePolls[pollId] = updated;
+      await writeBundle(bucket, bundle);
+      const { voters: _omitVoters, ...publicPoll } = updated;
+      return jsonResponse({ ok: true, synced: true, data: publicPoll });
+    }
+
     if (isRetract) {
       if (prevChoice === null || !Number.isInteger(prevChoice) || prevChoice < 0 || prevChoice >= counts.length) {
         return jsonResponse({ ok: false, error: 'INVALID_PREV_CHOICE' }, 400);
       }
       counts[prevChoice] = Math.max(0, counts[prevChoice] - 1);
+      const rawKey = String(body.voterKey || body.voter?.key || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
+      if (rawKey && rawKey in voters) {
+        delete voters[rawKey];
+      }
+      const replaceGuestKey = String(body.replaceGuestKey || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
+      if (replaceGuestKey && replaceGuestKey in voters) {
+        delete voters[replaceGuestKey];
+      }
     } else {
       if (!Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex >= poll.options.length) {
         return jsonResponse({ ok: false, error: 'INVALID_OPTION' }, 400);
@@ -1844,11 +1952,21 @@ async function handleStoreApi(request, env, reqUrl, subPath) {
         counts[prevChoice] = Math.max(0, counts[prevChoice] - 1);
       }
       counts[optionIndex] += 1;
+      const rec = sanitizeVoterRecord(body.voter, optionIndex, null);
+      if (rec) {
+        const replaceGuestKey = String(body.replaceGuestKey || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
+        if (!rec.isGuest && replaceGuestKey && replaceGuestKey !== rec.key && replaceGuestKey in voters) {
+          delete voters[replaceGuestKey];
+        }
+        voters[rec.key] = rec;
+        trimVotersCap();
+      }
     }
-    const updated = { ...poll, counts, updatedAtMs: Date.now() };
+    const updated = { ...poll, counts, voters, updatedAtMs: Date.now() };
     bundle.livePolls[pollId] = updated;
     await writeBundle(bucket, bundle);
-    return jsonResponse({ ok: true, data: updated });
+    const { voters: _omitVoters, ...publicPoll } = updated;
+    return jsonResponse({ ok: true, data: publicPoll });
   }
 
   // POST /api/store/food-rate/<dateIso> (Public student cafeteria rating or retract)

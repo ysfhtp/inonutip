@@ -41,6 +41,17 @@ export function isBannerCurrentlyActive(
   return getBannerRuntimeStatus(b, nowMs) === 'active';
 }
 
+export interface PollVoterRecord {
+  key: string;
+  name: string;
+  last4: string;
+  group: string;
+  prog: '' | 'tr' | 'en';
+  optionIndex: number;
+  votedAtMs: number;
+  isGuest?: boolean;
+}
+
 export interface LivePoll {
   id: string;
   question: string;
@@ -456,6 +467,8 @@ export interface LiveStoreSnapshot {
 
 const LS_KEY = 'inonu_live_extras_v1';
 const VOTES_LS_KEY = 'inonu_poll_votes_v1';
+const POLL_VOTER_GUEST_KEY_LS = 'inonu_poll_voter_key_v1';
+const POLL_VOTERS_SYNCED_LS = 'inonu_poll_voters_synced_v1';
 const FOOD_VOTES_LS_KEY = 'inonu_food_ratings_v1';
 const READ_TRACKED_LS_KEY = 'inonu_read_tracked_v1';
 export const LAST_SYNC_LS_KEY = 'inonu_last_cloud_sync_ms_v1';
@@ -1063,6 +1076,251 @@ function clearLocalVotedPollIndex(pollId: string): void {
   }
 }
 
+function getOrCreateGuestPollVoterKey(): string {
+  try {
+    const existing = String(localStorage.getItem(POLL_VOTER_GUEST_KEY_LS) || '').trim();
+    if (/^[a-zA-Z0-9_-]{8,64}$/.test(existing)) return existing;
+    const rand = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+    const created = `guest_${rand}`.slice(0, 40);
+    localStorage.setItem(POLL_VOTER_GUEST_KEY_LS, created);
+    return created;
+  } catch {
+    return `guest_${Date.now().toString(36)}`;
+  }
+}
+
+function getCurrentPollVoterIdentity(): Omit<PollVoterRecord, 'optionIndex' | 'votedAtMs'> {
+  const session = typeof window !== 'undefined' ? window.__INONU_BRIDGE__?.getSession?.() : null;
+  if (session && session.hash) {
+    return {
+      key: String(session.hash).trim().toLowerCase().slice(0, 64),
+      name: String(session.name || '').trim().slice(0, 120) || 'Öğrenci',
+      last4: String(session.last4 || '').trim().slice(-4),
+      group: String(session.group || '').trim().slice(0, 24),
+      prog: session.prog === 'en' ? 'en' : session.prog === 'tr' ? 'tr' : '',
+      isGuest: false,
+    };
+  }
+  return {
+    key: getOrCreateGuestPollVoterKey(),
+    name: 'Misafir',
+    last4: '',
+    group: '',
+    prog: '',
+    isGuest: true,
+  };
+}
+
+function isMainSuperAdmin(): boolean {
+  return Boolean(typeof window !== 'undefined' && window.__INONU_BRIDGE__?.isAdmin?.());
+}
+
+function normalizePollVotersMap(raw: unknown): Record<string, PollVoterRecord> {
+  const out: Record<string, PollVoterRecord> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!v || typeof v !== 'object') continue;
+    const d = v as Record<string, unknown>;
+    const key = String(d.key || k || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
+    if (!key) continue;
+    const optIdx = Number(d.optionIndex);
+    if (!Number.isInteger(optIdx) || optIdx < 0 || optIdx > 20) continue;
+    out[key] = {
+      key,
+      name: String(d.name || 'Misafir').trim().slice(0, 120) || 'Misafir',
+      last4: String(d.last4 || '').trim().slice(-4),
+      group: String(d.group || '').trim().slice(0, 24),
+      prog: d.prog === 'en' ? 'en' : d.prog === 'tr' ? 'tr' : '',
+      optionIndex: optIdx,
+      votedAtMs: Math.max(0, Math.floor(Number(d.votedAtMs) || 0)),
+      isGuest: Boolean(d.isGuest),
+    };
+  }
+  return out;
+}
+
+function getExistingGuestPollVoterKey(): string {
+  try {
+    const existing = String(localStorage.getItem(POLL_VOTER_GUEST_KEY_LS) || '').trim();
+    return /^[a-zA-Z0-9_-]{8,64}$/.test(existing) ? existing : '';
+  } catch {
+    return '';
+  }
+}
+
+function getAllLocalPollVotes(): Record<string, number> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(VOTES_LS_KEY) || '{}') as Record<string, unknown>;
+    const out: Record<string, number> = {};
+    if (!raw || typeof raw !== 'object') return out;
+    for (const [k, v] of Object.entries(raw)) {
+      const n = Number(v);
+      if (k && Number.isInteger(n) && n >= 0) out[k] = n;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function loadSyncedPollVoterSigs(): Record<string, string> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(POLL_VOTERS_SYNCED_LS) || '{}') as Record<string, unknown>;
+    const out: Record<string, string> = {};
+    if (!raw || typeof raw !== 'object') return out;
+    for (const [k, v] of Object.entries(raw)) {
+      if (typeof v === 'string' && v) out[k] = v;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function saveSyncedPollVoterSig(pollId: string, sig: string | null): void {
+  try {
+    const map = loadSyncedPollVoterSigs();
+    if (sig === null) {
+      delete map[pollId];
+    } else {
+      map[pollId] = sig;
+    }
+    localStorage.setItem(POLL_VOTERS_SYNCED_LS, JSON.stringify(map));
+  } catch {
+    // ignore
+  }
+}
+
+function buildPollVoterSig(voter: Omit<PollVoterRecord, 'optionIndex' | 'votedAtMs'>, optionIndex: number): string {
+  return `${voter.key}|${optionIndex}|${voter.name}|${voter.isGuest ? 1 : 0}`;
+}
+
+// In-memory only (never persisted to localStorage) and strictly accessible to the main super admin.
+let adminPollVotersByPoll: Record<string, Record<string, PollVoterRecord>> = {};
+let adminPollVotersLoaded = false;
+let adminPollVotersEndpointMissing = false;
+let pollBackfillInFlight = false;
+
+export function getAdminPollVoters(pollId: string): Record<string, PollVoterRecord> {
+  if (!isMainSuperAdmin()) return {};
+  return adminPollVotersByPoll[pollId] || {};
+}
+
+export function isAdminPollVotersLoaded(): boolean {
+  return isMainSuperAdmin() && adminPollVotersLoaded;
+}
+
+export function isAdminPollVotersEndpointMissing(): boolean {
+  return isMainSuperAdmin() && adminPollVotersEndpointMissing;
+}
+
+export function clearAdminPollVoters(): void {
+  adminPollVotersByPoll = {};
+  adminPollVotersLoaded = false;
+  adminPollVotersEndpointMissing = false;
+}
+
+export async function fetchAdminPollVoters(): Promise<Record<string, Record<string, PollVoterRecord>>> {
+  if (!isMainSuperAdmin() || !hasRealCloudWriteSecret()) {
+    clearAdminPollVoters();
+    return {};
+  }
+  const res = await cfStoreRequest<{
+    ok?: boolean;
+    votersByPoll?: Record<string, Record<string, unknown>>;
+  }>('poll-voters', {
+    method: 'GET',
+    admin: true,
+    silentNotFound: true,
+  });
+  if (res.status === 404) {
+    adminPollVotersEndpointMissing = true;
+    notify(false);
+    return adminPollVotersByPoll;
+  }
+  if (res.ok && res.data?.votersByPoll && typeof res.data.votersByPoll === 'object') {
+    adminPollVotersEndpointMissing = false;
+    const next: Record<string, Record<string, PollVoterRecord>> = {};
+    for (const [pollId, rawMap] of Object.entries(res.data.votersByPoll)) {
+      next[pollId] = normalizePollVotersMap(rawMap);
+    }
+    adminPollVotersByPoll = next;
+    adminPollVotersLoaded = true;
+    notify(false);
+  }
+  return adminPollVotersByPoll;
+}
+
+export async function syncLocalPollVoterIdentities(): Promise<void> {
+  if (pollBackfillInFlight || typeof window === 'undefined') return;
+  const localVotes = getAllLocalPollVotes();
+  const entries = Object.entries(localVotes);
+  if (entries.length === 0 || state.polls.length === 0) return;
+
+  const syncedSigs = loadSyncedPollVoterSigs();
+  const voterIdentity = getCurrentPollVoterIdentity();
+  const replaceGuestKey = voterIdentity.isGuest ? '' : getExistingGuestPollVoterKey();
+
+  const pending: Array<{ pollId: string; optionIndex: number; sig: string }> = [];
+  let localAdminUpdated = false;
+
+  for (const [pollId, optionIndex] of entries) {
+    const poll = state.polls.find((p) => p.id === pollId);
+    if (!poll || optionIndex < 0 || optionIndex >= poll.options.length) continue;
+    const sig = buildPollVoterSig(voterIdentity, optionIndex);
+    if (isMainSuperAdmin()) {
+      const existing = adminPollVotersByPoll[pollId]?.[voterIdentity.key];
+      if (!existing || existing.optionIndex !== optionIndex || existing.name !== voterIdentity.name) {
+        adminPollVotersByPoll[pollId] = {
+          ...(adminPollVotersByPoll[pollId] || {}),
+          [voterIdentity.key]: {
+            ...voterIdentity,
+            optionIndex,
+            votedAtMs: existing?.votedAtMs || Date.now(),
+          },
+        };
+        localAdminUpdated = true;
+      }
+    }
+    if (syncedSigs[pollId] === sig) continue;
+    pending.push({ pollId, optionIndex, sig });
+  }
+
+  if (localAdminUpdated) {
+    notify(false);
+  }
+  if (pending.length === 0) return;
+
+  pollBackfillInFlight = true;
+  try {
+    for (const item of pending) {
+      const voterRecord: PollVoterRecord = {
+        ...voterIdentity,
+        optionIndex: item.optionIndex,
+        votedAtMs: Date.now(),
+      };
+      const res = await cfStoreRequest<{ ok?: boolean; synced?: boolean }>(
+        `poll-vote/${encodeURIComponent(item.pollId)}`,
+        {
+          method: 'POST',
+          body: {
+            action: 'sync-identity',
+            optionIndex: item.optionIndex,
+            voter: voterRecord,
+            replaceGuestKey,
+          },
+          silentNotFound: true,
+        },
+      );
+      if (res.ok && res.data?.synced) {
+        saveSyncedPollVoterSig(item.pollId, item.sig);
+      }
+    }
+  } finally {
+    pollBackfillInFlight = false;
+  }
+}
+
 function applyCloudSnapshotToLiveStore(snap: CloudStoreSnapshot): void {
   const b = snap.bundle;
   const prevOverridesSig = JSON.stringify(state.overrides);
@@ -1106,7 +1364,7 @@ function applyCloudSnapshotToLiveStore(snap: CloudStoreSnapshot): void {
     const options = Array.isArray(raw.options)
       ? raw.options.map((x) => String(x || '').trim()).filter(Boolean).slice(0, 6)
       : [];
-    if (options.length < 2) continue;
+    if (options.length < 1) continue;
     const rawCounts = Array.isArray(raw.counts) ? raw.counts : [];
     const counts = options.map((_, i) => Math.max(0, Math.floor(Number(rawCounts[i]) || 0)));
     polls.push({
@@ -1273,6 +1531,7 @@ function applyCloudSnapshotToLiveStore(snap: CloudStoreSnapshot): void {
   }
 
   notify(scheduleChanged);
+  void syncLocalPollVoterIdentities();
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('inonu-read-stats-changed'));
     if (modulesChanged) window.dispatchEvent(new CustomEvent('inonu-modules-changed'));
@@ -1370,6 +1629,14 @@ export function initLiveStore(): void {
   started = true;
 
   unsubs.push(subscribeCloudSnapshot(applyCloudSnapshotToLiveStore));
+  if (typeof window !== 'undefined') {
+    window.addEventListener('inonu-ui-sync', () => {
+      void syncLocalPollVoterIdentities();
+    });
+    window.setTimeout(() => {
+      void syncLocalPollVoterIdentities();
+    }, 800);
+  }
 }
 
 // ==================== MUTATIONS ====================
@@ -1487,7 +1754,7 @@ export async function saveLivePoll(input: {
     .map((o) => String(o || '').trim().slice(0, 80))
     .filter(Boolean)
     .slice(0, 6);
-  if (cleanOptions.length < 2) throw new Error('At least 2 options required');
+  if (cleanOptions.length < 1) throw new Error('At least 1 option required');
   const id = input.id && /^[a-zA-Z0-9_-]{1,128}$/.test(input.id) ? input.id : makeSafeId('poll');
   const prevPolls = state.polls;
   const prevPoll = prevPolls.find((p) => p.id === id) || null;
@@ -1580,12 +1847,26 @@ export async function voteLivePoll(pollId: string, optionIndex: number): Promise
 
   setLocalVotedPollIndex(pollId, optionIndex);
 
+  const voterIdentity = getCurrentPollVoterIdentity();
+  const replaceGuestKey = voterIdentity.isGuest ? '' : getExistingGuestPollVoterKey();
+  const voterRecord: PollVoterRecord = {
+    ...voterIdentity,
+    optionIndex,
+    votedAtMs: Date.now(),
+  };
+
   const updatedCounts = poll.counts.slice();
   if (prevChoice !== null && prevChoice >= 0 && prevChoice < updatedCounts.length) {
     updatedCounts[prevChoice] = Math.max(0, (updatedCounts[prevChoice] || 0) - 1);
   }
   updatedCounts[optionIndex] = (updatedCounts[optionIndex] || 0) + 1;
   const optimisticPoll: LivePoll = { ...poll, counts: updatedCounts, updatedAtMs: Date.now() };
+  if (isMainSuperAdmin()) {
+    adminPollVotersByPoll[pollId] = {
+      ...(adminPollVotersByPoll[pollId] || {}),
+      [voterRecord.key]: voterRecord,
+    };
+  }
   state = {
     ...state,
     polls: state.polls.map((p) => (p.id === pollId ? optimisticPoll : p)),
@@ -1596,10 +1877,11 @@ export async function voteLivePoll(pollId: string, optionIndex: number): Promise
     `poll-vote/${encodeURIComponent(pollId)}`,
     {
       method: 'POST',
-      body: { optionIndex, prevChoice },
+      body: { optionIndex, prevChoice, voter: voterRecord, replaceGuestKey },
     },
   );
   if (res.ok && res.data?.data) {
+    saveSyncedPollVoterSig(pollId, buildPollVoterSig(voterIdentity, optionIndex));
     const serverPoll = res.data.data;
     mutateCachedCloudSnapshot((draft) => {
       draft.bundle.livePolls[pollId] = serverPoll as unknown as Record<string, unknown>;
@@ -1616,12 +1898,22 @@ export async function retractLivePollVote(pollId: string): Promise<boolean> {
   if (prevChoice === null) return false;
 
   clearLocalVotedPollIndex(pollId);
+  saveSyncedPollVoterSig(pollId, null);
+
+  const voterIdentity = getCurrentPollVoterIdentity();
+  const replaceGuestKey = voterIdentity.isGuest ? '' : getExistingGuestPollVoterKey();
 
   const updatedCounts = poll.counts.slice();
   if (prevChoice >= 0 && prevChoice < updatedCounts.length) {
     updatedCounts[prevChoice] = Math.max(0, (updatedCounts[prevChoice] || 0) - 1);
   }
   const optimisticPoll: LivePoll = { ...poll, counts: updatedCounts, updatedAtMs: Date.now() };
+  if (isMainSuperAdmin() && adminPollVotersByPoll[pollId]) {
+    const nextMap = { ...adminPollVotersByPoll[pollId] };
+    delete nextMap[voterIdentity.key];
+    if (replaceGuestKey) delete nextMap[replaceGuestKey];
+    adminPollVotersByPoll[pollId] = nextMap;
+  }
   state = {
     ...state,
     polls: state.polls.map((p) => (p.id === pollId ? optimisticPoll : p)),
@@ -1632,7 +1924,7 @@ export async function retractLivePollVote(pollId: string): Promise<boolean> {
     `poll-vote/${encodeURIComponent(pollId)}`,
     {
       method: 'POST',
-      body: { action: 'retract', optionIndex: -1, prevChoice },
+      body: { action: 'retract', optionIndex: -1, prevChoice, voterKey: voterIdentity.key, replaceGuestKey },
     },
   );
   if (res.ok && res.data?.data) {
