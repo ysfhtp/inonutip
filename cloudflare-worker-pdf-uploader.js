@@ -8,7 +8,8 @@
 // 3. Optional env variable: R2_PUBLIC_BASE_URL (boş bırakılırsa PDF'ler Worker üzerinden stream edilir)
 // 4. Optional env variable: ALLOWED_ORIGINS (virgülle ayrılmış izinli alan adları, örn: https://site.github.io,https://tip.example.com)
 // 5. Optional secret env variable: SESSION_SIGNING_SECRET (boş bırakılırsa ADMIN_SECRET üzerinden HMAC anahtarı türetilir)
-// 6. Optional Web Push env variables: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY (Secret), VAPID_SUBJECT (örn: mailto:admin@inonu-tip.app)
+// 6. Web Push bildirim anahtarları: EK AYAR GEREKMEZ — ilk bildirim isteğinde otomatik üretilip R2'de şifreli saklanır.
+//    (İsteğe bağlı manuel override: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT)
 
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024; // 50 MB max per PDF
 const MATERIALS_META_KEY = '_meta/materials.json';
@@ -19,11 +20,13 @@ const DB_QUOTA_TELEMETRY_KEY = '_db/quota_telemetry.json';
 const DB_PRESENCE_SESSIONS_KEY = '_db/presence_sessions_v1.json';
 const DB_BLOCKED_DEVICES_KEY = '_db/blocked_devices_v1.json';
 const DB_PUSH_SUBSCRIPTIONS_KEY = '_db/push_subscriptions_v1.json';
+const DB_VAPID_KEYS_KEY = '_db/vapid_keys_v1.json';
 
 const STUDENT_SESSION_TTL_MS = 2 * 60 * 60 * 1000; // 2 saat
 const PROGRAM_ADMIN_TOKEN_TTL_MS = 4 * 60 * 60 * 1000; // 4 saat
 let cachedAccessConfig = null;
 let cachedAccessConfigAt = 0;
+let cachedVapidKeys = null;
 
 const CLOUDFLARE_FREE_LIMITS = {
   dailyWorkerRequests: 100_000,
@@ -543,6 +546,84 @@ function isVapidConfigured(env) {
   return pub.length >= 80 && priv.length >= 40;
 }
 
+async function deriveVapidWrapKey(env) {
+  const secret = String(env?.SESSION_SIGNING_SECRET || env?.ADMIN_SECRET || '').trim();
+  if (!secret) return null;
+  const digest = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(`inonu-tip-vapid-wrap-v1|${secret}`),
+  );
+  return crypto.subtle.importKey('raw', digest, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+}
+
+async function getOrCreateVapidKeys(bucket, env) {
+  const subject = String(env?.VAPID_SUBJECT || 'mailto:admin@inonu-tip.app').trim();
+  // 1. Optional manual env override
+  if (isVapidConfigured(env)) {
+    return {
+      publicKey: String(env.VAPID_PUBLIC_KEY || '').trim(),
+      privateKey: String(env.VAPID_PRIVATE_KEY || '').trim(),
+      subject,
+    };
+  }
+  // 2. Warm in-memory cache
+  if (cachedVapidKeys?.publicKey && cachedVapidKeys?.privateKey) {
+    return {
+      publicKey: cachedVapidKeys.publicKey,
+      privateKey: cachedVapidKeys.privateKey,
+      subject,
+    };
+  }
+  if (!bucket) return null;
+  const wrapKey = await deriveVapidWrapKey(env);
+  if (!wrapKey) return null;
+
+  // 3. Load encrypted auto-generated keypair from protected R2 path (_db/vapid_keys_v1.json)
+  const existing = await readJsonKey(bucket, DB_VAPID_KEYS_KEY, null);
+  if (existing && typeof existing === 'object' && existing.publicKey && existing.iv && existing.cipher) {
+    try {
+      const iv = base64UrlToBytes(String(existing.iv));
+      const cipher = base64UrlToBytes(String(existing.cipher));
+      const plainBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, wrapKey, cipher);
+      const privateKey = new TextDecoder().decode(plainBuf).trim();
+      const publicKey = String(existing.publicKey).trim();
+      if (publicKey.length >= 80 && privateKey.length >= 40) {
+        cachedVapidKeys = { publicKey, privateKey };
+        return { publicKey, privateKey, subject };
+      }
+    } catch {
+      // Secret rotated or corrupted record — regenerate below
+    }
+  }
+
+  // 4. Auto-generate a fresh P-256 ECDSA VAPID keypair & persist encrypted in R2
+  try {
+    const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+    const rawPub = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey));
+    const publicKey = bytesToBase64Url(rawPub);
+    const jwkPriv = await crypto.subtle.exportKey('jwk', kp.privateKey);
+    const privateKey = String(jwkPriv?.d || '').trim();
+    if (publicKey.length < 80 || privateKey.length < 40) return null;
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const cipherBuf = await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv },
+      wrapKey,
+      new TextEncoder().encode(privateKey),
+    );
+    await writeJsonKey(bucket, DB_VAPID_KEYS_KEY, {
+      v: 1,
+      publicKey,
+      iv: bytesToBase64Url(iv),
+      cipher: bytesToBase64Url(new Uint8Array(cipherBuf)),
+      createdAtMs: Date.now(),
+    });
+    cachedVapidKeys = { publicKey, privateKey };
+    return { publicKey, privateKey, subject };
+  } catch {
+    return null;
+  }
+}
+
 function isSafePushEndpoint(rawUrl) {
   try {
     const u = new URL(String(rawUrl || '').trim());
@@ -623,10 +704,10 @@ async function hmacSha256(keyBytes, dataBytes) {
   return new Uint8Array(await crypto.subtle.sign('HMAC', key, dataBytes));
 }
 
-async function signVapidJwt(endpointUrl, env) {
-  const pubB64 = String(env.VAPID_PUBLIC_KEY || '').trim();
-  const privB64 = String(env.VAPID_PRIVATE_KEY || '').trim();
-  const subject = String(env.VAPID_SUBJECT || 'mailto:admin@inonu-tip.app').trim();
+async function signVapidJwt(endpointUrl, vapidKeys) {
+  const pubB64 = String(vapidKeys?.publicKey || '').trim();
+  const privB64 = String(vapidKeys?.privateKey || '').trim();
+  const subject = String(vapidKeys?.subject || 'mailto:admin@inonu-tip.app').trim();
   const pubBytes = base64UrlToBytes(pubB64);
   if (pubBytes.length !== 65 || pubBytes[0] !== 0x04) {
     throw new Error('INVALID_VAPID_PUBLIC_KEY');
@@ -691,12 +772,12 @@ async function encryptWebPushPayload(subscription, payloadString) {
   return concatBytes(salt, rsBytes, new Uint8Array([asPublic.length]), asPublic, ciphertext);
 }
 
-async function sendWebPushNotification(subscription, payloadObj, env, urgency = 'normal') {
+async function sendWebPushNotification(subscription, payloadObj, vapidKeys, urgency = 'normal') {
   if (!isSafePushEndpoint(subscription?.endpoint)) {
     return { ok: false, expired: true, status: 400 };
   }
   const bodyBytes = await encryptWebPushPayload(subscription, JSON.stringify(payloadObj));
-  const { jwt, publicKey } = await signVapidJwt(subscription.endpoint, env);
+  const { jwt, publicKey } = await signVapidJwt(subscription.endpoint, vapidKeys);
   const resp = await fetch(subscription.endpoint, {
     method: 'POST',
     headers: {
@@ -1450,11 +1531,11 @@ async function handleStoreApi(request, env, reqUrl, subPath, cors = {}) {
     if (method === 'HEAD') {
       return new Response(null, { status: 200, headers: { 'Cache-Control': 'no-store', ...corsHeaders() } });
     }
-    const enabled = isVapidConfigured(env);
+    const vapid = await getOrCreateVapidKeys(bucket, env);
     return jsonResponse({
       ok: true,
-      enabled,
-      publicKey: enabled ? String(env.VAPID_PUBLIC_KEY || '').trim() : '',
+      enabled: Boolean(vapid),
+      publicKey: vapid ? vapid.publicKey : '',
     });
   }
 
@@ -1526,7 +1607,7 @@ async function handleStoreApi(request, env, reqUrl, subPath, cors = {}) {
     if (!(await verifyMainAdminSecret(request, env))) {
       return jsonResponse({ ok: false, error: 'UNAUTHORIZED' }, 401);
     }
-    const store = await readPushSubscriptions(bucket);
+    const [store, vapid] = await Promise.all([readPushSubscriptions(bucket), getOrCreateVapidKeys(bucket, env)]);
     const list = Object.values(store.subscriptions || {});
     let trCount = 0;
     let enCount = 0;
@@ -1538,7 +1619,7 @@ async function handleStoreApi(request, env, reqUrl, subPath, cors = {}) {
     }
     return jsonResponse({
       ok: true,
-      vapidConfigured: isVapidConfigured(env),
+      vapidConfigured: Boolean(vapid),
       total: list.length,
       trCount,
       enCount,
@@ -1552,7 +1633,8 @@ async function handleStoreApi(request, env, reqUrl, subPath, cors = {}) {
     if (!(await verifyMainAdminSecret(request, env))) {
       return jsonResponse({ ok: false, error: 'UNAUTHORIZED' }, 401);
     }
-    if (!isVapidConfigured(env)) {
+    const vapid = await getOrCreateVapidKeys(bucket, env);
+    if (!vapid) {
       return jsonResponse({ ok: false, error: 'VAPID_NOT_CONFIGURED' }, 503);
     }
     const body = await parseJsonBody(request);
@@ -1602,7 +1684,7 @@ async function handleStoreApi(request, env, reqUrl, subPath, cors = {}) {
       const results = await Promise.all(
         batch.map(async ([subKey, sub]) => {
           try {
-            const res = await sendWebPushNotification(sub, payloadObj, env, urgency);
+            const res = await sendWebPushNotification(sub, payloadObj, vapid, urgency);
             return { subKey, ...res };
           } catch {
             return { subKey, ok: false, expired: false, status: 0 };
@@ -3230,7 +3312,7 @@ export default {
             service: 'inonu-pdf-uploader',
             cloudflareStore: true,
             materialsIndex: true,
-            webPush: isVapidConfigured(env),
+            webPush: isVapidConfigured(env) || Boolean(env?.MY_BUCKET && (env?.SESSION_SIGNING_SECRET || env?.ADMIN_SECRET)),
           },
           200,
         );

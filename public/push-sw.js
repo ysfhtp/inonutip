@@ -1,52 +1,149 @@
-/* Web Push handler imported into the Workbox PWA Service Worker */
+/* Web Push handler imported into the Workbox PWA Service Worker
+ * Optimized for iOS Safari PWA (16.4+), Android Chrome (Browser & PWA), and Desktop browsers.
+ */
+
+var CATEGORY_META = {
+  cancellations: {
+    prefix: 'Ders İptali · ',
+    vibrate: [200, 90, 200, 90, 280],
+    requireInteraction: true,
+    actionTitle: 'Programı Gör',
+  },
+  overrides: {
+    prefix: 'Program Değişikliği · ',
+    vibrate: [160, 80, 160],
+    requireInteraction: false,
+    actionTitle: 'Programı Gör',
+  },
+  announcements: {
+    prefix: 'Duyuru · ',
+    vibrate: [140, 70, 140],
+    requireInteraction: false,
+    actionTitle: 'Duyuruyu Aç',
+  },
+  polls: {
+    prefix: 'Canlı Anket · ',
+    vibrate: [120, 60, 120],
+    requireInteraction: false,
+    actionTitle: 'Ankete Katıl',
+  },
+  custom: {
+    prefix: '',
+    vibrate: [130, 60, 130],
+    requireInteraction: false,
+    actionTitle: 'Uygulamayı Aç',
+  },
+};
+
+function formatNotificationTitle(rawTitle, category) {
+  var base = typeof rawTitle === 'string' && rawTitle.trim()
+    ? rawTitle.trim().slice(0, 120)
+    : 'İnönü Tıp Dönem I';
+  var meta = CATEGORY_META[category] || CATEGORY_META.custom;
+  if (!meta.prefix) return base;
+  var lowerBase = base.toLowerCase();
+  var lowerPrefixWord = meta.prefix.split('·')[0].trim().toLowerCase();
+  if (lowerBase.indexOf(lowerPrefixWord) === 0) return base;
+  return (meta.prefix + base).slice(0, 130);
+}
+
+function updateAppBadge(count) {
+  try {
+    if (self.navigator && typeof self.navigator.setAppBadge === 'function') {
+      return self.navigator.setAppBadge(count).catch(function () {});
+    }
+  } catch {
+    // ignore unsupported badge errors
+  }
+  return Promise.resolve();
+}
+
+function clearAppBadgeSafe() {
+  try {
+    if (self.navigator && typeof self.navigator.clearAppBadge === 'function') {
+      return self.navigator.clearAppBadge().catch(function () {});
+    }
+  } catch {
+    // ignore unsupported badge errors
+  }
+  return Promise.resolve();
+}
 
 self.addEventListener('push', function (event) {
-  let data = {};
+  var data = {};
   try {
     data = event.data ? event.data.json() : {};
   } catch {
     try {
-      const txt = event.data ? event.data.text() : '';
+      var txt = event.data ? event.data.text() : '';
       data = txt ? { body: txt } : {};
     } catch {
       data = {};
     }
   }
 
-  const title = typeof data.title === 'string' && data.title.trim()
-    ? data.title.trim().slice(0, 120)
-    : 'İnönü Tıp Dönem I';
-  const body = typeof data.body === 'string' && data.body.trim()
+  var category = typeof data.category === 'string' && CATEGORY_META[data.category]
+    ? data.category
+    : 'custom';
+  var meta = CATEGORY_META[category];
+  var title = formatNotificationTitle(data.title, category);
+  var body = typeof data.body === 'string' && data.body.trim()
     ? data.body.trim().slice(0, 320)
     : 'Yeni bir güncelleme var.';
-  const tag = typeof data.tag === 'string' && data.tag.trim()
+  var tag = typeof data.tag === 'string' && data.tag.trim()
     ? data.tag.trim().slice(0, 80)
-    : 'inonu-tip-push';
-  const rawUrl = typeof data.url === 'string' ? data.url.trim() : './';
-  const safeUrl = rawUrl.startsWith('./') || rawUrl.startsWith('/') || rawUrl.startsWith('#')
+    : 'inonu-tip-' + category;
+  var rawUrl = typeof data.url === 'string' ? data.url.trim() : './';
+  var safeUrl = rawUrl.startsWith('./') || rawUrl.startsWith('/') || rawUrl.startsWith('#')
     ? rawUrl
     : './';
+  var timestamp = typeof data.sentAtMs === 'number' && Number.isFinite(data.sentAtMs)
+    ? data.sentAtMs
+    : Date.now();
+
+  var richOptions = {
+    body: body,
+    icon: './pwa-192x192.png',
+    badge: './push-badge-96.png',
+    tag: tag,
+    renotify: true,
+    timestamp: timestamp,
+    dir: 'auto',
+    lang: 'tr',
+    vibrate: meta.vibrate,
+    requireInteraction: meta.requireInteraction,
+    actions: [{ action: 'open', title: meta.actionTitle }],
+    data: { url: safeUrl, category: category },
+  };
+
+  var minimalOptions = {
+    body: body,
+    icon: './pwa-192x192.png',
+    badge: './push-badge-96.png',
+    tag: tag,
+    data: { url: safeUrl, category: category },
+  };
 
   event.waitUntil(
-    self.registration.showNotification(title, {
-      body: body,
-      icon: './pwa-192x192.png',
-      badge: './pwa-192x192.png',
-      tag: tag,
-      renotify: true,
-      data: { url: safeUrl },
-    }),
+    self.registration
+      .showNotification(title, richOptions)
+      .catch(function () {
+        return self.registration.showNotification(title, minimalOptions);
+      })
+      .then(function () {
+        return updateAppBadge(1);
+      }),
   );
 });
 
 self.addEventListener('notificationclick', function (event) {
   event.notification.close();
-  const rawUrl = event.notification && event.notification.data && typeof event.notification.data.url === 'string'
+  var rawUrl = event.notification && event.notification.data && typeof event.notification.data.url === 'string'
     ? event.notification.data.url
     : './';
-  let resolvedUrl;
+  var resolvedUrl;
   try {
-    const candidate = new URL(rawUrl, self.registration.scope || self.location.origin);
+    var candidate = new URL(rawUrl, self.registration.scope || self.location.origin);
     resolvedUrl = candidate.origin === self.location.origin
       ? candidate.href
       : new URL('./', self.registration.scope || self.location.origin).href;
@@ -55,24 +152,40 @@ self.addEventListener('notificationclick', function (event) {
   }
 
   event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (clientList) {
-      for (let i = 0; i < clientList.length; i += 1) {
-        const client = clientList[i];
-        if (client && 'focus' in client) {
-          if ('navigate' in client && rawUrl && rawUrl !== './') {
-            try {
-              client.navigate(resolvedUrl);
-            } catch {
-              // ignore navigation errors on focused clients
+    clearAppBadgeSafe().then(function () {
+      return self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (clientList) {
+        for (var i = 0; i < clientList.length; i += 1) {
+          var client = clientList[i];
+          if (client && 'focus' in client) {
+            if ('navigate' in client && rawUrl && rawUrl !== './') {
+              try {
+                client.navigate(resolvedUrl);
+              } catch {
+                // ignore navigation errors on focused clients
+              }
             }
+            return client.focus();
           }
-          return client.focus();
+        }
+        if (self.clients.openWindow) {
+          return self.clients.openWindow(resolvedUrl);
+        }
+        return undefined;
+      });
+    }),
+  );
+});
+
+self.addEventListener('pushsubscriptionchange', function (event) {
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (clientList) {
+      for (var i = 0; i < clientList.length; i += 1) {
+        try {
+          clientList[i].postMessage({ type: 'INONU_PUSH_SUBSCRIPTION_CHANGED' });
+        } catch {
+          // ignore
         }
       }
-      if (self.clients.openWindow) {
-        return self.clients.openWindow(resolvedUrl);
-      }
-      return undefined;
     }),
   );
 });

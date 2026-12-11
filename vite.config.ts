@@ -346,7 +346,7 @@ export default defineConfig(() => {
       universalBrowserCompatPlugin(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['favicon.png', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png', 'push-sw.js'],
+        includeAssets: ['favicon.png', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png', 'push-badge-96.png', 'push-sw.js'],
         manifest: pwaManifest,
         workbox: {
           importScripts: ['push-sw.js'],

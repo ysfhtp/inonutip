@@ -458,7 +458,7 @@ export function initAdminExtras(): void {
           <button id="btnAdminPushRefresh" type="button" class="ios-press px-2.5 py-1.5 rounded-xl ios-pill-control text-[11px] font-semibold text-slate-700 dark:text-slate-200 shrink-0">Yenile</button>
         </div>
         <div id="adminPushVapidWarn" class="hidden rounded-2xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-800 dark:text-amber-200">
-          Cloudflare Worker ayarlarında <code class="font-mono font-bold">VAPID_PUBLIC_KEY</code> ve <code class="font-mono font-bold">VAPID_PRIVATE_KEY</code> henüz tanımlı değil. Bu iki değişkeni ekleyip Worker'ı güncellediğinizde gönderim aktif olur.
+          Cloudflare Worker kodunuz henüz güncel değil. Güncel Worker kodunu yüklediğinizde bildirim anahtarları otomatik olarak oluşturulur, ek ayar gerekmez.
         </div>
       </div>
 
@@ -2523,7 +2523,7 @@ export function initAdminExtras(): void {
       if (!res.ok) {
         bridge.showToast(
           res.error === 'VAPID_NOT_CONFIGURED'
-            ? 'Cloudflare Worker üzerinde VAPID anahtarları tanımlı değil.'
+            ? 'Güncel Cloudflare Worker kodunu yüklemeniz gerekiyor.'
             : 'Bildirim gönderilemedi.',
         );
         return;

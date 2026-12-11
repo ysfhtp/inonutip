@@ -34,6 +34,10 @@ export interface AdminPushStats {
 }
 
 const PUSH_PREFS_LS_KEY = 'inonu_tip_push_prefs_v1';
+const PUSH_PROMPT_BROWSER_DISMISSED_KEY = 'inonu_tip_push_prompt_browser_dismissed_v1';
+const PUSH_PROMPT_PWA_DISMISSED_KEY = 'inonu_tip_push_prompt_pwa_dismissed_v1';
+const PROMPT_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000; // 7 gün
+
 const DEFAULT_PREFS: PushCategoryPrefs = {
   announcements: true,
   cancellations: true,
@@ -70,6 +74,41 @@ function saveLocalPrefs(prefs: PushCategoryPrefs): void {
     localStorage.setItem(PUSH_PREFS_LS_KEY, JSON.stringify(prefs));
   } catch {
     // ignore storage errors
+  }
+}
+
+function getPromptDismissKey(): string {
+  return isStandaloneMode() ? PUSH_PROMPT_PWA_DISMISSED_KEY : PUSH_PROMPT_BROWSER_DISMISSED_KEY;
+}
+
+function isPromptDismissedRecently(): boolean {
+  try {
+    const raw = localStorage.getItem(getPromptDismissKey());
+    if (!raw) return false;
+    const ts = Number(raw);
+    if (!Number.isFinite(ts) || ts <= 0) return false;
+    return Date.now() - ts < PROMPT_COOLDOWN_MS;
+  } catch {
+    return false;
+  }
+}
+
+function markPromptDismissed(): void {
+  try {
+    localStorage.setItem(getPromptDismissKey(), String(Date.now()));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function clearAppIconBadge(): void {
+  try {
+    const nav = navigator as Navigator & { clearAppBadge?: () => Promise<void> };
+    if (typeof nav.clearAppBadge === 'function') {
+      nav.clearAppBadge().catch(() => {});
+    }
+  } catch {
+    // ignore unsupported badge API
   }
 }
 
@@ -125,7 +164,7 @@ function getCurrentStudentTargetMeta(): {
 }
 
 async function fetchVapidConfig(force = false): Promise<{ enabled: boolean; publicKey: string }> {
-  if (!force && cachedVapidEnabled !== null) {
+  if (!force && cachedVapidEnabled !== null && cachedVapidPublicKey) {
     return { enabled: cachedVapidEnabled, publicKey: cachedVapidPublicKey };
   }
   const res = await cfStoreRequest<{ ok?: boolean; enabled?: boolean; publicKey?: string }>('push/public-key', {
@@ -146,12 +185,12 @@ async function getActiveRegistration(): Promise<ServiceWorkerRegistration | null
   if (!('serviceWorker' in navigator)) return null;
   try {
     const existing = await navigator.serviceWorker.getRegistration();
-    if (existing) return existing;
+    if (existing && existing.active) return existing;
     const ready = await Promise.race<ServiceWorkerRegistration | null>([
       navigator.serviceWorker.ready,
-      new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 2500)),
+      new Promise<ServiceWorkerRegistration | null>((resolve) => window.setTimeout(() => resolve(existing || null), 3000)),
     ]);
-    return ready;
+    return ready || existing || null;
   } catch {
     return null;
   }
@@ -231,9 +270,26 @@ export async function sendAdminPushBroadcast(input: {
   };
 }
 
+function isAnyBlockingOverlayOpen(): boolean {
+  if (document.documentElement.classList.contains('site-locked-locked')) return true;
+  const ids = ['authGate', 'settingsMenuModal', 'adminModal', 'installModal', 'groupModal', 'paletteModal'];
+  for (const id of ids) {
+    const el = document.getElementById(id);
+    if (el && !el.classList.contains('hidden')) return true;
+  }
+  return false;
+}
+
 export function initPushNotifications(): void {
   if (initialized) return;
   initialized = true;
+
+  clearAppIconBadge();
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      clearAppIconBadge();
+    }
+  });
 
   const settingsBody = document.getElementById('settingsMenuBody');
   if (!settingsBody) return;
@@ -307,6 +363,14 @@ export function initPushNotifications(): void {
     }
   };
 
+  const removeFloatingPrompt = () => {
+    const existing = document.getElementById('webPushPromptBanner');
+    if (existing) {
+      existing.classList.add('opacity-0', 'translate-y-3');
+      window.setTimeout(() => existing.remove(), 220);
+    }
+  };
+
   const applyLocaleLabels = () => {
     const en = isEn();
     if (titleEl) titleEl.textContent = en ? 'Push Notifications' : 'Anlık Bildirimler';
@@ -371,6 +435,150 @@ export function initPushNotifications(): void {
     toggleBtn?.setAttribute('aria-checked', currentSubscribed ? 'true' : 'false');
     catsEl?.classList.toggle('hidden', !currentSubscribed);
     setHint('');
+    if (currentSubscribed) {
+      removeFloatingPrompt();
+    }
+  };
+
+  const subscribeWithFreshVapid = async (reg: ServiceWorkerRegistration, publicKey: string): Promise<PushSubscription> => {
+    const appServerKey = urlBase64ToUint8Array(publicKey);
+    const existing = await reg.pushManager.getSubscription().catch(() => null);
+    if (existing) {
+      return existing;
+    }
+    try {
+      return await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: appServerKey,
+      });
+    } catch (err) {
+      // If a stale subscription with an old applicationServerKey blocks subscribe, clean and retry once
+      const stale = await reg.pushManager.getSubscription().catch(() => null);
+      if (stale) {
+        await stale.unsubscribe().catch(() => {});
+        return reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: appServerKey,
+        });
+      }
+      throw err;
+    }
+  };
+
+  /**
+   * CRITICAL FOR iOS SAFARI PWA:
+   * Notification.requestPermission() MUST be invoked directly inside the user click handler
+   * BEFORE any awaited network call so Safari never drops the transient user-gesture token.
+   */
+  const enableNotificationsFromGesture = async (): Promise<boolean> => {
+    if (isBusy) return false;
+    const bridge = getBridge();
+    const en = isEn();
+
+    if (isIosDevice() && !isStandaloneMode()) {
+      bridge?.showToast(
+        en
+          ? 'Add this app to your Home Screen first to enable iOS notifications.'
+          : "iPhone'da önce Paylaş → Ana Ekrana Ekle ile uygulamayı yükleyin.",
+      );
+      return false;
+    }
+    if (!isPushApiSupported()) {
+      bridge?.showToast(en ? 'Push notifications are not supported here.' : 'Bu cihazda bildirim desteklenmiyor.');
+      return false;
+    }
+
+    isBusy = true;
+    if (toggleBtn) toggleBtn.disabled = true;
+    try {
+      // 1. Trigger native OS permission prompt IMMEDIATELY while user gesture is active
+      let perm: NotificationPermission = Notification.permission;
+      if (perm === 'default') {
+        perm = await Notification.requestPermission();
+      }
+      if (perm !== 'granted') {
+        await renderState();
+        bridge?.showToast(en ? 'Notification permission was not granted.' : 'Bildirim izni verilmedi.');
+        return false;
+      }
+
+      // 2. Now safely await Service Worker registration & VAPID public key
+      const [reg, vapid] = await Promise.all([
+        getActiveRegistration(),
+        fetchVapidConfig(!cachedVapidPublicKey),
+      ]);
+
+      if (!reg) {
+        setHint(
+          en
+            ? 'Service worker is not active yet. Reload the app once and try again.'
+            : 'Uygulama servisi henüz aktif değil. Sayfayı bir kez yenileyip tekrar deneyin.',
+        );
+        bridge?.showToast(
+          en ? 'Reload once and try enabling notifications again.' : 'Sayfayı yenileyip tekrar deneyin.',
+        );
+        return false;
+      }
+
+      if (!vapid.enabled || !vapid.publicKey) {
+        setHint(
+          en
+            ? 'Notification server is not ready yet. Please try again shortly.'
+            : 'Bildirim sunucusu henüz hazır değil. Güncel Worker kodu yüklendiğinde otomatik aktif olur.',
+        );
+        bridge?.showToast(en ? 'Notification server is not ready yet.' : 'Bildirim sunucusu henüz aktif değil.');
+        return false;
+      }
+
+      const sub = await subscribeWithFreshVapid(reg, vapid.publicKey);
+      const saved = await syncSubscriptionWithServer(sub, loadLocalPrefs());
+      if (!saved) {
+        bridge?.showToast(en ? 'Could not register device for notifications.' : 'Bildirim aboneliği sunucuya kaydedilemedi.');
+        return false;
+      }
+
+      currentSubscribed = true;
+      toggleBtn?.setAttribute('aria-checked', 'true');
+      catsEl?.classList.remove('hidden');
+      setHint('');
+      removeFloatingPrompt();
+      bridge?.showToast(en ? 'Push notifications enabled!' : 'Anlık bildirimler açıldı!');
+      return true;
+    } catch (err) {
+      console.warn('Web Push enable error:', err);
+      bridge?.showToast(en ? 'Could not enable notifications.' : 'Bildirimler açılamadı.');
+      return false;
+    } finally {
+      isBusy = false;
+      if (toggleBtn) toggleBtn.disabled = false;
+    }
+  };
+
+  const disableNotifications = async (): Promise<void> => {
+    if (isBusy) return;
+    const bridge = getBridge();
+    const en = isEn();
+    isBusy = true;
+    if (toggleBtn) toggleBtn.disabled = true;
+    try {
+      const reg = await getActiveRegistration();
+      const existing = reg ? await reg.pushManager.getSubscription().catch(() => null) : null;
+      if (existing) {
+        const endpoint = existing.endpoint;
+        await existing.unsubscribe().catch(() => {});
+        await cfStoreRequest('push/unsubscribe', { method: 'POST', body: { endpoint }, silentNotFound: true });
+      }
+      currentSubscribed = false;
+      toggleBtn?.setAttribute('aria-checked', 'false');
+      catsEl?.classList.add('hidden');
+      setHint('');
+      bridge?.showToast(en ? 'Notifications turned off.' : 'Bildirimler kapatıldı.');
+    } catch (err) {
+      console.warn('Web Push disable error:', err);
+    } finally {
+      isBusy = false;
+      if (toggleBtn) toggleBtn.disabled = false;
+    }
   };
 
   const syncExistingSubscriptionMeta = async () => {
@@ -381,94 +589,111 @@ export function initPushNotifications(): void {
     await syncSubscriptionWithServer(sub, loadLocalPrefs());
   };
 
-  toggleBtn?.addEventListener('click', async () => {
-    if (isBusy) return;
-    const bridge = getBridge();
-    const en = isEn();
+  const maybeShowFloatingPrompt = async () => {
+    if (document.getElementById('webPushPromptBanner')) return;
+    if (isPromptDismissedRecently()) return;
+    if (isAnyBlockingOverlayOpen()) return;
 
-    if (isIosDevice() && !isStandaloneMode()) {
-      bridge?.showToast(
-        en
-          ? 'Add this app to your Home Screen first to enable iOS notifications.'
-          : "iPhone'da önce Paylaş → Ana Ekrana Ekle ile uygulamayı yükleyin.",
-      );
-      return;
-    }
-    if (!isPushApiSupported()) {
-      bridge?.showToast(en ? 'Push notifications are not supported here.' : 'Bu cihazda bildirim desteklenmiyor.');
-      return;
-    }
+    const vapid = await fetchVapidConfig();
+    if (!vapid.enabled || !vapid.publicKey) return;
 
-    isBusy = true;
-    toggleBtn.disabled = true;
-    try {
+    const iosBrowser = isIosDevice() && !isStandaloneMode();
+    if (!iosBrowser) {
+      if (!isPushApiSupported()) return;
+      if (Notification.permission !== 'default') return;
       const reg = await getActiveRegistration();
-      if (!reg) {
-        setHint(
-          en
-            ? 'Service worker is not active yet. Reload the app once and try again.'
-            : 'Uygulama servisi henüz aktif değil. Sayfayı bir kez yenileyip tekrar deneyin.',
-        );
-        return;
-      }
+      const sub = reg ? await reg.pushManager.getSubscription().catch(() => null) : null;
+      if (sub) return;
+    }
 
-      if (currentSubscribed) {
-        const existing = await reg.pushManager.getSubscription().catch(() => null);
-        if (existing) {
-          const endpoint = existing.endpoint;
-          await existing.unsubscribe().catch(() => {});
-          await cfStoreRequest('push/unsubscribe', { method: 'POST', body: { endpoint }, silentNotFound: true });
+    // Re-check overlay state after async calls
+    if (isAnyBlockingOverlayOpen() || document.getElementById('webPushPromptBanner')) return;
+
+    const en = isEn();
+    const banner = document.createElement('div');
+    banner.id = 'webPushPromptBanner';
+    banner.setAttribute('role', 'region');
+    banner.setAttribute('aria-label', en ? 'Push notification prompt' : 'Bildirim izni önerisi');
+    banner.className =
+      'fixed left-3 right-3 sm:left-auto sm:right-4 bottom-[calc(env(safe-area-inset-bottom,0px)+4.75rem)] sm:bottom-5 z-40 sm:w-[360px] ios-glass rounded-3xl p-3.5 shadow-2xl border border-blue-500/20 transition-all duration-200 opacity-0 translate-y-3';
+
+    const titleText = iosBrowser
+      ? en
+        ? 'Enable iPhone Notifications'
+        : "iPhone'da Anlık Bildirim Al"
+      : en
+        ? 'Stay Updated Instantly'
+        : 'Anlık Bildirimleri Aç';
+    const bodyText = iosBrowser
+      ? en
+        ? 'Add this app via Share → Add to Home Screen, then open it from your Home Screen for instant alerts.'
+        : 'Ders iptali ve duyuruların anında gelmesi için Paylaş → Ana Ekrana Ekle ile uygulamayı kurup oradan aç.'
+      : en
+        ? 'Get instant alerts for class cancellations, room/time changes, and announcements.'
+        : 'Ders iptali, saat/amfi değişikliği ve önemli duyurular telefonuna anında düşsün.';
+    const primaryLabel = iosBrowser
+      ? en
+        ? 'How to Add'
+        : 'Nasıl Kurulur?'
+      : en
+        ? 'Enable Notifications'
+        : 'Bildirimleri Aç';
+    const laterLabel = en ? 'Later' : 'Sonra';
+
+    banner.innerHTML = `
+      <div class="flex items-start gap-3">
+        <img src="./pwa-192x192.png" alt="" class="w-10 h-10 rounded-2xl shadow-sm shrink-0 object-cover border border-white/20" />
+        <div class="min-w-0 flex-1 space-y-1">
+          <div class="flex items-start justify-between gap-2">
+            <p class="text-xs sm:text-[13px] font-bold text-slate-900 dark:text-white leading-snug">${titleText}</p>
+            <button id="btnWebPushPromptClose" type="button" class="ios-press -mr-1 -mt-1 w-6 h-6 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white transition" aria-label="${laterLabel}">✕</button>
+          </div>
+          <p class="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">${bodyText}</p>
+          <div class="flex items-center gap-2 pt-1.5">
+            <button id="btnWebPushPromptAction" type="button" class="ios-press vibrant-cta-btn flex-1 min-h-[34px] px-3 py-1.5 rounded-2xl text-[11.5px] font-semibold transition">${primaryLabel}</button>
+            <button id="btnWebPushPromptLater" type="button" class="ios-press ios-pill-control min-h-[34px] px-3 py-1.5 rounded-2xl text-[11.5px] font-semibold text-slate-600 dark:text-slate-300 transition">${laterLabel}</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(banner);
+    window.requestAnimationFrame(() => {
+      banner.classList.remove('opacity-0', 'translate-y-3');
+    });
+
+    const dismiss = () => {
+      markPromptDismissed();
+      removeFloatingPrompt();
+    };
+
+    banner.querySelector('#btnWebPushPromptClose')?.addEventListener('click', dismiss);
+    banner.querySelector('#btnWebPushPromptLater')?.addEventListener('click', dismiss);
+    banner.querySelector('#btnWebPushPromptAction')?.addEventListener('click', () => {
+      if (iosBrowser) {
+        dismiss();
+        const installBtn = document.getElementById('btnOpenInstallModal') as HTMLButtonElement | null;
+        if (installBtn) {
+          installBtn.click();
+        } else {
+          const modal = document.getElementById('installModal');
+          modal?.classList.remove('hidden');
         }
-        currentSubscribed = false;
-        toggleBtn.setAttribute('aria-checked', 'false');
-        catsEl?.classList.add('hidden');
-        setHint('');
-        bridge?.showToast(en ? 'Notifications turned off.' : 'Bildirimler kapatıldı.');
         return;
       }
+      const actionBtn = banner.querySelector('#btnWebPushPromptAction') as HTMLButtonElement | null;
+      if (actionBtn) actionBtn.disabled = true;
+      void enableNotificationsFromGesture().then((ok) => {
+        if (!ok && actionBtn) actionBtn.disabled = false;
+      });
+    });
+  };
 
-      const vapid = await fetchVapidConfig(true);
-      if (!vapid.enabled || !vapid.publicKey) {
-        setHint(
-          en
-            ? 'Notification server key is not configured yet by the admin.'
-            : 'Sunucu bildirim anahtarı henüz yönetici tarafından yapılandırılmadı.',
-        );
-        return;
-      }
-
-      const perm = await Notification.requestPermission();
-      if (perm !== 'granted') {
-        await renderState();
-        bridge?.showToast(en ? 'Notification permission denied.' : 'Bildirim izni verilmedi.');
-        return;
-      }
-
-      const existing = await reg.pushManager.getSubscription().catch(() => null);
-      const sub =
-        existing ||
-        (await reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(vapid.publicKey),
-        }));
-
-      const saved = await syncSubscriptionWithServer(sub, loadLocalPrefs());
-      if (!saved) {
-        bridge?.showToast(en ? 'Could not register device for notifications.' : 'Bildirim aboneliği sunucuya kaydedilemedi.');
-        return;
-      }
-
-      currentSubscribed = true;
-      toggleBtn.setAttribute('aria-checked', 'true');
-      catsEl?.classList.remove('hidden');
-      setHint('');
-      bridge?.showToast(en ? 'Push notifications enabled!' : 'Anlık bildirimler açıldı!');
-    } catch (err) {
-      console.warn('Web Push toggle error:', err);
-      bridge?.showToast(en ? 'Could not enable notifications.' : 'Bildirimler açılamadı.');
-    } finally {
-      isBusy = false;
-      toggleBtn.disabled = false;
+  toggleBtn?.addEventListener('click', () => {
+    if (currentSubscribed) {
+      void disableNotifications();
+    } else {
+      void enableNotificationsFromGesture();
     }
   });
 
@@ -482,13 +707,34 @@ export function initPushNotifications(): void {
     await syncExistingSubscriptionMeta();
   });
 
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', (ev) => {
+      if (ev.data && ev.data.type === 'INONU_PUSH_SUBSCRIPTION_CHANGED') {
+        void syncExistingSubscriptionMeta();
+      }
+    });
+  }
+
   window.addEventListener('inonu-ui-sync', () => {
     void renderState();
   });
 
-  // Sync targeting metadata silently once after load if already subscribed
+  // Pre-warm VAPID key & sync existing subscription shortly after boot
   window.setTimeout(() => {
+    void fetchVapidConfig();
     void renderState();
     void syncExistingSubscriptionMeta();
-  }, 1500);
+  }, 1200);
+
+  // Show sleek one-tap notification prompt card once app settles (and re-check after login unlock)
+  window.setTimeout(() => {
+    void maybeShowFloatingPrompt();
+  }, 2800);
+
+  window.addEventListener('inonu-auth-changed', () => {
+    window.setTimeout(() => {
+      void syncExistingSubscriptionMeta();
+      void maybeShowFloatingPrompt();
+    }, 1200);
+  });
 }
