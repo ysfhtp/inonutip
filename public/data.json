@@ -23,16 +23,5 @@
   "materials": [],
   "customStudents": {},
   "studentDirectory": {},
-  "studentPrefs": {
-    "8a186328b61ddb5643e458cd32032028d771a61318ff83fff2eb7223afaea20e": {
-      "cloud_key": "8a186328b61ddb5643e458cd32032028d771a61318ff83fff2eb7223afaea20e",
-      "auth_hash": "09a851e34a2b859fee631755b5918e37",
-      "last4": "2038",
-      "my_mbu_group": "III",
-      "my_lab_group": "",
-      "other_group_mode": "dim",
-      "lang": "tr",
-      "updated_at": 1794934129585
-    }
-  }
+  "studentPrefs": {}
 }

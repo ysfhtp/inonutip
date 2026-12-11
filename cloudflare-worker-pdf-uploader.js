@@ -2712,10 +2712,17 @@ async function handleStoreApi(request, env, reqUrl, subPath, cors = {}) {
     if (!VALID_HEX64_RE.test(cloudKey)) {
       return jsonResponse({ ok: false, error: 'INVALID_CLOUD_KEY' }, 400);
     }
-    const data = await readJsonKey(bucket, `_db/prefs/${cloudKey}.json`, null);
+    const rawData = await readJsonKey(bucket, `_db/prefs/${cloudKey}.json`, null);
     if (method === 'HEAD') {
       return new Response(null, { status: 200, headers: { 'Cache-Control': 'no-store', ...corsHeaders() } });
     }
+    const now = Date.now();
+    const data = rawData && typeof rawData === 'object'
+      ? {
+          ...rawData,
+          t: Number(rawData.t) > now + 300_000 ? 1 : Math.max(0, Math.floor(Number(rawData.t) || 0)),
+        }
+      : null;
     return jsonResponse({ ok: true, exists: Boolean(data), data });
   }
 
@@ -2735,7 +2742,9 @@ async function handleStoreApi(request, env, reqUrl, subPath, cors = {}) {
     const l = validLab.includes(String(body.l || '')) ? String(body.l || '') : '';
     const m = body.m === 'h' ? 'h' : 'd';
     const p = body.p === 'en' ? 'en' : body.p === 'tr' ? 'tr' : '';
-    const t = Math.max(1, Math.floor(Number(body.t) || Date.now()));
+    const now = Date.now();
+    const rawT = Number(body.t) || now;
+    const t = rawT > now + 300_000 ? now : Math.max(1, Math.floor(rawT));
     const compact = { g, l, m, p, t };
     await writeJsonKey(bucket, `_db/prefs/${cloudKey}.json`, compact);
     return jsonResponse({ ok: true, data: compact });

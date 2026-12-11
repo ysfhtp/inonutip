@@ -1085,13 +1085,23 @@ export async function syncStaticStoreFromDataJson(force = false): Promise<boolea
       }
     }
 
+    // Do NOT overwrite live per-student preferences from static data.json / GitHub Gist snapshots.
+    // Static snapshots can contain stale or clock-skewed records (e.g. empty lab group) that would wipe active choices.
     if (remote.studentPrefs && typeof remote.studentPrefs === 'object') {
       const remoteMap = normalizeRecordMap(remote.studentPrefs, 'cloud_key', 'cloudKey', (r, k) => normalizePrefRecordForStatic(r, k));
-      const remoteSig = JSON.stringify(remoteMap);
-      nextSigs.studentPrefs = remoteSig;
-      if (prevSigs.studentPrefs !== remoteSig || force) {
-        writeStaticJson('student_prefs', remoteMap);
+      const localMap = readStaticJson<Record<string, Record<string, unknown>>>('student_prefs', {});
+      let mergedAny = false;
+      Object.entries(remoteMap).forEach(([k, remoteRec]) => {
+        if (!localMap[k]) {
+          // Seed only missing keys with ts = 0 so live Cloudflare R2 or real local choices always take precedence
+          localMap[k] = { ...remoteRec, updated_at: 0 };
+          mergedAny = true;
+        }
+      });
+      if (mergedAny) {
+        writeStaticJson('student_prefs', localMap);
       }
+      nextSigs.studentPrefs = JSON.stringify(remoteMap);
     }
 
     if (studentChanged) {
@@ -2273,13 +2283,22 @@ export async function loadCloudStudentPrefs(
   const cleanKey = String(rawKey || '').trim().toLowerCase();
   if (!cleanKey) return null;
 
+  const maxValidPrefsTs = Date.now() + 5 * 60 * 1000;
+  const sanitizePrefsTs = (rawTs: unknown): number => {
+    const n = Number(rawTs) || 0;
+    if (!Number.isFinite(n) || n <= 1) return 0;
+    return n > maxValidPrefsTs ? 0 : Math.floor(n);
+  };
+
   const forceRefresh = Boolean(options?.force);
   const prefsMap = readStaticJson<Record<string, Record<string, unknown>>>('student_prefs', {});
   const localRow = prefsMap[cleanKey];
-  const localCandidate: { prefs: StudentCloudPrefs; ts: number } | null = localRow
+  const rawLocalTs = Number(localRow?.updated_at ?? localRow?.updatedAtMs) || 0;
+  const localCandidate: { prefs: StudentCloudPrefs; ts: number; poisoned: boolean } | null = localRow
     ? {
         prefs: mapRawToStudentCloudPrefs(localRow),
-        ts: Number(localRow.updated_at ?? localRow.updatedAtMs) || 0,
+        ts: sanitizePrefsTs(rawLocalTs),
+        poisoned: rawLocalTs > maxValidPrefsTs,
       }
     : null;
 
@@ -2288,12 +2307,12 @@ export async function loadCloudStudentPrefs(
   const pendingCandidate: { prefs: StudentCloudPrefs; ts: number } | null = pendingEntry
     ? {
         prefs: mapRawToStudentCloudPrefs(pendingEntry as unknown as Record<string, unknown>),
-        ts: Number(pendingEntry.updatedAtMs) || 0,
+        ts: sanitizePrefsTs(pendingEntry.updatedAtMs) || Date.now(),
       }
     : null;
 
   // Strictly 1 Firestore read per session: if already synced in this browser session, serve from local cache
-  if (!forceRefresh && isStudentPrefsSyncedThisSession(cleanKey)) {
+  if (!forceRefresh && isStudentPrefsSyncedThisSession(cleanKey) && !(localCandidate && localCandidate.poisoned)) {
     if (pendingCandidate) {
       void flushPendingStudentPrefsSync();
       return pendingCandidate.prefs;
@@ -2307,19 +2326,25 @@ export async function loadCloudStudentPrefs(
     isApiBackendOnline().catch(() => false),
   ]);
 
-  let fbCandidate: { prefs: StudentCloudPrefs; ts: number; isLegacy: boolean } | null = null;
+  let fbCandidate: { prefs: StudentCloudPrefs; ts: number; isLegacy: boolean; poisoned: boolean } | null = null;
   if (fbOutcome.ok && fbOutcome.record) {
     const r = fbOutcome.record;
     const mapped = mapRawToStudentCloudPrefs(r as unknown as Record<string, unknown>);
+    const rawFbTs = Number(r.updatedAtMs) || 0;
+    const cleanFbTs = sanitizePrefsTs(rawFbTs);
+    mapped.updatedAtMs = cleanFbTs;
     fbCandidate = {
       prefs: mapped,
-      ts: Number(r.updatedAtMs) || 0,
+      ts: cleanFbTs,
       isLegacy: Boolean(fbOutcome.isLegacy),
+      poisoned: rawFbTs > maxValidPrefsTs || rawFbTs <= 1,
     };
-    lastFirebasePrefsSignature.set(
-      cleanKey,
-      `${fbOutcome.isLegacy ? 'l:' : 'c:'}${buildPrefsSignature(mapped)}`,
-    );
+    if (!fbCandidate.poisoned) {
+      lastFirebasePrefsSignature.set(
+        cleanKey,
+        `${fbOutcome.isLegacy ? 'l:' : 'c:'}${buildPrefsSignature(mapped)}`,
+      );
+    }
   }
 
   let serverCandidate: { prefs: StudentCloudPrefs; ts: number } | null = null;
@@ -2332,9 +2357,11 @@ export async function loadCloudStudentPrefs(
         const json = (await resp.json()) as { prefs?: Record<string, unknown> | null };
         if (json.prefs && typeof json.prefs === 'object') {
           const mapped = mapRawToStudentCloudPrefs(json.prefs);
+          const cleanServerTs = sanitizePrefsTs(mapped.updatedAtMs);
+          mapped.updatedAtMs = cleanServerTs;
           serverCandidate = {
             prefs: mapped,
-            ts: Number(mapped.updatedAtMs) || 0,
+            ts: cleanServerTs,
           };
         }
       }
@@ -2350,7 +2377,7 @@ export async function loadCloudStudentPrefs(
     markStudentPrefsSyncedThisSession(cleanKey);
   }
 
-  // Prefer remote sources (Firestore / Backend API) by newest timestamp
+  // Prefer remote sources (Firestore / Backend API) by newest valid timestamp
   let best: { prefs: StudentCloudPrefs; ts: number; source: 'firebase' | 'server' | 'pending' | 'local' } | null = null;
   if (fbCandidate && serverCandidate) {
     best =
@@ -2368,11 +2395,13 @@ export async function loadCloudStudentPrefs(
     best = { ...pendingCandidate, source: 'pending' };
   }
 
-  // Local cache wins only if strictly newer than remote/pending or if no remote existed
-  if (localCandidate) {
+  // Local cache wins only if it is valid (not poisoned) and strictly newer than remote/pending, or if no remote existed
+  if (localCandidate && !localCandidate.poisoned) {
     if (!best || localCandidate.ts > best.ts) {
-      best = { ...localCandidate, source: 'local' };
+      best = { prefs: localCandidate.prefs, ts: localCandidate.ts, source: 'local' };
     }
+  } else if (localCandidate && !best) {
+    best = { prefs: { ...localCandidate.prefs, updatedAtMs: 0 }, ts: 0, source: 'local' };
   }
 
   if (!best) {
@@ -2383,8 +2412,8 @@ export async function loadCloudStudentPrefs(
     return null;
   }
 
-  // Persist chosen record into local cache and backfill/migrate any lagging or legacy remote store
-  const chosen = best.prefs;
+  // Persist chosen record into local cache and backfill/migrate any lagging or poisoned remote store
+  const chosen: StudentCloudPrefs = { ...best.prefs, updatedAtMs: best.ts };
   const effectiveTs = best.ts || Date.now();
   const chosenSig = buildPrefsSignature(chosen);
   const chosenCompactSig = `c:${chosenSig}`;
@@ -2396,15 +2425,17 @@ export async function loadCloudStudentPrefs(
     my_lab_group: chosen.myLabGroup,
     other_group_mode: chosen.otherGroupMode,
     lang: chosen.lang || '',
-    updated_at: effectiveTs,
+    updated_at: best.ts,
   };
   writeStaticJson('student_prefs', prefsMap);
 
   const fbNeedsBackfill =
-    !fbCandidate ||
-    fbCandidate.isLegacy ||
-    best.source === 'pending' ||
-    (fbCandidate.ts < effectiveTs && buildPrefsSignature(fbCandidate.prefs) !== chosenSig);
+    best.ts > 0 &&
+    (!fbCandidate ||
+      fbCandidate.isLegacy ||
+      fbCandidate.poisoned ||
+      best.source === 'pending' ||
+      (fbCandidate.ts < effectiveTs && buildPrefsSignature(fbCandidate.prefs) !== chosenSig));
 
   if (fbNeedsBackfill && !isFirebaseWriteQuotaExceeded()) {
     void saveFirebaseStudentPrefs(cleanKey, {

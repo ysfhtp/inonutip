@@ -101,9 +101,9 @@ self.addEventListener('push', function (event) {
     ? data.sentAtMs
     : Date.now();
 
-  // No large side logo/icon image — show clean text notification with status bar monochrome badge only
   var richOptions = {
     body: body,
+    icon: './pwa-192x192.png',
     badge: './push-badge-96.png',
     tag: tag,
     renotify: true,
@@ -118,6 +118,7 @@ self.addEventListener('push', function (event) {
 
   var minimalOptions = {
     body: body,
+    icon: './pwa-192x192.png',
     badge: './push-badge-96.png',
     tag: tag,
     data: { url: safeUrl, category: category },

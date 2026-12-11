@@ -8348,6 +8348,12 @@ export function initInonuApp() {
     }
   }
 
+  function sanitizeStudentPrefsTs(rawTs) {
+    const n = Number(rawTs) || 0;
+    if (!Number.isFinite(n) || n <= 1) return 0;
+    return n > Date.now() + 5 * 60 * 1000 ? 0 : Math.floor(n);
+  }
+
   function applySyncedCloudPrefs(expectedHash, cloudPrefs) {
     if (!expectedHash || !cloudPrefs || typeof cloudPrefs !== 'object') return false;
     const curSession = getActiveAuthSession();
@@ -8356,7 +8362,17 @@ export function initInonuApp() {
     const nextLab = typeof cloudPrefs.myLabGroup === 'string' ? cloudPrefs.myLabGroup : '';
     const nextMode = cloudPrefs.otherGroupMode === 'hide' ? 'hide' : 'dim';
     const nextLang = cloudPrefs.lang === 'tr' || cloudPrefs.lang === 'en' ? cloudPrefs.lang : '';
-    const incomingTs = Number(cloudPrefs.updatedAtMs) || Date.now();
+    const incomingTs = sanitizeStudentPrefsTs(cloudPrefs.updatedAtMs);
+    const localPrefs = getStudentPrefs(expectedHash);
+    const localTs = sanitizeStudentPrefsTs(localPrefs && localPrefs.updatedAtMs);
+
+    // Never let a stale or poisoned (future-clock / ts=0) cloud snapshot wipe newer local group/lab selections
+    if ((localTs > 0 && incomingTs < localTs) || (incomingTs === 0 && hasNonEmptyGroupOrDisplayPrefs())) {
+      saveCurrentStudentPrefs(true);
+      return false;
+    }
+
+    const effectiveTs = incomingTs || Date.now();
     const changed =
       state.myMbuGroup !== nextMbu ||
       state.myLabGroup !== nextLab ||
@@ -8367,7 +8383,7 @@ export function initInonuApp() {
       myLabGroup: nextLab,
       otherGroupMode: nextMode,
       lang: nextLang || state.lang,
-      updatedAtMs: incomingTs
+      updatedAtMs: effectiveTs
     });
     if (!changed) return false;
     state.myMbuGroup = nextMbu;
@@ -14584,6 +14600,7 @@ export function initInonuApp() {
 
           let cloudPromise = null;
           let resolvedCloudPrefs = undefined;
+          let loginCloudApplied = false;
           if (cloudKey && typeof api.loadCloudStudentPrefs === 'function') {
             cloudPromise = api.loadCloudStudentPrefs(match.hash, cloudKey, { force: true }).catch(() => undefined);
             try {
@@ -14592,24 +14609,32 @@ export function initInonuApp() {
                 new Promise((resolve) => setTimeout(() => resolve(undefined), 3000))
               ]);
               if (resolvedCloudPrefs && typeof resolvedCloudPrefs === 'object') {
-                state.myMbuGroup = typeof resolvedCloudPrefs.myMbuGroup === 'string'
-                  ? resolvedCloudPrefs.myMbuGroup
-                  : (match.group || '');
-                state.myLabGroup = typeof resolvedCloudPrefs.myLabGroup === 'string'
-                  ? resolvedCloudPrefs.myLabGroup
-                  : (typeof match.labGroup === 'string' ? match.labGroup : '');
-                state.otherGroupMode = resolvedCloudPrefs.otherGroupMode === 'hide' ? 'hide' : 'dim';
-                if (resolvedCloudPrefs.lang === 'tr' || resolvedCloudPrefs.lang === 'en') {
-                  state.lang = resolvedCloudPrefs.lang;
-                  saveStore('lang', state.lang);
+                const localTs = sanitizeStudentPrefsTs(localPrefs && localPrefs.updatedAtMs);
+                const cloudTs = sanitizeStudentPrefsTs(resolvedCloudPrefs.updatedAtMs);
+                const cloudBeatsLocal =
+                  (cloudTs > 0 && cloudTs >= localTs) ||
+                  (localTs === 0 && (!state.myLabGroup || Boolean(resolvedCloudPrefs.myLabGroup)));
+                if (cloudBeatsLocal) {
+                  loginCloudApplied = true;
+                  state.myMbuGroup = typeof resolvedCloudPrefs.myMbuGroup === 'string'
+                    ? resolvedCloudPrefs.myMbuGroup
+                    : (match.group || '');
+                  state.myLabGroup = typeof resolvedCloudPrefs.myLabGroup === 'string'
+                    ? resolvedCloudPrefs.myLabGroup
+                    : (typeof match.labGroup === 'string' ? match.labGroup : '');
+                  state.otherGroupMode = resolvedCloudPrefs.otherGroupMode === 'hide' ? 'hide' : 'dim';
+                  if (resolvedCloudPrefs.lang === 'tr' || resolvedCloudPrefs.lang === 'en') {
+                    state.lang = resolvedCloudPrefs.lang;
+                    saveStore('lang', state.lang);
+                  }
+                  saveLocalStudentPrefs(match.hash, {
+                    myMbuGroup: state.myMbuGroup,
+                    myLabGroup: state.myLabGroup,
+                    otherGroupMode: state.otherGroupMode,
+                    lang: state.lang,
+                    updatedAtMs: cloudTs || Date.now()
+                  });
                 }
-                saveLocalStudentPrefs(match.hash, {
-                  myMbuGroup: state.myMbuGroup,
-                  myLabGroup: state.myLabGroup,
-                  otherGroupMode: state.otherGroupMode,
-                  lang: state.lang,
-                  updatedAtMs: Number(resolvedCloudPrefs.updatedAtMs) || Date.now()
-                });
               }
             } catch (err) {}
           }
@@ -14645,7 +14670,7 @@ export function initInonuApp() {
           (window as any).__INONU_ADMIN_SECURITY__?.syncAllUI?.();
           cloudStartupSyncDoneForHash = match.hash;
 
-          if (resolvedCloudPrefs === null) {
+          if (resolvedCloudPrefs === null || (resolvedCloudPrefs && !loginCloudApplied)) {
             if (hasNonEmptyGroupOrDisplayPrefs()) {
               saveCurrentStudentPrefs(true);
             }
@@ -18101,8 +18126,18 @@ export function initInonuApp() {
           state.lang = match.prog;
           saveStore('lang', state.lang);
         }
-        state.myMbuGroup = match.group || state.myMbuGroup || '';
+        const bridgeLocalPrefs = getStudentPrefs(match.hash);
+        const hasBridgeLocalMbu = Object.prototype.hasOwnProperty.call(bridgeLocalPrefs, 'myMbuGroup');
+        state.myMbuGroup = hasBridgeLocalMbu && typeof bridgeLocalPrefs.myMbuGroup === 'string'
+          ? bridgeLocalPrefs.myMbuGroup
+          : (match.group || state.myMbuGroup || '');
+        state.myLabGroup = typeof bridgeLocalPrefs.myLabGroup === 'string'
+          ? bridgeLocalPrefs.myLabGroup
+          : (typeof match.labGroup === 'string' ? match.labGroup : (state.myLabGroup || ''));
+        state.otherGroupMode = bridgeLocalPrefs.otherGroupMode === 'hide' ? 'hide' : (state.otherGroupMode === 'hide' ? 'hide' : 'dim');
         saveStore('myMbuGroup', state.myMbuGroup);
+        saveStore('myLabGroup', state.myLabGroup);
+        saveStore('otherGroupMode', state.otherGroupMode);
         saveStore('authSession', {
           hash: match.hash,
           cloudKey,
@@ -18129,10 +18164,11 @@ export function initInonuApp() {
           storeAdminPasswordCredential(adminPassword);
         }
         (window as any).__INONU_ADMIN_SECURITY__?.syncAllUI?.();
-        cloudStartupSyncDoneForHash = match.hash;
+        cloudStartupSyncDoneForHash = '';
         syncSiteAccessGateUI();
         syncActiveStudentAccountWatch();
         syncStudentPrefsCloudSubscription();
+        void syncActiveStudentCloudPrefs(true);
         refreshAllVisibleTabsAfterAuthChange();
         void refreshDailyAnnouncements(true);
         void refreshLessonMaterials(true);
