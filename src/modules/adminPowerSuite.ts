@@ -1381,10 +1381,10 @@ export function initAdminPowerSuiteUI(): void {
         <div class="flex items-start justify-between gap-2">
           <div class="min-w-0">
             <span class="block text-[10px] font-bold uppercase tracking-wider analytics-accent-text">Cihaz Konumu &amp; Google Haritalar</span>
-            <h4 id="analyticsMapModalTitle" class="text-sm sm:text-base font-extrabold text-white truncate mt-0.5">Konum</h4>
-            <p id="analyticsMapModalSub" class="text-[11px] text-slate-400 truncate mt-0.5"></p>
+            <h4 id="analyticsMapModalTitle" class="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white truncate mt-0.5">Konum</h4>
+            <p id="analyticsMapModalSub" class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5"></p>
           </div>
-          <button id="btnCloseAnalyticsMapModal" type="button" class="ios-press ios-pill-control w-8 h-8 rounded-full flex items-center justify-center text-slate-300 shrink-0" aria-label="Kapat">
+          <button id="btnCloseAnalyticsMapModal" type="button" class="ios-press ios-pill-control w-8 h-8 rounded-full flex items-center justify-center text-slate-600 dark:text-slate-300 shrink-0" aria-label="Kapat">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
           </button>
         </div>
@@ -1393,17 +1393,17 @@ export function initAdminPowerSuiteUI(): void {
 
         <div id="analyticsMapZoomBar" class="flex items-center justify-between gap-2 flex-wrap">
           <div class="flex items-center gap-1.5">
-            <button type="button" data-map-zoom="near" class="ios-press analytics-zoom-btn px-2.5 py-1 rounded-full ios-pill-control text-[11px] font-bold text-slate-200">Yakın</button>
-            <button type="button" data-map-zoom="city" class="ios-press analytics-zoom-btn px-2.5 py-1 rounded-full ios-pill-control text-[11px] font-bold text-slate-200">Şehir</button>
-            <button type="button" data-map-zoom="region" class="ios-press analytics-zoom-btn px-2.5 py-1 rounded-full ios-pill-control text-[11px] font-bold text-slate-200">Bölge</button>
+            <button type="button" data-map-zoom="near" class="ios-press analytics-zoom-btn px-2.5 py-1 rounded-full ios-pill-control text-[11px] font-bold text-slate-700 dark:text-slate-200">Yakın</button>
+            <button type="button" data-map-zoom="city" class="ios-press analytics-zoom-btn px-2.5 py-1 rounded-full ios-pill-control text-[11px] font-bold text-slate-700 dark:text-slate-200">Şehir</button>
+            <button type="button" data-map-zoom="region" class="ios-press analytics-zoom-btn px-2.5 py-1 rounded-full ios-pill-control text-[11px] font-bold text-slate-700 dark:text-slate-200">Bölge</button>
           </div>
-          <span id="analyticsMapCoordsText" class="text-[10.5px] font-mono text-slate-400 tabular-nums"></span>
+          <span id="analyticsMapCoordsText" class="text-[10.5px] font-mono text-slate-500 dark:text-slate-400 tabular-nums"></span>
         </div>
 
         <div id="analyticsMapFrameWrap" class="rounded-2xl overflow-hidden h-[280px]"></div>
 
         <div class="flex items-center justify-between gap-2 flex-wrap pt-1">
-          <span class="text-[10.5px] text-slate-400">IP tabanlı yaklaşık konumdur (GPS verisi değildir).</span>
+          <span class="text-[10.5px] text-slate-500 dark:text-slate-400">IP tabanlı yaklaşık konumdur (GPS verisi değildir).</span>
           <div id="analyticsMapExternalLinks" class="flex items-center gap-2 shrink-0"></div>
         </div>
       </div>
@@ -1952,8 +1952,7 @@ export function initAdminPowerSuiteUI(): void {
         }
         if (isBlocked) statusPills.push(`<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-400">Engelli</span>`);
 
-        const detailHtml = isExpanded
-          ? `
+        const buildDetailInnerHtml = () => `
             <div class="mt-2.5 pt-2.5 border-t border-slate-200/60 dark:border-slate-800/80 space-y-2.5 text-[11px] text-slate-600 dark:text-slate-300">
               <div class="rounded-xl ios-pill-control px-3 py-2 space-y-1">
                 <div class="flex items-center justify-between gap-2">
@@ -2040,8 +2039,13 @@ export function initAdminPowerSuiteUI(): void {
                   : ''
               }
             </div>
-          `
-          : '';
+          `;
+
+        const detailHtml = `
+          <div class="analytics-session-detail-wrap ${isExpanded ? 'is-expanded' : ''}" data-session-detail-wrap="${escapeHtml(v.id)}" aria-hidden="${isExpanded ? 'false' : 'true'}">
+            <div class="analytics-session-detail-inner">${buildDetailInnerHtml()}</div>
+          </div>
+        `;
 
         const statusRightText = isLive
           ? v.inBackground
@@ -2082,7 +2086,10 @@ export function initAdminPowerSuiteUI(): void {
             </div>
 
             <div class="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/45 dark:border-slate-800/60">
-              <button type="button" data-session-toggle-detail="${escapeHtml(v.id)}" class="ios-press px-2.5 py-1 rounded-full ios-pill-control text-[10.5px] font-bold text-slate-700 dark:text-slate-200">${isExpanded ? 'Gizle' : 'Detaylar'}</button>
+              <button type="button" data-session-toggle-detail="${escapeHtml(v.id)}" aria-expanded="${isExpanded ? 'true' : 'false'}" class="ios-press inline-flex items-center gap-1 px-2.5 py-1 rounded-full ios-pill-control text-[10.5px] font-bold text-slate-700 dark:text-slate-200">
+                <span data-session-toggle-label>${isExpanded ? 'Gizle' : 'Detaylar'}</span>
+                <svg class="w-3 h-3 analytics-chevron shrink-0" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+              </button>
               <div class="flex items-center gap-1.5 shrink-0">
                 ${
                   !isSelf
@@ -2379,10 +2386,21 @@ export function initAdminPowerSuiteUI(): void {
     if (toggleBtn) {
       const id = toggleBtn.dataset.sessionToggleDetail || '';
       if (id) {
-        if (expandedSessionDetails.has(id)) expandedSessionDetails.delete(id);
-        else expandedSessionDetails.add(id);
+        const nextOpen = !expandedSessionDetails.has(id);
+        if (nextOpen) expandedSessionDetails.add(id);
+        else expandedSessionDetails.delete(id);
         getBridge()?.triggerHaptic('selection');
-        if (latestAnalyticsSummary) renderAnalyticsPane(latestAnalyticsSummary);
+        const cardEl = document.getElementById(`analyticsCard_${id}`);
+        const detailWrap = cardEl?.querySelector<HTMLElement>('.analytics-session-detail-wrap');
+        if (detailWrap) {
+          detailWrap.classList.toggle('is-expanded', nextOpen);
+          detailWrap.setAttribute('aria-hidden', nextOpen ? 'false' : 'true');
+          toggleBtn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+          const lbl = toggleBtn.querySelector<HTMLElement>('[data-session-toggle-label]');
+          if (lbl) lbl.textContent = nextOpen ? 'Gizle' : 'Detaylar';
+        } else if (latestAnalyticsSummary) {
+          renderAnalyticsPane(latestAnalyticsSummary);
+        }
       }
       return;
     }

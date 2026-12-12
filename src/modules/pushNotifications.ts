@@ -764,7 +764,7 @@ export function initPushNotifications(): void {
     overlay.setAttribute('role', 'dialog');
     overlay.setAttribute('aria-modal', 'true');
     overlay.className =
-      'fixed inset-0 z-[65] bg-black/35 backdrop-blur-sm ios-safe-modal flex items-end sm:items-center justify-center p-3.5 sm:p-4 opacity-0 transition-opacity duration-200';
+      'fixed inset-0 z-[65] bg-black/35 backdrop-blur-sm ios-safe-modal flex items-end sm:items-center justify-center p-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom,0px))] sm:p-4 opacity-0 transition-opacity duration-200';
 
     const titleText = iosBrowser
       ? en
@@ -790,7 +790,7 @@ export function initPushNotifications(): void {
     const rejectLabel = en ? 'No Thanks' : 'İstemiyorum';
 
     overlay.innerHTML = `
-      <div id="webPushPromptCard" class="ios-glass rounded-3xl max-w-sm w-full p-4 sm:p-5 space-y-3.5 shadow-2xl border border-blue-500/20 transform scale-95 translate-y-2 transition-all duration-200">
+      <div id="webPushPromptCard" class="ios-glass rounded-3xl max-w-sm w-full p-4 sm:p-5 space-y-3.5 shadow-2xl transform scale-95 translate-y-2 transition-transform transition-opacity duration-200">
         <div class="flex items-start justify-between gap-3">
           <div class="flex items-center gap-3 min-w-0">
             <span class="w-10 h-10 rounded-2xl vibrant-icon-badge vibrant-tone-blue shrink-0 flex items-center justify-center">
@@ -811,6 +811,7 @@ export function initPushNotifications(): void {
     `;
 
     document.body.appendChild(overlay);
+    getBridge()?.syncModalScrollLock();
     window.requestAnimationFrame(() => {
       overlay.classList.remove('opacity-0');
       const card = overlay.querySelector<HTMLElement>('#webPushPromptCard');
@@ -820,6 +821,7 @@ export function initPushNotifications(): void {
     const rejectForever = () => {
       markPromptPermanentlyRejected();
       removePromptPopup();
+      window.setTimeout(() => getBridge()?.syncModalScrollLock(), 220);
     };
 
     overlay.querySelector('#btnWebPushPromptClose')?.addEventListener('click', rejectForever);

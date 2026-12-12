@@ -4,7 +4,7 @@
   --ui-radius-row: 1rem;
   --ui-radius-pill: 9999px;
 }
-button:not(.nav-tab-btn), a, summary, [role="button"] {
+button:not(.nav-tab-btn), a, summary, label, input, select, textarea, [role="button"] {
   touch-action: manipulation;
 }
 html {
@@ -28,7 +28,7 @@ html.modal-open {
 body {
   font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'Inter', system-ui, sans-serif;
   background-color: transparent;
-  color: #0f172a;
+  color: #141c2c;
   min-height: 100vh;
   min-height: -webkit-fill-available;
   min-height: 100dvh;
@@ -84,9 +84,6 @@ main > section,
 }
 #appHeader {
   isolation: isolate;
-  transform: translate3d(0, 0, 0);
-  -webkit-backface-visibility: hidden;
-  backface-visibility: hidden;
 }
 
 /* Keep bottom dock rock-solid (no dimming/jumping) when a modal/sheet is active unless keyboard hides it */
@@ -753,13 +750,13 @@ html.dark {
   --glass-card-border: rgba(255, 255, 255, 0.62);
   --glass-card-filter: saturate(225%) blur(18px);
   --glass-chrome-bg: rgba(255, 255, 255, 0.34);
-  --glass-header-bg: rgba(246, 249, 255, 0.36);
+  --glass-header-bg: rgba(246, 249, 255, 0.44);
   --glass-chrome-filter: saturate(185%) blur(18px);
   --glass-sheet-bg: rgba(255, 255, 255, 0.40);
   --glass-sheet-filter: saturate(190%) blur(14px);
   --glass-pill-bg: rgba(255, 255, 255, 0.32);
   --glass-sub-bg: rgba(255, 255, 255, 0.26);
-  --glass-header-alpha: 0.36;
+  --glass-header-alpha: 0.44;
   --glass-header-blur: 18px;
 }
 html.dark[data-glass-density="ultra"] {
@@ -767,13 +764,13 @@ html.dark[data-glass-density="ultra"] {
   --glass-card-border: rgba(255, 255, 255, 0.14);
   --glass-card-filter: saturate(200%) blur(18px);
   --glass-chrome-bg: rgba(8, 8, 11, 0.40);
-  --glass-header-bg: rgba(7, 7, 10, 0.36);
+  --glass-header-bg: rgba(7, 7, 10, 0.44);
   --glass-chrome-filter: saturate(155%) blur(18px);
   --glass-sheet-bg: rgba(8, 8, 11, 0.30);
   --glass-sheet-filter: saturate(185%) blur(14px);
   --glass-pill-bg: rgba(255, 255, 255, 0.06);
   --glass-sub-bg: rgba(255, 255, 255, 0.04);
-  --glass-header-alpha: 0.38;
+  --glass-header-alpha: 0.44;
   --glass-header-blur: 18px;
 }
 
@@ -815,27 +812,6 @@ html.dark[data-glass-density="frosted"] {
   border: 1px solid var(--glass-card-border);
   box-shadow: var(--glass-card-shadow);
 }
-#appMain .ios-glass {
-  transform: translate3d(0, 0, 0);
-  -webkit-backface-visibility: hidden;
-  backface-visibility: hidden;
-}
-.ios-glass::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: radial-gradient(circle 180px at var(--spec-x, 50%) var(--spec-y, 50%), rgba(255, 255, 255, 0.16), transparent 70%);
-  opacity: 0;
-  transition: opacity 0.25s ease;
-  z-index: 2;
-}
-.ios-glass.is-specular-active::before {
-  opacity: 0;
-}
-.dark .ios-glass::before {
-  background: radial-gradient(circle 200px at var(--spec-x, 50%) var(--spec-y, 50%), rgba(255, 255, 255, 0.08), transparent 70%);
-}
 .dark .ios-glass {
   background: var(--glass-card-bg);
   -webkit-backdrop-filter: var(--glass-card-filter);
@@ -844,21 +820,38 @@ html.dark[data-glass-density="frosted"] {
   box-shadow: var(--glass-card-shadow);
 }
 
-/* Smooth Scroll-Driven Top Bar (0px -> 40px continuous interpolation via --header-scroll-p) */
+/* Rock-solid Liquid Glass Scroll-Driven Top Bar (no sticky+transform tile eviction) */
 .ios-glass-bar {
   --header-scroll-p: 0;
-  background: rgba(246, 249, 255, calc(var(--header-scroll-p, 0) * var(--glass-header-alpha, 0.58)));
-  -webkit-backdrop-filter: saturate(calc(100% + var(--header-scroll-p, 0) * var(--glass-header-sat, 55%))) blur(calc(var(--header-scroll-p, 0) * var(--glass-header-blur, 26px)));
-  backdrop-filter: saturate(calc(100% + var(--header-scroll-p, 0) * var(--glass-header-sat, 55%))) blur(calc(var(--header-scroll-p, 0) * var(--glass-header-blur, 26px)));
-  border-bottom: 1px solid rgba(255, 255, 255, calc(var(--header-scroll-p, 0) * 0.72));
-  box-shadow: 0 6px 20px -10px rgba(15, 23, 42, calc(var(--header-scroll-p, 0) * 0.11));
+  background: transparent;
+  border-bottom: 1px solid transparent;
+  box-shadow: none;
 }
-.dark .ios-glass-bar {
-  background: rgba(7, 7, 10, calc(var(--header-scroll-p, 0) * var(--glass-header-alpha, 0.60)));
-  -webkit-backdrop-filter: saturate(calc(100% + var(--header-scroll-p, 0) * var(--glass-header-sat, 35%))) blur(calc(var(--header-scroll-p, 0) * var(--glass-header-blur, 26px)));
-  backdrop-filter: saturate(calc(100% + var(--header-scroll-p, 0) * var(--glass-header-sat, 35%))) blur(calc(var(--header-scroll-p, 0) * var(--glass-header-blur, 26px)));
-  border-bottom: 1px solid rgba(255, 255, 255, calc(var(--header-scroll-p, 0) * 0.14));
-  box-shadow: 0 8px 24px -10px rgba(0, 0, 0, calc(var(--header-scroll-p, 0) * 0.48));
+.ios-glass-bar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: var(--header-scroll-p, 0);
+  background: var(--glass-header-bg, rgba(246, 249, 255, 0.58));
+  -webkit-backdrop-filter: var(--glass-chrome-filter);
+  backdrop-filter: var(--glass-chrome-filter);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow: 0 6px 20px -10px rgba(15, 23, 42, 0.11);
+}
+.dark .ios-glass-bar::before {
+  background: var(--glass-header-bg, rgba(7, 7, 10, 0.6));
+  border-bottom-color: rgba(255, 255, 255, 0.14);
+  box-shadow: 0 8px 24px -10px rgba(0, 0, 0, 0.48);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .ios-glass-bar::before {
+    background: rgba(246, 249, 255, 0.94);
+  }
+  .dark .ios-glass-bar::before {
+    background: rgba(7, 7, 10, 0.94);
+  }
 }
 
 /* PWA Install Button Visibility Control (Auto-hidden when installed or in standalone mode) */
@@ -1008,13 +1001,22 @@ html.modal-open #appNav #dockContainer {
   background: transparent !important;
 }
 
-/* All inactive tabs strictly share the exact same muted tone (#8e8e93) with zero whitish tint on touch, drag, focus or hover */
+/* All inactive tabs strictly share a clean uniform muted tone with zero whitish tint on touch, drag, focus or hover */
 .nav-tab-btn:not(.is-active),
 .nav-tab-btn:not(.is-active):hover,
 .nav-tab-btn:not(.is-active):focus,
 .nav-tab-btn:not(.is-active):focus-visible,
 .nav-tab-btn:not(.is-active):focus-within,
-.nav-tab-btn:not(.is-active):active,
+.nav-tab-btn:not(.is-active):active {
+  color: #64748b !important;
+  opacity: 1 !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+  outline: none !important;
+  text-shadow: none !important;
+  filter: none !important;
+}
 .dark .nav-tab-btn:not(.is-active),
 .dark .nav-tab-btn:not(.is-active):hover,
 .dark .nav-tab-btn:not(.is-active):focus,
@@ -4224,12 +4226,18 @@ html[data-card-density="compact"] .weekly-compact-slot {
   justify-content: center;
   padding: 6px 14px;
   border-radius: 9999px;
-  background: #000000;
+  background: rgba(20, 26, 40, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   color: #ffffff;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 10px 28px -6px rgba(15, 23, 42, 0.32);
   opacity: 0;
   pointer-events: none;
   transition: transform 0.45s cubic-bezier(0.175, 0.885, 0.32, 1.275), opacity 0.3s ease;
+}
+.dark .ios-dynamic-island {
+  background: #0b0e16;
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.55);
 }
 .ios-dynamic-island.is-active {
   will-change: transform, opacity;
@@ -4621,7 +4629,7 @@ html.dark summary:focus-visible {
 }
 
 /* ==================== GLOBAL SITE-THEMED CHECKBOXES (MATCHING THEME PALETTE CHECKMARK) ==================== */
-input[type="checkbox"]:not(.sr-only) {
+input[type="checkbox"]:not(.sr-only):not(.ios-haptic-native-switch) {
   -webkit-appearance: none;
   appearance: none;
   position: relative;
@@ -4646,13 +4654,13 @@ input[type="checkbox"]:not(.sr-only) {
     transform 0.14s ease;
 }
 
-.dark input[type="checkbox"]:not(.sr-only) {
+.dark input[type="checkbox"]:not(.sr-only):not(.ios-haptic-native-switch) {
   border-color: rgba(148, 163, 184, 0.38);
   background: transparent;
   box-shadow: none;
 }
 
-input[type="checkbox"]:not(.sr-only)::after {
+input[type="checkbox"]:not(.sr-only):not(.ios-haptic-native-switch)::after {
   content: "";
   width: 5px;
   height: 9px;
@@ -4666,36 +4674,134 @@ input[type="checkbox"]:not(.sr-only)::after {
     opacity 0.12s ease;
 }
 
-input[type="checkbox"]:not(.sr-only):checked {
+input[type="checkbox"]:not(.sr-only):not(.ios-haptic-native-switch):checked {
   border-color: transparent;
   background-color: var(--palette-accent, #2563eb);
   box-shadow: none;
 }
 
-input[type="checkbox"]:not(.sr-only):checked::after {
+input[type="checkbox"]:not(.sr-only):not(.ios-haptic-native-switch):checked::after {
   opacity: 1;
   transform: rotate(45deg) scale(1);
 }
 
-input[type="checkbox"]:not(.sr-only).text-rose-600:checked,
-input[type="checkbox"]:not(.sr-only).inonu-checkbox-rose:checked {
+input[type="checkbox"]:not(.sr-only):not(.ios-haptic-native-switch).text-rose-600:checked,
+input[type="checkbox"]:not(.sr-only):not(.ios-haptic-native-switch).inonu-checkbox-rose:checked {
   border-color: transparent;
   background-color: #e11d48;
   box-shadow: none;
 }
 
-input[type="checkbox"]:not(.sr-only):active {
+input[type="checkbox"]:not(.sr-only):not(.ios-haptic-native-switch):active {
   transform: scale(0.92);
 }
 
-input[type="checkbox"]:not(.sr-only):focus-visible {
+input[type="checkbox"]:not(.sr-only):not(.ios-haptic-native-switch):focus-visible {
   outline: none;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.25);
   box-shadow: 0 0 0 3px color-mix(in oklab, var(--palette-accent, #2563eb) 25%, transparent);
 }
 
-input[type="checkbox"]:not(.sr-only):disabled {
+input[type="checkbox"]:not(.sr-only):not(.ios-haptic-native-switch):disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
 
+/* ==================== CROSS-DEVICE NATIVE SELECT & PERFORMANCE OPTIMIZATIONS ==================== */
+select option,
+select optgroup {
+  background-color: #ffffff;
+  color: #0f172a;
+}
+.dark select option,
+.dark select optgroup {
+  background-color: #0f172a;
+  color: #f1f5f9;
+}
+
+/* Smooth scrolling & GPU containment on long lists (350+ students, weekly schedule, sessions) */
+#adminStudentsList > div,
+#analyticsVisitorsList > div,
+#weeklyDaysContainer > .ios-glass,
+#searchResultsContainer > .ios-glass {
+  contain: layout style;
+}
+
+@supports (content-visibility: auto) {
+  #adminStudentsList > div,
+  #analyticsVisitorsList > div {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 118px;
+  }
+}
+
+/* Mobile GPU blur budget: preserves rich liquid glass shine & blur while staying smooth on phones */
+@media (max-width: 768px) {
+  :root,
+  html.dark {
+    --glass-card-filter: saturate(165%) blur(16px);
+    --glass-chrome-filter: saturate(155%) blur(18px);
+    --glass-sheet-filter: saturate(165%) blur(14px);
+    --glass-backdrop-filter: saturate(135%) blur(10px);
+  }
+  :root[data-glass-density="ultra"],
+  html.dark[data-glass-density="ultra"] {
+    --glass-card-filter: saturate(190%) blur(14px);
+    --glass-chrome-filter: saturate(170%) blur(16px);
+    --glass-sheet-filter: saturate(175%) blur(12px);
+  }
+  :root[data-glass-density="frosted"],
+  html.dark[data-glass-density="frosted"] {
+    --glass-card-filter: saturate(150%) blur(24px);
+    --glass-chrome-filter: saturate(140%) blur(24px);
+    --glass-sheet-filter: saturate(150%) blur(20px);
+  }
+}
+
+/* ==================== REFINED LIGHT MODE INK CONTRAST (PRESERVES LIQUID GLASS) ==================== */
+html:not(.dark) {
+  --color-slate-900: #141c2c;
+  --color-slate-800: #1e293b;
+  --color-slate-700: #334155;
+  --color-slate-600: #425268;
+  --color-slate-500: #4c5d75;
+  --color-slate-400: #64748b;
+}
+html:not(.dark) .bg-slate-900 {
+  background-color: #1c2538;
+}
+html:not(.dark) .bg-slate-950 {
+  background-color: #151d2e;
+}
+
+/* Adaptive performance tier for constrained / low-memory / low-core mobile GPUs (keeps genuine glass blur!) */
+html.perf-lite,
+html.dark.perf-lite,
+html.perf-lite[data-glass-density="ultra"],
+html.dark.perf-lite[data-glass-density="ultra"],
+html.perf-lite[data-glass-density="frosted"],
+html.dark.perf-lite[data-glass-density="frosted"] {
+  --glass-card-filter: saturate(155%) blur(10px);
+  --glass-chrome-filter: saturate(150%) blur(12px);
+  --glass-sheet-filter: saturate(150%) blur(10px);
+  --glass-backdrop-filter: blur(8px);
+}
+html.perf-lite .ios-ambient-aura,
+html.perf-lite .ambient-parallax-top,
+html.perf-lite .ambient-parallax-bottom {
+  transform: none !important;
+  will-change: auto !important;
+}
+html.perf-lite .ios-floating-dock,
+html.perf-lite #tabIndicatorPill {
+  will-change: auto !important;
+}
+html.perf-lite .ios-scroll-card.is-scroll-pending {
+  opacity: 1 !important;
+  transform: none !important;
+}
+html.perf-lite .quota-bar-sheen::after,
+html.perf-lite .security-pulse-glow {
+  animation: none !important;
+}
 

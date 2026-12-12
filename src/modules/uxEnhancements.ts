@@ -851,7 +851,17 @@ function initTopCenterFloatingPills(): void {
     { modalId: 'adminModal', scrollerId: 'adminModalScrollBody' },
   ];
 
+  const TRACKED_SCROLLER_IDS = new Set(MODAL_SCROLLER_SPECS.map((s) => s.scrollerId));
+
   const syncModalScrollPill = () => {
+    if (!document.documentElement.classList.contains('modal-open')) {
+      if (activeModalScroller || !modalTopBtn.classList.contains('is-hidden')) {
+        activeModalScroller = null;
+        modalTopBtn.classList.add('is-hidden');
+      }
+      return;
+    }
+
     let foundScroller: HTMLElement | null = null;
     let foundTop = 76;
 
@@ -859,14 +869,12 @@ function initTopCenterFloatingPills(): void {
       const mEl = document.getElementById(spec.modalId);
       if (!mEl || mEl.classList.contains('hidden') || mEl.getAttribute('aria-hidden') === 'true') continue;
       const scroller = document.getElementById(spec.scrollerId);
-      if (!scroller) continue;
+      if (!scroller || scroller.scrollTop <= 360) continue;
       const rect = scroller.getBoundingClientRect();
       if (rect.height < 120 || rect.width < 120) continue;
-      if (scroller.scrollTop > 360) {
-        foundScroller = scroller;
-        foundTop = Math.max(18, Math.round(rect.top) + 10);
-        break;
-      }
+      foundScroller = scroller;
+      foundTop = Math.max(18, Math.round(rect.top) + 10);
+      break;
     }
 
     activeModalScroller = foundScroller;
@@ -905,17 +913,34 @@ function initTopCenterFloatingPills(): void {
   });
 
   let scrollRaf = 0;
-  const onAnyScroll = () => {
+  let needMainSync = false;
+  let needModalSync = false;
+  const scheduleScrollSync = (main: boolean, modal: boolean) => {
+    if (main) needMainSync = true;
+    if (modal) needModalSync = true;
     if (scrollRaf) return;
     scrollRaf = requestAnimationFrame(() => {
       scrollRaf = 0;
-      syncMainPills();
-      syncModalScrollPill();
+      const doMain = needMainSync;
+      const doModal = needModalSync;
+      needMainSync = false;
+      needModalSync = false;
+      if (doMain) syncMainPills();
+      if (doModal) syncModalScrollPill();
     });
   };
 
-  window.addEventListener('scroll', onAnyScroll, { passive: true });
-  document.addEventListener('scroll', onAnyScroll, { passive: true, capture: true });
+  window.addEventListener('scroll', () => scheduleScrollSync(true, false), { passive: true });
+  document.addEventListener(
+    'scroll',
+    (e) => {
+      const target = e.target as HTMLElement | null;
+      if (target && target.id && TRACKED_SCROLLER_IDS.has(target.id)) {
+        scheduleScrollSync(false, true);
+      }
+    },
+    { passive: true, capture: true }
+  );
   window.addEventListener('resize', () => {
     syncHeaderOffset();
     syncMainPills();

@@ -607,24 +607,55 @@ export function triggerSpecularSweep(el: HTMLElement | null): void {
 function initLiquidSpecularButtons(): void {
   let holdTimer = 0;
   let activeBtn: HTMLElement | null = null;
+  let activeRect: DOMRect | null = null;
+  let moveRaf = 0;
+  let pendingX = 0;
+  let pendingY = 0;
 
-  const updatePointerVars = (btn: HTMLElement, clientX: number, clientY: number) => {
-    const r = btn.getBoundingClientRect();
-    if (r.width <= 0 || r.height <= 0) return;
-    const px = Math.max(0, Math.min(100, ((clientX - r.left) / r.width) * 100));
-    const py = Math.max(0, Math.min(100, ((clientY - r.top) / r.height) * 100));
+  const isPerfLite = () =>
+    prefersReducedMotion() || document.documentElement.classList.contains('perf-lite');
+
+  const applyPointerVars = (btn: HTMLElement, rect: DOMRect, clientX: number, clientY: number) => {
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const px = Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100));
+    const py = Math.max(0, Math.min(100, ((clientY - rect.top) / rect.height) * 100));
     btn.style.setProperty('--spec-x', `${px.toFixed(1)}%`);
     btn.style.setProperty('--spec-y', `${py.toFixed(1)}%`);
+  };
+
+  const onActiveMove = (e: PointerEvent) => {
+    if (!activeBtn || !activeRect) return;
+    pendingX = e.clientX;
+    pendingY = e.clientY;
+    if (moveRaf) return;
+    moveRaf = requestAnimationFrame(() => {
+      moveRaf = 0;
+      if (activeBtn && activeRect) {
+        applyPointerVars(activeBtn, activeRect, pendingX, pendingY);
+      }
+    });
+  };
+
+  const detachMove = () => {
+    document.removeEventListener('pointermove', onActiveMove);
+    if (moveRaf) {
+      cancelAnimationFrame(moveRaf);
+      moveRaf = 0;
+    }
+    activeRect = null;
   };
 
   document.addEventListener(
     'pointerdown',
     (e) => {
+      if (isPerfLite()) return;
       const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>(SPECULAR_SELECTOR);
       if (!btn) return;
       btn.classList.add('ios-specular-cta', 'is-specular-active');
-      updatePointerVars(btn, e.clientX, e.clientY);
+      activeRect = btn.getBoundingClientRect();
+      applyPointerVars(btn, activeRect, e.clientX, e.clientY);
       activeBtn = btn;
+      document.addEventListener('pointermove', onActiveMove, { passive: true });
       if (holdTimer) window.clearTimeout(holdTimer);
       holdTimer = window.setTimeout(() => {
         if (activeBtn === btn) triggerSpecularSweep(btn);
@@ -633,20 +664,8 @@ function initLiquidSpecularButtons(): void {
     { passive: true }
   );
 
-  document.addEventListener(
-    'pointermove',
-    (e) => {
-      const card = (e.target as HTMLElement | null)?.closest<HTMLElement>('.ios-glass, .spotlight-card, .slot-tilt-card');
-      if (card) {
-        updatePointerVars(card, e.clientX, e.clientY);
-      }
-      if (!activeBtn) return;
-      updatePointerVars(activeBtn, e.clientX, e.clientY);
-    },
-    { passive: true }
-  );
-
   const clearHold = () => {
+    detachMove();
     if (holdTimer) {
       window.clearTimeout(holdTimer);
       holdTimer = 0;
@@ -660,23 +679,34 @@ function initLiquidSpecularButtons(): void {
   };
 
   document.addEventListener('pointerup', clearHold, { passive: true });
-  document.addEventListener('pointercancel', () => {
-    if (holdTimer) {
-      window.clearTimeout(holdTimer);
-      holdTimer = 0;
-    }
-    if (activeBtn) {
-      activeBtn.classList.remove('is-specular-active');
-      activeBtn = null;
-    }
-  }, { passive: true });
+  document.addEventListener(
+    'pointercancel',
+    () => {
+      detachMove();
+      if (holdTimer) {
+        window.clearTimeout(holdTimer);
+        holdTimer = 0;
+      }
+      if (activeBtn) {
+        activeBtn.classList.remove('is-specular-active');
+        activeBtn = null;
+      }
+    },
+    { passive: true }
+  );
 }
 
 /* ==================== 5. SCROLL-DRIVEN CARD PERSPECTIVE CLARITY ==================== */
 let cardRevealObserver: IntersectionObserver | null = null;
 
 export function registerScrollCards(root: ParentNode = document): void {
-  if (prefersReducedMotion() || typeof IntersectionObserver === 'undefined') return;
+  if (
+    prefersReducedMotion() ||
+    document.documentElement.classList.contains('perf-lite') ||
+    typeof IntersectionObserver === 'undefined'
+  ) {
+    return;
+  }
   const revealEl = (el: HTMLElement) => {
     el.classList.remove('is-scroll-pending');
     el.classList.add('is-scroll-visible');
@@ -731,7 +761,7 @@ export function registerScrollCards(root: ParentNode = document): void {
 }
 
 function initScrollCardReveal(): void {
-  if (prefersReducedMotion()) return;
+  if (prefersReducedMotion() || document.documentElement.classList.contains('perf-lite')) return;
   const mainEl = document.getElementById('appMain');
   if (!mainEl) return;
 

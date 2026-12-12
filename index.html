@@ -89,6 +89,19 @@
         if (isStandalone) {
           root.classList.add('is-standalone');
         }
+        var reducedMotion = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+        var coarsePointer = Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+        var devMem = Number(window.navigator && window.navigator.deviceMemory) || 0;
+        var cpuCores = Number(window.navigator && window.navigator.hardwareConcurrency) || 0;
+        var saveData = Boolean(window.navigator && window.navigator.connection && window.navigator.connection.saveData);
+        var isConstrainedDevice =
+          reducedMotion ||
+          saveData ||
+          (devMem > 0 && devMem <= 3) ||
+          (coarsePointer && cpuCores > 0 && cpuCores <= 4);
+        if (isConstrainedDevice) {
+          root.classList.add('perf-lite');
+        }
       } catch (e) {}
     })();
   </script>

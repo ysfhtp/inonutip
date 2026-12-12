@@ -69,6 +69,38 @@ function clearAppBadgeSafe() {
   return Promise.resolve();
 }
 
+function resolveSwAssetUrl(relPath) {
+  try {
+    var base = (self.registration && self.registration.scope) || self.location.href;
+    return new URL(relPath, base).href;
+  } catch {
+    return relPath;
+  }
+}
+
+self.addEventListener('install', function (event) {
+  try {
+    var assets = [
+      resolveSwAssetUrl('push-badge-96.png'),
+      resolveSwAssetUrl('pwa-192x192.png'),
+    ];
+    event.waitUntil(
+      caches
+        .open('inonu-push-assets-v2')
+        .then(function (cache) {
+          return Promise.all(
+            assets.map(function (url) {
+              return cache.add(new Request(url, { cache: 'reload' })).catch(function () {});
+            }),
+          );
+        })
+        .catch(function () {}),
+    );
+  } catch {
+    // ignore cache warm errors
+  }
+});
+
 self.addEventListener('push', function (event) {
   var data = {};
   try {
@@ -101,10 +133,13 @@ self.addEventListener('push', function (event) {
     ? data.sentAtMs
     : Date.now();
 
+  var iconUrl = resolveSwAssetUrl('pwa-192x192.png');
+  var badgeUrl = resolveSwAssetUrl('push-badge-96.png');
+
   var richOptions = {
     body: body,
-    icon: './pwa-192x192.png',
-    badge: './push-badge-96.png',
+    icon: iconUrl,
+    badge: badgeUrl,
     tag: tag,
     renotify: true,
     timestamp: timestamp,
@@ -118,8 +153,8 @@ self.addEventListener('push', function (event) {
 
   var minimalOptions = {
     body: body,
-    icon: './pwa-192x192.png',
-    badge: './push-badge-96.png',
+    icon: iconUrl,
+    badge: badgeUrl,
     tag: tag,
     data: { url: safeUrl, category: category },
   };

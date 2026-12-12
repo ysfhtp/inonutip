@@ -477,31 +477,47 @@ export function initInonuApp() {
   const modalCloseTimers = new WeakMap();
 
   const IS_IOS_HAPTIC_DEVICE = typeof navigator !== 'undefined' && (
-    /iPhone|iPad|iPod/i.test(navigator.userAgent || '') ||
+    /iPhone|iPad|iPod|CriOS|FxiOS|EdgiOS|OPiOS/i.test(navigator.userAgent || '') ||
     (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1)
+  );
+  const IS_TOUCH_DEVICE = typeof window !== 'undefined' && (
+    'ontouchstart' in window || (typeof navigator !== 'undefined' && (navigator.maxTouchPoints || 0) > 0)
   );
 
   let iosHapticInputEl = null;
   let iosHapticLabelEl = null;
+  let iosHapticSecondaryTimer = null;
 
   function ensureIosHapticSwitch() {
-    if (iosHapticLabelEl && document.body && document.body.contains(iosHapticLabelEl)) {
+    if (iosHapticLabelEl && iosHapticInputEl && document.body && document.body.contains(iosHapticLabelEl)) {
       return iosHapticLabelEl;
     }
     if (!document.body) return null;
+    const existingInput = document.getElementById('iosHapticSwitchInput');
+    const existingLabel = document.getElementById('iosHapticSwitchLabel');
+    if (existingInput && existingLabel) {
+      iosHapticInputEl = existingInput;
+      iosHapticLabelEl = existingLabel;
+      return existingLabel;
+    }
+
     const input = document.createElement('input');
     input.type = 'checkbox';
     input.id = 'iosHapticSwitchInput';
+    input.className = 'sr-only ios-haptic-native-switch';
     input.setAttribute('switch', '');
     input.tabIndex = -1;
     input.setAttribute('aria-hidden', 'true');
-    input.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0.001;pointer-events:none;margin:0;padding:0;border:0;z-index:-1;';
+    // Keep native UIKit UISwitch rendering intact (never appearance: none!) so iOS 17.4+ fires real Taptic Engine
+    input.style.cssText =
+      'position:fixed;bottom:0;left:-9999px;width:28px;height:16px;opacity:0.0001;pointer-events:none;margin:0;padding:0;border:0;-webkit-appearance:auto;appearance:auto;';
 
     const label = document.createElement('label');
     label.id = 'iosHapticSwitchLabel';
     label.htmlFor = input.id;
     label.setAttribute('aria-hidden', 'true');
-    label.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0.001;pointer-events:none;margin:0;padding:0;border:0;z-index:-1;';
+    label.style.cssText =
+      'position:fixed;bottom:0;left:-9999px;width:28px;height:16px;opacity:0.0001;pointer-events:none;margin:0;padding:0;border:0;';
 
     document.body.appendChild(input);
     document.body.appendChild(label);
@@ -510,19 +526,45 @@ export function initInonuApp() {
     return label;
   }
 
-  function triggerIosHapticPulse() {
+  // Pre-mount native iOS switch on boot so the VERY FIRST tap triggers Taptic Engine immediately
+  if (IS_IOS_HAPTIC_DEVICE) {
+    if (document.body) {
+      ensureIosHapticSwitch();
+    } else {
+      document.addEventListener('DOMContentLoaded', () => ensureIosHapticSwitch(), { once: true });
+    }
+  }
+
+  function triggerIosHapticPulse(kind = 'light') {
     try {
       const label = ensureIosHapticSwitch();
-      if (label) label.click();
-    } catch (e) {}
+      if (!label) return false;
+      label.click();
+      // Multi-beat feedback for success/error/warning on iOS
+      if (kind === 'success' || kind === 'error' || kind === 'warning') {
+        if (iosHapticSecondaryTimer) clearTimeout(iosHapticSecondaryTimer);
+        iosHapticSecondaryTimer = setTimeout(() => {
+          iosHapticSecondaryTimer = null;
+          try {
+            const lbl2 = ensureIosHapticSwitch();
+            if (lbl2) lbl2.click();
+          } catch {}
+        }, kind === 'error' ? 75 : 65);
+      }
+      return true;
+    } catch (e) {
+      return false;
+    }
   }
 
   let lastHapticAt = 0;
   const HAPTIC_PATTERNS = {
-    tick: 18,
-    light: 24,
-    medium: 36,
-    success: [24, 48, 34],
+    tick: 14,
+    selection: 16,
+    light: 22,
+    medium: 34,
+    warning: [26, 44, 26],
+    success: [20, 44, 32],
     error: [36, 48, 36],
   };
 
@@ -532,6 +574,13 @@ export function initInonuApp() {
     if (!force && now - lastHapticAt < 34) return;
     lastHapticAt = now;
 
+    // On iOS (Safari, iOS PWA, Chrome/Firefox/Edge on iOS), always use native Taptic Engine switch
+    if (IS_IOS_HAPTIC_DEVICE) {
+      triggerIosHapticPulse(kind);
+      return;
+    }
+
+    // Android Chrome, Samsung Internet, Firefox, Edge & Chromium touch devices
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       try {
         const pattern = HAPTIC_PATTERNS[kind] ?? HAPTIC_PATTERNS.light;
@@ -540,13 +589,14 @@ export function initInonuApp() {
       } catch (e) {}
     }
 
-    if (IS_IOS_HAPTIC_DEVICE) {
-      triggerIosHapticPulse();
+    // Fallback for WebKit-based touch devices that support <input switch>
+    if (IS_TOUCH_DEVICE) {
+      triggerIosHapticPulse(kind);
     }
   }
 
   function syncModalScrollLock() {
-    const hasOpenModal = Boolean(document.querySelector('.ios-safe-modal:not(.hidden), .ios-popover-backdrop:not(.hidden), #foodPhotoModal:not(.hidden), #adminModal:not(.hidden), #adminSlotQuickModal:not(.hidden), #adminDateTimeModal:not(.hidden), #studentFeedbackModal.is-open, #pdfArchiveModal.is-open, #pdfViewerModal.is-open, #studyRoomsModal.is-open, #studentSlotContextModal:not(.hidden), #maintenanceGateOverlay:not(.hidden)'));
+    const hasOpenModal = Boolean(document.querySelector('.ios-safe-modal:not(.hidden), .ios-popover-backdrop:not(.hidden), #foodPhotoModal:not(.hidden), #adminModal:not(.hidden), #adminSlotQuickModal:not(.hidden), #adminDateTimeModal:not(.hidden), #adminAnalyticsMapModal:not(.hidden), #webPushPromptModal:not(.hidden), #kvkkModalOverlay:not(.hidden), #studentFeedbackModal.is-open, #pdfArchiveModal.is-open, #pdfViewerModal.is-open, #studyRoomsModal.is-open, #studentSlotContextModal:not(.hidden), #maintenanceGateOverlay:not(.hidden)'));
     document.documentElement.classList.toggle('modal-open', hasOpenModal);
     window.__INONU_IOS__?.syncSheetStackDepth();
   }
@@ -1619,27 +1669,50 @@ export function initInonuApp() {
     }
   }
 
+  let cachedScrollHeight = 0;
+  let cachedScrollHeightAt = 0;
+  let lastHeaderScrollP = -1;
+  let lastAuraScrollPx = -1;
+
   function updateHeaderScrollState() {
     if (scrollRafId !== null) return;
     scrollRafId = requestAnimationFrame(() => {
       scrollRafId = null;
+      // READ PHASE FIRST (prevents forced synchronous layout reflow during scroll)
       const y = Math.max(0, window.scrollY || document.documentElement.scrollTop || 0);
+      const isModalOpen = document.documentElement.classList.contains('modal-open');
+      const isPerfLite = document.documentElement.classList.contains('perf-lite');
+      const now = Date.now();
+      if (!cachedScrollHeight || now - cachedScrollHeightAt > 450) {
+        cachedScrollHeight = document.documentElement.scrollHeight;
+        cachedScrollHeightAt = now;
+      }
+      const maxScroll = Math.max(0, cachedScrollHeight - window.innerHeight);
+
+      // WRITE PHASE
       const headerEl = document.getElementById('appHeader');
       if (headerEl) {
-        const p = Math.max(0, Math.min(1, y / 40));
-        headerEl.style.setProperty('--header-scroll-p', p.toFixed(3));
+        const p = Math.round(Math.max(0, Math.min(1, y / 40)) * 50) / 50;
+        if (p !== lastHeaderScrollP) {
+          lastHeaderScrollP = p;
+          headerEl.style.setProperty('--header-scroll-p', p.toFixed(2));
+        }
         headerEl.classList.toggle('is-scrolled', y > 8);
       }
-      const auraEl = document.getElementById('ambientAura');
-      if (auraEl) {
-        auraEl.style.setProperty('--amb-scroll-px', `${Math.min(1000, y).toFixed(1)}px`);
+      if (!isPerfLite) {
+        const auraPx = Math.round(Math.min(1000, y));
+        if (auraPx !== lastAuraScrollPx) {
+          lastAuraScrollPx = auraPx;
+          const auraEl = document.getElementById('ambientAura');
+          if (auraEl) {
+            auraEl.style.setProperty('--amb-scroll-px', `${auraPx}px`);
+          }
+        }
       }
 
       // iOS Instagram-style bottom dock compaction on downward scroll
       const dy = y - lastDockScrollY;
       lastDockScrollY = y;
-      const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-      const isModalOpen = document.documentElement.classList.contains('modal-open');
       if (isModalOpen || maxScroll < 140 || y <= 40) {
         dockScrollDelta = 0;
         setDockCompactState(false);
