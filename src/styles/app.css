@@ -4719,10 +4719,12 @@ select optgroup {
   color: #f1f5f9;
 }
 
-/* Smooth scrolling & GPU containment on long lists (350+ students, weekly schedule, sessions) */
+/* Smooth scrolling & GPU containment on long lists (skips off-screen glass blur rasterization with zero visual change) */
 #adminStudentsList > div,
 #analyticsVisitorsList > div,
+#dailySlotsContainer > .ios-glass,
 #weeklyDaysContainer > .ios-glass,
+#examsListContainer > .ios-glass,
 #searchResultsContainer > .ios-glass {
   contain: layout style;
 }
@@ -4732,6 +4734,22 @@ select optgroup {
   #analyticsVisitorsList > div {
     content-visibility: auto;
     contain-intrinsic-size: auto 118px;
+  }
+  #dailySlotsContainer > .ios-glass {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 116px;
+  }
+  #weeklyDaysContainer > .ios-glass {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 340px;
+  }
+  #examsListContainer > .ios-glass {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 96px;
+  }
+  #searchResultsContainer > .ios-glass {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 108px;
   }
 }
 

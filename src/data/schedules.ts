@@ -42,25 +42,16 @@ async function fetchJsonWithCache(lang: 'tr' | 'en'): Promise<ScheduleDayData[]>
     if (resp.ok) {
       const data = await resp.json();
       if (Array.isArray(data) && data.length > 0) {
-        if ('caches' in window) {
-          try {
-            const cache = await caches.open('inonu-schedules-v1');
-            void cache.put(url, new Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json' } }));
-          } catch {
-            // ignore CacheStorage quota errors
-          }
-        }
         return data as ScheduleDayData[];
       }
     }
   } catch {
-    // Fallback to CacheStorage or localStorage
+    // Fallback to CacheStorage (Workbox inonu-schedules-json-cache) or localStorage
   }
 
   if (typeof window !== 'undefined' && 'caches' in window) {
     try {
-      const cache = await caches.open('inonu-schedules-v1');
-      const hit = await cache.match(url);
+      const hit = await caches.match(url);
       if (hit) {
         const parsed = await hit.json();
         if (Array.isArray(parsed)) return parsed as ScheduleDayData[];

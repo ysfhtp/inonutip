@@ -101,6 +101,31 @@ self.addEventListener('install', function (event) {
   }
 });
 
+self.addEventListener('activate', function (event) {
+  var legacyCaches = [
+    'inonu-r2-pdfs-cache',
+    'inonu-food-images-cache',
+    'inonu-schedules-v1',
+    'inonu-lazy-chunks-cache-v2',
+    'inonu-push-assets-v1',
+  ];
+  event.waitUntil(
+    caches
+      .keys()
+      .then(function (keys) {
+        return Promise.all(
+          keys.map(function (key) {
+            if (legacyCaches.indexOf(key) !== -1) {
+              return caches.delete(key).catch(function () {});
+            }
+            return Promise.resolve();
+          }),
+        );
+      })
+      .catch(function () {}),
+  );
+});
+
 self.addEventListener('push', function (event) {
   var data = {};
   try {

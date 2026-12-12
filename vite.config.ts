@@ -395,9 +395,11 @@ export default defineConfig(({ mode }) => {
           importScripts: ['push-sw.js'],
           skipWaiting: true,
           clientsClaim: true,
+          cleanupOutdatedCaches: true,
           globPatterns: ['**/*.{js,mjs,css,html,ico,png,svg,woff,woff2}'],
           globIgnores: [
             '**/aistudio/**',
+            '**/404.html',
             '**/pdfjs-vendor-*.js',
             '**/pdf.worker*.mjs',
             '**/pdfViewer-*.js',
@@ -410,7 +412,7 @@ export default defineConfig(({ mode }) => {
             '**/site_mockup.jpg',
             '**/today_mockup.jpg',
           ],
-          maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
+          maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
           navigateFallbackDenylist: [/^\/api\//],
           runtimeCaching: [
             {
@@ -420,11 +422,11 @@ export default defineConfig(({ mode }) => {
                 cacheName: 'inonu-data-json-cache',
                 networkTimeoutSeconds: 4,
                 expiration: {
-                  maxEntries: 5,
-                  maxAgeSeconds: 60 * 60 * 24 * 14,
+                  maxEntries: 2,
+                  maxAgeSeconds: 60 * 60 * 24 * 7,
                 },
                 cacheableResponse: {
-                  statuses: [0, 200],
+                  statuses: [200],
                 },
               },
             },
@@ -435,11 +437,11 @@ export default defineConfig(({ mode }) => {
                 cacheName: 'inonu-gist-cache',
                 networkTimeoutSeconds: 5,
                 expiration: {
-                  maxEntries: 10,
-                  maxAgeSeconds: 60 * 60 * 24 * 14,
+                  maxEntries: 4,
+                  maxAgeSeconds: 60 * 60 * 24 * 7,
                 },
                 cacheableResponse: {
-                  statuses: [0, 200],
+                  statuses: [200],
                 },
               },
             },
@@ -457,11 +459,11 @@ export default defineConfig(({ mode }) => {
               options: {
                 cacheName: 'google-fonts-cache',
                 expiration: {
-                  maxEntries: 10,
+                  maxEntries: 6,
                   maxAgeSeconds: 60 * 60 * 24 * 365,
                 },
                 cacheableResponse: {
-                  statuses: [0, 200],
+                  statuses: [200],
                 },
               },
             },
@@ -471,11 +473,11 @@ export default defineConfig(({ mode }) => {
               options: {
                 cacheName: 'gstatic-fonts-cache',
                 expiration: {
-                  maxEntries: 10,
+                  maxEntries: 6,
                   maxAgeSeconds: 60 * 60 * 24 * 365,
                 },
                 cacheableResponse: {
-                  statuses: [0, 200],
+                  statuses: [200],
                 },
               },
             },
@@ -486,11 +488,11 @@ export default defineConfig(({ mode }) => {
                 cacheName: 'inonu-food-api-cache',
                 networkTimeoutSeconds: 6,
                 expiration: {
-                  maxEntries: 40,
-                  maxAgeSeconds: 60 * 60 * 24 * 7,
+                  maxEntries: 14,
+                  maxAgeSeconds: 60 * 60 * 24 * 3,
                 },
                 cacheableResponse: {
-                  statuses: [0, 200],
+                  statuses: [200],
                 },
               },
             },
@@ -498,27 +500,13 @@ export default defineConfig(({ mode }) => {
               urlPattern: /^https:\/\/panel\.inonu\.edu\.tr\/servlet\/image\/.*/i,
               handler: 'CacheFirst',
               options: {
-                cacheName: 'inonu-food-images-cache',
+                cacheName: 'inonu-food-images-v2',
                 expiration: {
-                  maxEntries: 150,
-                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                  maxEntries: 36,
+                  maxAgeSeconds: 60 * 60 * 24 * 7,
                 },
                 cacheableResponse: {
-                  statuses: [0, 200],
-                },
-              },
-            },
-            {
-              urlPattern: /^https:\/\/[^/]+\.r2\.dev\/.*/i,
-              handler: 'CacheFirst',
-              options: {
-                cacheName: 'inonu-r2-pdfs-cache',
-                expiration: {
-                  maxEntries: 60,
-                  maxAgeSeconds: 60 * 60 * 24 * 30,
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
+                  statuses: [200],
                 },
               },
             },
@@ -528,11 +516,11 @@ export default defineConfig(({ mode }) => {
               options: {
                 cacheName: 'inonu-schedules-json-cache',
                 expiration: {
-                  maxEntries: 4,
-                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                  maxEntries: 2,
+                  maxAgeSeconds: 60 * 60 * 24 * 14,
                 },
                 cacheableResponse: {
-                  statuses: [0, 200],
+                  statuses: [200],
                 },
               },
             },
@@ -540,13 +528,13 @@ export default defineConfig(({ mode }) => {
               urlPattern: /\/assets\/.*\.(js|mjs)$/i,
               handler: 'CacheFirst',
               options: {
-                cacheName: 'inonu-lazy-chunks-cache-v2',
+                cacheName: 'inonu-lazy-chunks-cache-v3',
                 expiration: {
-                  maxEntries: 40,
-                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                  maxEntries: 15,
+                  maxAgeSeconds: 60 * 60 * 24 * 7,
                 },
                 cacheableResponse: {
-                  statuses: [0, 200],
+                  statuses: [200],
                 },
               },
             },
