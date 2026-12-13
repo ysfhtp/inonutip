@@ -7,3 +7,6 @@ keep_vars = true
 [[r2_buckets]]
 binding = "MY_BUCKET"
 bucket_name = "inonu-tip-pdfleri"
+
+[triggers]
+crons = ["* * * * *"]
