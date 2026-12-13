@@ -373,6 +373,36 @@ export default defineConfig(({ mode }) => {
         purpose: 'monochrome',
       },
     ],
+    shortcuts: [
+      {
+        name: 'Bugünkü Dersler',
+        short_name: 'Bugün',
+        description: 'Günün ders programını aç',
+        url: './?shortcut=daily',
+        icons: [{ src: './pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+      },
+      {
+        name: 'Yemekhane Menüsü',
+        short_name: 'Yemekhane',
+        description: 'Günlük yemekhane menüsünü aç',
+        url: './?shortcut=food',
+        icons: [{ src: './pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+      },
+      {
+        name: 'PDF Arşivi',
+        short_name: 'PDF Arşivi',
+        description: 'Yüklenmiş ders slayt ve PDF arşivini aç',
+        url: './?shortcut=pdfs',
+        icons: [{ src: './pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+      },
+      {
+        name: 'Sınav Sayacı',
+        short_name: 'Sınavlar',
+        description: 'Yaklaşan sınavları ve kurul sayacını aç',
+        url: './?shortcut=info',
+        icons: [{ src: './pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+      },
+    ],
   };
 
   return {

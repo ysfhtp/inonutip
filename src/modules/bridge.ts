@@ -293,6 +293,21 @@ declare global {
       }) => Promise<void>;
       close: () => void;
     };
+    __INONU_INBOX__?: {
+      open: (tab?: 'inbox' | 'reminders') => void;
+      close: () => void;
+      refresh: () => void;
+    };
+    __INONU_REMINDERS__?: {
+      hasReminderForKey: (targetKey: string) => boolean;
+      openLessonReminderPicker: (slot: BridgeScheduleSlot, originEl?: HTMLElement | null) => void;
+      openExamReminderPicker: (
+        exam: { key: string; title: string; date: string; time?: string; targetMs?: number | null },
+        originEl?: HTMLElement | null,
+      ) => void;
+      closePicker: () => void;
+      syncIcons: () => void;
+    };
   }
 }
 

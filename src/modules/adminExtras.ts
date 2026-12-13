@@ -34,9 +34,11 @@ import {
   createBulkCheckboxHtml,
 } from './adminBulkBar.ts';
 import {
+  cancelAdminScheduledPush,
   deleteAdminPushHistory,
   deleteAdminPushSubscriber,
   fetchAdminPushStats,
+  scheduleAdminPushBroadcast,
   sendAdminPushBroadcast,
   type AdminPushStats,
   type PushSubscriberItem,
@@ -539,8 +541,41 @@ export function initAdminExtras(): void {
           </div>
         </div>
 
+        <div class="rounded-2xl ios-pill-control p-2.5 space-y-2">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <span class="text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Gönderim Zamanı</span>
+            <div class="flex items-center gap-1">
+              <button id="btnAdminPushTimeNow" type="button" class="ios-press px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-blue-600 text-white transition">Şimdi</button>
+              <button id="btnAdminPushTimeSched" type="button" class="ios-press px-2.5 py-1 rounded-full text-[10.5px] font-semibold ios-pill-control text-slate-600 dark:text-slate-300 transition">Planla</button>
+            </div>
+          </div>
+          <div id="adminPushScheduleBox" class="hidden space-y-2 pt-1">
+            <input id="adminPushScheduleInput" type="hidden" value="" />
+            <button id="btnAdminPushSchedulePicker" type="button" class="ios-press w-full ios-pill-control rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-slate-500/10 transition">
+              <span class="inline-flex items-center gap-2 min-w-0">
+                <svg class="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                <span id="adminPushScheduleDisplay" class="text-xs font-bold text-slate-900 dark:text-white truncate tabular-nums">Tarih ve saat seç...</span>
+              </span>
+              <span class="text-[10.5px] font-bold text-blue-600 dark:text-blue-400 shrink-0">Seç</span>
+            </button>
+            <div class="grid grid-cols-3 gap-1.5">
+              <button type="button" data-push-sched-preset="tom-0815" class="ios-press w-full py-1.5 rounded-full bg-blue-500/12 text-blue-700 dark:text-blue-300 text-[10.5px] font-semibold text-center hover:bg-blue-500/20 transition">Yarın 08:15</button>
+              <button type="button" data-push-sched-preset="tonight-2100" class="ios-press w-full py-1.5 rounded-full bg-blue-500/12 text-blue-700 dark:text-blue-300 text-[10.5px] font-semibold text-center hover:bg-blue-500/20 transition">Bu Akşam 21:00</button>
+              <button type="button" data-push-sched-preset="plus-1h" class="ios-press w-full py-1.5 rounded-full bg-blue-500/12 text-blue-700 dark:text-blue-300 text-[10.5px] font-semibold text-center hover:bg-blue-500/20 transition">+1 Saat</button>
+            </div>
+            <p class="text-[10px] text-slate-500 dark:text-slate-400 leading-snug text-center">Planlanan bildirimler zamanı geldiğinde Cloudflare Worker tarafından otomatik gönderilir.</p>
+          </div>
+        </div>
+
         <button id="btnAdminPushSubmit" type="submit" class="ios-press vibrant-cta-blue w-full min-h-[42px] py-2.5 rounded-2xl text-xs sm:text-sm font-semibold transition">Bildirimi Gönder</button>
       </form>
+
+      <div id="adminPushScheduledWrap" class="hidden space-y-2">
+        <div class="flex items-center justify-between gap-2 px-1">
+          <h4 class="text-[11px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">Planlanmış Bildirimler (<span id="adminPushScheduledCount">0</span>)</h4>
+        </div>
+        <div id="adminPushScheduledList" class="space-y-2"></div>
+      </div>
 
       <div class="space-y-2">
         <div class="flex items-center justify-between gap-2 px-1">
@@ -2453,7 +2488,67 @@ export function initAdminExtras(): void {
   let lastPushStats: AdminPushStats | null = null;
   let pushSubTab: 'subscribed' | 'unsubscribed' = 'subscribed';
   let pushSendMode: 'bulk' | 'direct' = 'bulk';
+  let pushScheduleMode: 'now' | 'schedule' = 'now';
   const selectedDirectSubIds = new Set<string>();
+
+  const formatLocalDateTimeInput = (d: Date): string => {
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  };
+
+  const syncPushScheduleDisplay = () => {
+    const inp = document.getElementById('adminPushScheduleInput') as HTMLInputElement | null;
+    const disp = document.getElementById('adminPushScheduleDisplay');
+    if (!disp) return;
+    const raw = (inp?.value || '').trim();
+    const dt = raw ? new Date(raw) : null;
+    if (dt && !Number.isNaN(dt.getTime())) {
+      disp.textContent = dt.toLocaleString('tr-TR', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      disp.className = 'text-xs font-bold text-slate-900 dark:text-white truncate tabular-nums';
+    } else {
+      disp.textContent = 'Tarih ve saat seç...';
+      disp.className = 'text-xs font-semibold text-slate-400 dark:text-slate-500 truncate tabular-nums';
+    }
+  };
+
+  const syncPushScheduleModeUi = () => {
+    const btnNow = document.getElementById('btnAdminPushTimeNow');
+    const btnSched = document.getElementById('btnAdminPushTimeSched');
+    const box = document.getElementById('adminPushScheduleBox');
+    const submitBtn = document.getElementById('btnAdminPushSubmit') as HTMLButtonElement | null;
+    const isSched = pushScheduleMode === 'schedule';
+
+    if (btnNow) {
+      btnNow.className = isSched
+        ? 'ios-press px-2.5 py-1 rounded-full text-[10.5px] font-semibold ios-pill-control text-slate-600 dark:text-slate-300 transition'
+        : 'ios-press px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-blue-600 text-white transition';
+    }
+    if (btnSched) {
+      btnSched.className = isSched
+        ? 'ios-press px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-blue-600 text-white transition'
+        : 'ios-press px-2.5 py-1 rounded-full text-[10.5px] font-semibold ios-pill-control text-slate-600 dark:text-slate-300 transition';
+    }
+    box?.classList.toggle('hidden', !isSched);
+    if (submitBtn && !submitBtn.disabled) {
+      submitBtn.textContent = isSched ? 'Bildirimi Planla' : 'Bildirimi Gönder';
+    }
+    if (isSched) {
+      const inp = document.getElementById('adminPushScheduleInput') as HTMLInputElement | null;
+      if (inp && !inp.value) {
+        const tom = new Date();
+        tom.setDate(tom.getDate() + 1);
+        tom.setHours(8, 15, 0, 0);
+        inp.value = formatLocalDateTimeInput(tom);
+      }
+      syncPushScheduleDisplay();
+    }
+  };
 
   const syncPushHubVisibility = () => {
     const btn = document.getElementById('btnHubExtrasPush');
@@ -2652,6 +2747,47 @@ export function initAdminExtras(): void {
     renderPushSubscribersList();
     syncPushModeUi();
 
+    const schedWrap = document.getElementById('adminPushScheduledWrap');
+    const schedList = document.getElementById('adminPushScheduledList');
+    const schedCount = document.getElementById('adminPushScheduledCount');
+    const scheduledItems = Array.isArray(stats.scheduled) ? stats.scheduled : [];
+    if (schedCount) schedCount.textContent = String(scheduledItems.length);
+    if (schedWrap) schedWrap.classList.toggle('hidden', scheduledItems.length === 0);
+    if (schedList && scheduledItems.length > 0) {
+      schedList.innerHTML = scheduledItems
+        .map((item) => {
+          const dt = new Date(item.scheduledForMs).toLocaleString('tr-TR', {
+            day: '2-digit',
+            month: 'short',
+            hour: '2-digit',
+            minute: '2-digit',
+          });
+          const scopeText = item.targetLabel
+            ? item.targetLabel
+            : [
+                item.targetProg ? item.targetProg.toUpperCase() : 'TR+EN',
+                item.targetMbu ? `MBU ${item.targetMbu}` : '',
+                item.targetLab ? `Lab ${item.targetLab}` : '',
+              ]
+                .filter(Boolean)
+                .join(' · ');
+          return `
+            <div class="admin-glass-section p-3 space-y-1 border border-amber-500/25">
+              <div class="flex items-start justify-between gap-2">
+                <p class="text-xs font-bold text-slate-900 dark:text-white leading-snug">${escapeHtml(item.title)}</p>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <span class="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-bold tabular-nums">${escapeHtml(dt)}</span>
+                  <button type="button" data-push-sched-cancel="${escapeHtml(item.id)}" class="ios-press px-2 py-0.5 rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400 text-[10px] font-semibold hover:bg-rose-500/20 transition">İptal</button>
+                </div>
+              </div>
+              <p class="text-[11px] text-slate-600 dark:text-slate-300 leading-snug">${escapeHtml(item.body)}</p>
+              <div class="text-[10px] text-slate-400 pt-0.5 truncate">${escapeHtml(scopeText)}</div>
+            </div>
+          `;
+        })
+        .join('');
+    }
+
     if (clearHistBtn) clearHistBtn.classList.toggle('hidden', !stats.history.length);
     if (histList) {
       if (!stats.history.length) {
@@ -2809,6 +2945,67 @@ export function initAdminExtras(): void {
     }
   });
 
+  document.getElementById('btnAdminPushTimeNow')?.addEventListener('click', () => {
+    pushScheduleMode = 'now';
+    syncPushScheduleModeUi();
+  });
+
+  document.getElementById('btnAdminPushTimeSched')?.addEventListener('click', () => {
+    pushScheduleMode = 'schedule';
+    syncPushScheduleModeUi();
+  });
+
+  document.getElementById('btnAdminPushSchedulePicker')?.addEventListener('click', () => {
+    const inp = document.getElementById('adminPushScheduleInput') as HTMLInputElement | null;
+    getBridge()?.triggerHaptic('selection');
+    getBridge()?.openDateTimePicker({
+      mode: 'datetime',
+      title: 'Bildirim Gönderim Zamanı',
+      initialValue: inp?.value || '',
+      onApply: (val) => {
+        if (inp) inp.value = val || '';
+        syncPushScheduleDisplay();
+      },
+    });
+  });
+
+  document.getElementById('adminPushScheduleBox')?.addEventListener('click', (ev) => {
+    const presetBtn = (ev.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-push-sched-preset]');
+    if (!presetBtn) return;
+    const preset = presetBtn.getAttribute('data-push-sched-preset');
+    const inp = document.getElementById('adminPushScheduleInput') as HTMLInputElement | null;
+    if (!inp) return;
+    const d = new Date();
+    if (preset === 'tom-0815') {
+      d.setDate(d.getDate() + 1);
+      d.setHours(8, 15, 0, 0);
+    } else if (preset === 'tonight-2100') {
+      d.setHours(21, 0, 0, 0);
+      if (d.getTime() <= Date.now() + 60_000) d.setDate(d.getDate() + 1);
+    } else if (preset === 'plus-1h') {
+      d.setTime(Date.now() + 60 * 60 * 1000);
+    }
+    inp.value = formatLocalDateTimeInput(d);
+    syncPushScheduleDisplay();
+    getBridge()?.triggerHaptic('selection');
+  });
+
+  document.getElementById('adminPushScheduledList')?.addEventListener('click', async (ev) => {
+    const btn = (ev.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-push-sched-cancel]');
+    if (!btn) return;
+    const id = btn.getAttribute('data-push-sched-cancel') || '';
+    if (!id) return;
+    btn.disabled = true;
+    const ok = await cancelAdminScheduledPush(id);
+    if (ok) {
+      getBridge()?.showToast('Planlanmış bildirim iptal edildi.');
+      void refreshAdminPushPanel();
+    } else {
+      btn.disabled = false;
+      getBridge()?.showToast('İptal edilemedi.');
+    }
+  });
+
   document.getElementById('adminPushForm')?.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const bridge = getBridge();
@@ -2822,6 +3019,7 @@ export function initAdminExtras(): void {
     const progSel = document.getElementById('adminPushProgSelect') as HTMLSelectElement | null;
     const mbuSel = document.getElementById('adminPushMbuSelect') as HTMLSelectElement | null;
     const labSel = document.getElementById('adminPushLabSelect') as HTMLSelectElement | null;
+    const schedInp = document.getElementById('adminPushScheduleInput') as HTMLInputElement | null;
     const submitBtn = document.getElementById('btnAdminPushSubmit') as HTMLButtonElement | null;
 
     const title = (titleInp?.value || '').trim();
@@ -2835,9 +3033,20 @@ export function initAdminExtras(): void {
       return;
     }
 
+    let scheduledForMs = 0;
+    if (pushScheduleMode === 'schedule') {
+      const rawDt = (schedInp?.value || '').trim();
+      const parsedMs = rawDt ? new Date(rawDt).getTime() : NaN;
+      if (!Number.isFinite(parsedMs) || parsedMs < Date.now() + 30_000) {
+        bridge.showToast('Lütfen gelecekte geçerli bir tarih ve saat seçin.');
+        return;
+      }
+      scheduledForMs = parsedMs;
+    }
+
     if (submitBtn) {
       submitBtn.disabled = true;
-      submitBtn.textContent = 'Gönderiliyor...';
+      submitBtn.textContent = pushScheduleMode === 'schedule' ? 'Planlanıyor...' : 'Gönderiliyor...';
     }
     try {
       const category = (catSel?.value || 'custom') as 'announcements' | 'cancellations' | 'overrides' | 'polls' | 'custom';
@@ -2853,41 +3062,76 @@ export function initAdminExtras(): void {
             ? `Kişiye Özel: ${names[0]}`
             : `Kişiye Özel (${names.length} cihaz)`;
       }
-      const res = await sendAdminPushBroadcast({
-        title,
-        body,
-        category: pushSendMode === 'direct' ? 'custom' : category,
-        targetProg: pushSendMode === 'direct' ? '' : targetProg,
-        targetMbu: pushSendMode === 'direct' ? '' : mbuSel?.value || '',
-        targetLab: pushSendMode === 'direct' ? '' : labSel?.value || '',
-        targetSubIds: pushSendMode === 'direct' ? Array.from(selectedDirectSubIds) : undefined,
-        targetLabel: targetLabel || undefined,
-        urgency: category === 'cancellations' ? 'high' : 'normal',
-      });
-      if (!res.ok) {
+
+      if (pushScheduleMode === 'schedule') {
+        const res = await scheduleAdminPushBroadcast({
+          title,
+          body,
+          scheduledForMs,
+          category: pushSendMode === 'direct' ? 'custom' : category,
+          targetProg: pushSendMode === 'direct' ? '' : targetProg,
+          targetMbu: pushSendMode === 'direct' ? '' : mbuSel?.value || '',
+          targetLab: pushSendMode === 'direct' ? '' : labSel?.value || '',
+          targetSubIds: pushSendMode === 'direct' ? Array.from(selectedDirectSubIds) : undefined,
+          targetLabel: targetLabel || undefined,
+          urgency: category === 'cancellations' ? 'high' : 'normal',
+        });
+        if (!res.ok) {
+          bridge.showToast(
+            res.error === 'INVALID_SCHEDULE_TIME'
+              ? 'Geçerli bir gelecek tarih/saat seçin.'
+              : 'Bildirim planlanamadı (Worker güncellemesi gerekebilir).',
+          );
+          return;
+        }
+        if (titleInp) titleInp.value = '';
+        if (bodyInp) bodyInp.value = '';
+        const dtLabel = new Date(scheduledForMs).toLocaleString('tr-TR', {
+          day: '2-digit',
+          month: 'short',
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+        bridge.showToast(`Bildirim ${dtLabel} için sıraya alındı.`);
+        void refreshAdminPushPanel();
+      } else {
+        const res = await sendAdminPushBroadcast({
+          title,
+          body,
+          category: pushSendMode === 'direct' ? 'custom' : category,
+          targetProg: pushSendMode === 'direct' ? '' : targetProg,
+          targetMbu: pushSendMode === 'direct' ? '' : mbuSel?.value || '',
+          targetLab: pushSendMode === 'direct' ? '' : labSel?.value || '',
+          targetSubIds: pushSendMode === 'direct' ? Array.from(selectedDirectSubIds) : undefined,
+          targetLabel: targetLabel || undefined,
+          urgency: category === 'cancellations' ? 'high' : 'normal',
+        });
+        if (!res.ok) {
+          bridge.showToast(
+            res.error === 'VAPID_NOT_CONFIGURED'
+              ? 'Güncel Cloudflare Worker kodunu yüklemeniz gerekiyor.'
+              : 'Bildirim gönderilemedi.',
+          );
+          return;
+        }
+        if (titleInp) titleInp.value = '';
+        if (bodyInp) bodyInp.value = '';
         bridge.showToast(
-          res.error === 'VAPID_NOT_CONFIGURED'
-            ? 'Güncel Cloudflare Worker kodunu yüklemeniz gerekiyor.'
-            : 'Bildirim gönderilemedi.',
+          res.targeted === 0
+            ? 'Hedef filtreye uyan abone cihaz bulunamadı.'
+            : `${res.delivered}/${res.targeted} cihaza bildirim gönderildi.`,
         );
-        return;
+        void refreshAdminPushPanel();
       }
-      if (titleInp) titleInp.value = '';
-      if (bodyInp) bodyInp.value = '';
-      bridge.showToast(
-        res.targeted === 0
-          ? 'Hedef filtreye uyan abone cihaz bulunamadı.'
-          : `${res.delivered}/${res.targeted} cihaza bildirim gönderildi.`,
-      );
-      void refreshAdminPushPanel();
     } finally {
       if (submitBtn) {
         submitBtn.disabled = false;
-        submitBtn.textContent = 'Bildirimi Gönder';
+        submitBtn.textContent = pushScheduleMode === 'schedule' ? 'Bildirimi Planla' : 'Bildirimi Gönder';
       }
     }
   });
 
+  syncPushScheduleModeUi();
   syncPushHubVisibility();
 
   window.addEventListener('inonu-admin-tab-changed', (ev: Event) => {

@@ -40,6 +40,35 @@ export interface PushBroadcastHistoryItem {
   sentAtMs: number;
 }
 
+export interface ScheduledPushItem {
+  id: string;
+  title: string;
+  body: string;
+  category: string;
+  targetProg: string;
+  targetMbu: string;
+  targetLab: string;
+  targetSubIds?: string[];
+  targetLabel?: string;
+  urgency?: string;
+  url?: string;
+  scheduledForMs: number;
+  createdAtMs: number;
+}
+
+export interface NotificationInboxItem {
+  id: string;
+  title: string;
+  body: string;
+  category: string;
+  targetProg: string;
+  targetMbu: string;
+  targetLab: string;
+  url?: string;
+  sentAtMs: number;
+  source?: 'push' | 'announcement' | 'cancellation';
+}
+
 export interface AdminPushStats {
   vapidConfigured: boolean;
   total: number;
@@ -48,6 +77,8 @@ export interface AdminPushStats {
   unknownCount: number;
   subscribers: PushSubscriberItem[];
   history: PushBroadcastHistoryItem[];
+  scheduled: ScheduledPushItem[];
+  personalReminderCount?: number;
 }
 
 const PUSH_PREFS_LS_KEY = 'inonu_tip_push_prefs_v1';
@@ -332,6 +363,8 @@ export async function fetchAdminPushStats(): Promise<AdminPushStats | null> {
     unknownCount: Number(res.data.unknownCount) || 0,
     subscribers: Array.isArray(res.data.subscribers) ? res.data.subscribers : [],
     history: Array.isArray(res.data.history) ? res.data.history : [],
+    scheduled: Array.isArray(res.data.scheduled) ? res.data.scheduled : [],
+    personalReminderCount: Number(res.data.personalReminderCount) || 0,
   };
 }
 
@@ -386,6 +419,105 @@ export async function sendAdminPushBroadcast(input: {
     failed: Number(res.data.failed) || 0,
     pruned: Number(res.data.pruned) || 0,
   };
+}
+
+export async function scheduleAdminPushBroadcast(input: {
+  title: string;
+  body: string;
+  scheduledForMs: number;
+  targetProg: '' | 'tr' | 'en';
+  targetMbu: string;
+  targetLab: string;
+  targetSubIds?: string[];
+  targetLabel?: string;
+  category: 'announcements' | 'cancellations' | 'overrides' | 'polls' | 'custom';
+  urgency?: 'normal' | 'high';
+}): Promise<{ ok: boolean; error?: string; item?: ScheduledPushItem }> {
+  const res = await cfStoreRequest<{
+    ok?: boolean;
+    error?: string;
+    item?: ScheduledPushItem;
+  }>('push/schedule', {
+    method: 'POST',
+    admin: true,
+    body: input,
+  });
+  if (!res.ok || !res.data) {
+    return { ok: false, error: res.data?.error || 'SCHEDULE_FAILED' };
+  }
+  return { ok: true, item: res.data.item };
+}
+
+export async function cancelAdminScheduledPush(id: string): Promise<boolean> {
+  const res = await cfStoreRequest('push/cancel-scheduled', {
+    method: 'POST',
+    admin: true,
+    body: { id },
+  });
+  return res.ok;
+}
+
+export async function fetchNotificationInbox(params?: {
+  prog?: '' | 'tr' | 'en';
+  mbu?: string;
+  lab?: string;
+}): Promise<NotificationInboxItem[] | null> {
+  const qs = new URLSearchParams();
+  if (params?.prog) qs.set('prog', params.prog);
+  if (params?.mbu) qs.set('mbu', params.mbu);
+  if (params?.lab) qs.set('lab', params.lab);
+  const path = qs.toString() ? `push/inbox?${qs.toString()}` : 'push/inbox';
+  const res = await cfStoreRequest<{ ok?: boolean; items?: NotificationInboxItem[] }>(path, {
+    method: 'GET',
+    silentNotFound: true,
+  });
+  if (!res.ok || !res.data || !Array.isArray(res.data.items)) return null;
+  return res.data.items.map((item) => ({ ...item, source: 'push' as const }));
+}
+
+export async function syncPersonalReminderPush(input: {
+  id: string;
+  title: string;
+  body: string;
+  fireAtMs: number;
+  url?: string;
+}): Promise<boolean> {
+  try {
+    const reg = await getActiveRegistration();
+    const sub = reg ? await reg.pushManager.getSubscription().catch(() => null) : null;
+    if (!sub?.endpoint) return false;
+    const res = await cfStoreRequest('push/personal-reminder', {
+      method: 'POST',
+      silentNotFound: true,
+      body: {
+        endpoint: sub.endpoint,
+        id: input.id,
+        title: input.title,
+        body: input.body,
+        fireAtMs: input.fireAtMs,
+        url: input.url || './',
+      },
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function deletePersonalReminderPush(id: string): Promise<boolean> {
+  try {
+    const reg = await getActiveRegistration();
+    const sub = reg ? await reg.pushManager.getSubscription().catch(() => null) : null;
+    if (!sub?.endpoint) return false;
+    const res = await cfStoreRequest('push/delete-personal-reminder', {
+      method: 'POST',
+      silentNotFound: true,
+      body: { endpoint: sub.endpoint, id },
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
 }
 
 function isAnyBlockingOverlayOpen(): boolean {

@@ -89,6 +89,8 @@ function getActiveLayerCount(): number {
   if (isModuleOverlayOpen('studentSlotContextModal')) count++;
   if (isAnyAdminInlinePickerOpen()) count++;
   if (isModuleOverlayOpen('pdfViewerModal')) count++;
+  if (isModuleOverlayOpen('personalReminderPickerModal')) count++;
+  if (isModuleOverlayOpen('notificationInboxModal')) count++;
   if (isModuleOverlayOpen('studyRoomsModal')) count++;
   if (isModuleOverlayOpen('studentFeedbackModal')) count++;
   if (isModuleOverlayOpen('pdfArchiveModal')) count++;
@@ -157,6 +159,14 @@ function closeTopmostLayer(includeTabs = true): boolean {
   // 2. Modular Liquid-Glass overlays (PDF Viewer, Study Rooms, Feedback & PDF Archive)
   if (isModuleOverlayOpen('pdfViewerModal') && window.__INONU_PDF_VIEWER__) {
     window.__INONU_PDF_VIEWER__.close();
+    return true;
+  }
+  if (isModuleOverlayOpen('personalReminderPickerModal') && window.__INONU_REMINDERS__) {
+    window.__INONU_REMINDERS__.closePicker();
+    return true;
+  }
+  if (isModuleOverlayOpen('notificationInboxModal') && window.__INONU_INBOX__) {
+    window.__INONU_INBOX__.close();
     return true;
   }
   if (isModuleOverlayOpen('studyRoomsModal') && window.__INONU_STUDY_ROOMS__) {

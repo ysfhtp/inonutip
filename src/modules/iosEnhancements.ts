@@ -41,6 +41,8 @@ const SHEET_STACK_IDS = [
   'pdfArchiveModal',
   'pdfViewerModal',
   'studyRoomsModal',
+  'notificationInboxModal',
+  'personalReminderPickerModal',
 ];
 
 let sheetStackDepth = 0;
@@ -432,7 +434,6 @@ function initUniversalIosSheets(): void {
     { modalId: 'pdfArchiveModal', cardId: 'pdfArchiveCard', close: () => window.__INONU_PDF_ARCHIVE__?.close() },
     { modalId: 'studyRoomsModal', cardId: 'studyRoomsCard', close: () => window.__INONU_STUDY_ROOMS__?.close() },
     { modalId: 'adminModal', cardId: 'adminModalCard', close: () => bridge.closeModalById('adminModal') },
-    { modalId: 'adminDateTimeModal', cardId: 'adminDateTimeCard', close: () => bridge.closeModalById('adminDateTimeModal') },
   ];
 
   bindUniversalSheetSpecs = () => specs.forEach(attachSwipeToDismissSheet);
@@ -951,6 +952,16 @@ function initStudentSlotContextMenu(): {
       badge: hasNote ? (isEn ? 'Saved' : 'Not Var') : undefined,
       icon: '<svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>',
       iconTone: 'text-amber-600 dark:text-amber-400',
+    });
+
+    const remKey = `lesson:${slot.date}_${slot.slotNo}`;
+    const hasRem = Boolean((window as any).__INONU_REMINDERS__?.hasReminderForKey?.(remKey));
+    rows.push({
+      action: 'reminder',
+      label: hasRem ? (isEn ? 'Edit Reminder' : 'Hatırlatıcıyı Düzenle') : (isEn ? 'Set Reminder' : 'Hatırlatıcı Kur'),
+      badge: hasRem ? (isEn ? 'Active' : 'Kurulu') : undefined,
+      icon: '<svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/></svg>',
+      iconTone: 'text-blue-600 dark:text-blue-400',
     });
 
     rows.push({
@@ -1706,12 +1717,14 @@ function initStudentSlotContextMenu(): {
         return;
       }
 
-      const usesSharedLaunch = action === 'note' || action === 'pdfs' || action === 'instructor';
+      const usesSharedLaunch = action === 'note' || action === 'pdfs' || action === 'instructor' || action === 'reminder';
       close(usesSharedLaunch);
       bridge.triggerHaptic('selection');
 
       if (action === 'note') {
         bridge.openNoteModalForSlot(slot, originEl);
+      } else if (action === 'reminder') {
+        (window as any).__INONU_REMINDERS__?.openLessonReminderPicker?.(slot, originEl);
       } else if (action === 'pdfs') {
         const opened = bridge.openLessonPdfsForSlot(slot, originEl);
         if (!opened) {

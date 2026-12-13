@@ -657,11 +657,13 @@ async function hashPushEndpoint(endpoint) {
 async function readPushSubscriptions(bucket) {
   const raw = await readJsonKey(bucket, DB_PUSH_SUBSCRIPTIONS_KEY, null);
   if (!raw || typeof raw !== 'object') {
-    return { subscriptions: {}, history: [], updatedAtMs: 0 };
+    return { subscriptions: {}, history: [], scheduled: [], personalReminders: [], updatedAtMs: 0 };
   }
   return {
     subscriptions: raw.subscriptions && typeof raw.subscriptions === 'object' ? raw.subscriptions : {},
-    history: Array.isArray(raw.history) ? raw.history.slice(0, 25) : [],
+    history: Array.isArray(raw.history) ? raw.history.slice(0, 40) : [],
+    scheduled: Array.isArray(raw.scheduled) ? raw.scheduled.slice(0, 40) : [],
+    personalReminders: Array.isArray(raw.personalReminders) ? raw.personalReminders.slice(0, 1000) : [],
     updatedAtMs: Number(raw.updatedAtMs) || 0,
   };
 }
@@ -679,13 +681,178 @@ async function writePushSubscriptions(bucket, store) {
   } else {
     for (const [k, v] of entries) trimmed[k] = v;
   }
+  const now = Date.now();
+  const cleanScheduled = (Array.isArray(store.scheduled) ? store.scheduled : [])
+    .filter((item) => item && typeof item === 'object' && item.id && Number(item.scheduledForMs) > 0)
+    .sort((a, b) => Number(a.scheduledForMs) - Number(b.scheduledForMs))
+    .slice(0, 40);
+  const cleanReminders = (Array.isArray(store.personalReminders) ? store.personalReminders : [])
+    .filter(
+      (item) =>
+        item &&
+        typeof item === 'object' &&
+        item.id &&
+        item.subKey &&
+        trimmed[item.subKey] &&
+        Number(item.fireAtMs) > now - 24 * 60 * 60 * 1000,
+    )
+    .sort((a, b) => Number(a.fireAtMs) - Number(b.fireAtMs))
+    .slice(0, 1000);
   const payload = {
     subscriptions: trimmed,
-    history: Array.isArray(store.history) ? store.history.slice(0, 25) : [],
-    updatedAtMs: Date.now(),
+    history: Array.isArray(store.history) ? store.history.slice(0, 40) : [],
+    scheduled: cleanScheduled,
+    personalReminders: cleanReminders,
+    updatedAtMs: now,
   };
   await writeJsonKey(bucket, DB_PUSH_SUBSCRIPTIONS_KEY, payload);
   return payload;
+}
+
+let lastDuePushCheckMs = 0;
+
+async function executePushDeliveryToStore(store, vapid, opts) {
+  const title = String(opts.title || '').trim().slice(0, 120);
+  const message = String(opts.body || '').trim().slice(0, 320);
+  const targetProg = opts.targetProg === 'tr' ? 'tr' : opts.targetProg === 'en' ? 'en' : '';
+  const targetMbu = ['I', 'II', 'III', 'IV', 'V'].includes(String(opts.targetMbu || '').toUpperCase())
+    ? String(opts.targetMbu).toUpperCase()
+    : '';
+  const targetLab = opts.targetLab === '1' || opts.targetLab === '2' ? opts.targetLab : '';
+  const rawTargetSubIds = Array.isArray(opts.targetSubIds)
+    ? opts.targetSubIds.map((x) => String(x || '').trim()).filter((x) => x.length >= 8 && x.length <= 64).slice(0, 100)
+    : [];
+  const targetSubIdSet = new Set(rawTargetSubIds);
+  const isDirectTarget = targetSubIdSet.size > 0;
+  const targetLabel = String(opts.targetLabel || '').trim().slice(0, 120);
+  const validCategories = ['announcements', 'cancellations', 'overrides', 'polls', 'custom'];
+  const category = validCategories.includes(String(opts.category || '')) ? String(opts.category) : 'custom';
+  const urgency = opts.urgency === 'high' || category === 'cancellations' ? 'high' : 'normal';
+  const rawUrl = String(opts.url || './').trim();
+  const safeUrl = rawUrl.startsWith('./') || rawUrl.startsWith('/') || rawUrl.startsWith('#') ? rawUrl.slice(0, 200) : './';
+
+  const allEntries = Object.entries(store.subscriptions || {});
+  const targets = allEntries.filter(([subKey, s]) => {
+    if (!s || !s.endpoint || !s.keys?.p256dh || !s.keys?.auth) return false;
+    if (isDirectTarget) {
+      return targetSubIdSet.has(subKey) || targetSubIdSet.has(String(s.id || ''));
+    }
+    if (targetProg && s.prog && s.prog !== targetProg) return false;
+    if (targetMbu && s.mbu && s.mbu !== targetMbu) return false;
+    if (targetLab && s.lab && s.lab !== targetLab) return false;
+    if (s.prefs && s.prefs[category] === false) return false;
+    return true;
+  });
+
+  const payloadObj = {
+    title,
+    body: message,
+    category,
+    tag: `inonu-${category}-${Date.now()}`,
+    url: safeUrl,
+    sentAtMs: Date.now(),
+  };
+
+  let delivered = 0;
+  let failed = 0;
+  const expiredKeys = [];
+  const batchSize = 20;
+  for (let i = 0; i < targets.length; i += batchSize) {
+    const batch = targets.slice(i, i + batchSize);
+    const results = await Promise.all(
+      batch.map(async ([subKey, sub]) => {
+        try {
+          const res = await sendWebPushNotification(sub, payloadObj, vapid, urgency);
+          return { subKey, ...res };
+        } catch {
+          return { subKey, ok: false, expired: false, status: 0 };
+        }
+      }),
+    );
+    for (const r of results) {
+      if (r.ok) delivered += 1;
+      else {
+        failed += 1;
+        if (r.expired) expiredKeys.push(r.subKey);
+      }
+    }
+  }
+
+  for (const k of expiredKeys) {
+    delete store.subscriptions[k];
+  }
+  const histEntry = {
+    id: `push_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+    title,
+    body: message,
+    category,
+    isDirectTarget,
+    targetProg: isDirectTarget ? '' : targetProg,
+    targetMbu: isDirectTarget ? '' : targetMbu,
+    targetLab: isDirectTarget ? '' : targetLab,
+    targetLabel: isDirectTarget ? (targetLabel || `Kişiye Özel (${targets.length})`) : '',
+    url: safeUrl,
+    targeted: targets.length,
+    delivered,
+    failed,
+    pruned: expiredKeys.length,
+    sentAtMs: Date.now(),
+  };
+  store.history = [histEntry, ...(store.history || [])].slice(0, 40);
+  return { targeted: targets.length, delivered, failed, pruned: expiredKeys.length, entry: histEntry };
+}
+
+async function dispatchDueScheduledPushes(bucket, env, force = false) {
+  const now = Date.now();
+  if (!force && now - lastDuePushCheckMs < 45_000) return false;
+  lastDuePushCheckMs = now;
+  const store = await readPushSubscriptions(bucket);
+  const dueScheduled = (store.scheduled || []).filter((item) => Number(item?.scheduledForMs) <= now);
+  const dueReminders = (store.personalReminders || []).filter((item) => Number(item?.fireAtMs) <= now);
+  if (!dueScheduled.length && !dueReminders.length) return false;
+
+  const vapid = await getOrCreateVapidKeys(bucket, env);
+  if (!vapid) return false;
+
+  const dueSchedIds = new Set();
+  for (const item of dueScheduled.slice(0, 6)) {
+    dueSchedIds.add(item.id);
+    try {
+      await executePushDeliveryToStore(store, vapid, item);
+    } catch {}
+  }
+  store.scheduled = (store.scheduled || []).filter((item) => !dueSchedIds.has(item.id));
+
+  const dueRemIds = new Set();
+  for (const rem of dueReminders.slice(0, 20)) {
+    dueRemIds.add(`${rem.subKey}:${rem.id}`);
+    const sub = store.subscriptions?.[rem.subKey];
+    if (!sub || !sub.endpoint || !sub.keys?.p256dh || !sub.keys?.auth) continue;
+    try {
+      const res = await sendWebPushNotification(
+        sub,
+        {
+          title: String(rem.title || 'Ders Hatırlatıcısı').slice(0, 100),
+          body: String(rem.body || '').slice(0, 240),
+          category: 'reminder',
+          tag: `inonu-rem-${rem.id}`,
+          url: String(rem.url || './').startsWith('./') || String(rem.url || '').startsWith('/') ? String(rem.url) : './',
+          sentAtMs: Date.now(),
+        },
+        vapid,
+        'high',
+      );
+      if (res && res.expired) {
+        delete store.subscriptions[rem.subKey];
+      }
+    } catch {}
+  }
+  store.personalReminders = (store.personalReminders || []).filter(
+    (rem) => !dueRemIds.has(`${rem.subKey}:${rem.id}`),
+  );
+
+  await writePushSubscriptions(bucket, store);
+  return true;
 }
 
 function concatBytes(...arrays) {
@@ -1613,11 +1780,102 @@ async function handleStoreApi(request, env, reqUrl, subPath, cors = {}) {
     return jsonResponse({ ok: true, removed: subKey });
   }
 
-  // GET /api/store/push/stats -> Main Admin only subscriber stats, device/user roster & recent sends
+  // GET /api/store/push/inbox -> Public/student notification inbox (broadcasts filtered by prog/mbu/lab, never leaks direct private sends)
+  if (method === 'GET' && parts.length === 2 && parts[0] === 'push' && parts[1] === 'inbox') {
+    await dispatchDueScheduledPushes(bucket, env, false).catch(() => {});
+    const prog = reqUrl.searchParams.get('prog') === 'en' ? 'en' : reqUrl.searchParams.get('prog') === 'tr' ? 'tr' : '';
+    const rawMbu = String(reqUrl.searchParams.get('mbu') || '').toUpperCase();
+    const mbu = ['I', 'II', 'III', 'IV', 'V'].includes(rawMbu) ? rawMbu : '';
+    const rawLab = String(reqUrl.searchParams.get('lab') || '');
+    const lab = rawLab === '1' || rawLab === '2' ? rawLab : '';
+
+    const store = await readPushSubscriptions(bucket);
+    const items = (store.history || [])
+      .filter((h) => {
+        if (!h || typeof h !== 'object') return false;
+        if (h.isDirectTarget || (h.targetLabel && String(h.targetLabel).trim())) return false;
+        if (prog && h.targetProg && h.targetProg !== prog) return false;
+        if (mbu && h.targetMbu && h.targetMbu !== mbu) return false;
+        if (lab && h.targetLab && h.targetLab !== lab) return false;
+        return true;
+      })
+      .slice(0, 30)
+      .map((h) => ({
+        id: String(h.id || ''),
+        title: String(h.title || ''),
+        body: String(h.body || ''),
+        category: String(h.category || 'custom'),
+        targetProg: String(h.targetProg || ''),
+        targetMbu: String(h.targetMbu || ''),
+        targetLab: String(h.targetLab || ''),
+        url: String(h.url || './'),
+        sentAtMs: Number(h.sentAtMs) || 0,
+      }));
+    return jsonResponse({ ok: true, items, serverTimeMs: Date.now() });
+  }
+
+  // POST /api/store/push/personal-reminder -> Device-bound personal lesson/exam reminder push registration
+  if (method === 'POST' && parts.length === 2 && parts[0] === 'push' && parts[1] === 'personal-reminder') {
+    const blockedResp = await checkPublicWriteNotBlocked(request, env, reqUrl);
+    if (blockedResp) return blockedResp;
+    const body = await parseJsonBody(request);
+    if (!body) return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
+    const endpoint = String(body.endpoint || '').trim();
+    if (!isSafePushEndpoint(endpoint)) {
+      return jsonResponse({ ok: false, error: 'INVALID_SUBSCRIPTION' }, 400);
+    }
+    const subKey = await hashPushEndpoint(endpoint);
+    const store = await readPushSubscriptions(bucket);
+    if (!store.subscriptions[subKey]) {
+      return jsonResponse({ ok: false, error: 'SUBSCRIPTION_NOT_FOUND' }, 404);
+    }
+    const id = String(body.id || '').trim().slice(0, 80);
+    const title = String(body.title || '').trim().slice(0, 100);
+    const message = String(body.body || '').trim().slice(0, 240);
+    const fireAtMs = Number(body.fireAtMs);
+    const now = Date.now();
+    if (!id || !title || !message || !Number.isFinite(fireAtMs) || fireAtMs < now - 60_000 || fireAtMs > now + 90 * 24 * 60 * 60 * 1000) {
+      return jsonResponse({ ok: false, error: 'INVALID_REMINDER_PAYLOAD' }, 400);
+    }
+    const rawUrl = String(body.url || './').trim();
+    const safeUrl = rawUrl.startsWith('./') || rawUrl.startsWith('/') || rawUrl.startsWith('#') ? rawUrl.slice(0, 160) : './';
+    const existingForSub = (store.personalReminders || []).filter((r) => r.subKey === subKey && r.id !== id);
+    if (existingForSub.length >= 20) {
+      return jsonResponse({ ok: false, error: 'REMINDER_LIMIT_REACHED' }, 429);
+    }
+    store.personalReminders = [
+      ...(store.personalReminders || []).filter((r) => !(r.subKey === subKey && r.id === id)),
+      { id, subKey, title, body: message, url: safeUrl, fireAtMs, createdAtMs: now },
+    ];
+    await writePushSubscriptions(bucket, store);
+    return jsonResponse({ ok: true, id, fireAtMs });
+  }
+
+  // POST /api/store/push/delete-personal-reminder -> Device-bound personal reminder removal
+  if (method === 'POST' && parts.length === 2 && parts[0] === 'push' && parts[1] === 'delete-personal-reminder') {
+    const body = await parseJsonBody(request);
+    if (!body) return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
+    const endpoint = String(body.endpoint || '').trim();
+    const id = String(body.id || '').trim().slice(0, 80);
+    if (!isSafePushEndpoint(endpoint) || !id) {
+      return jsonResponse({ ok: false, error: 'INVALID_PAYLOAD' }, 400);
+    }
+    const subKey = await hashPushEndpoint(endpoint);
+    const store = await readPushSubscriptions(bucket);
+    const beforeLen = (store.personalReminders || []).length;
+    store.personalReminders = (store.personalReminders || []).filter((r) => !(r.subKey === subKey && r.id === id));
+    if (store.personalReminders.length !== beforeLen) {
+      await writePushSubscriptions(bucket, store);
+    }
+    return jsonResponse({ ok: true, removed: id });
+  }
+
+  // GET /api/store/push/stats -> Main Admin only subscriber stats, device/user roster, scheduled queue & recent sends
   if (method === 'GET' && parts.length === 2 && parts[0] === 'push' && parts[1] === 'stats') {
     if (!(await verifyMainAdminSecret(request, env))) {
       return jsonResponse({ ok: false, error: 'UNAUTHORIZED' }, 401);
     }
+    await dispatchDueScheduledPushes(bucket, env, true).catch(() => {});
     const [store, vapid] = await Promise.all([readPushSubscriptions(bucket), getOrCreateVapidKeys(bucket, env)]);
     const list = Object.values(store.subscriptions || {});
     let trCount = 0;
@@ -1654,7 +1912,84 @@ async function handleStoreApi(request, env, reqUrl, subPath, cors = {}) {
       unknownCount,
       subscribers,
       history: store.history || [],
+      scheduled: store.scheduled || [],
+      personalReminderCount: (store.personalReminders || []).length,
     });
+  }
+
+  // POST /api/store/push/schedule -> Main Admin only schedule a future push broadcast
+  if (method === 'POST' && parts.length === 2 && parts[0] === 'push' && parts[1] === 'schedule') {
+    if (!(await verifyMainAdminSecret(request, env))) {
+      return jsonResponse({ ok: false, error: 'UNAUTHORIZED' }, 401);
+    }
+    const vapid = await getOrCreateVapidKeys(bucket, env);
+    if (!vapid) {
+      return jsonResponse({ ok: false, error: 'VAPID_NOT_CONFIGURED' }, 503);
+    }
+    const body = await parseJsonBody(request);
+    if (!body) return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
+    const title = String(body.title || '').trim().slice(0, 120);
+    const message = String(body.body || body.message || '').trim().slice(0, 320);
+    const scheduledForMs = Number(body.scheduledForMs);
+    const now = Date.now();
+    if (!title || !message) {
+      return jsonResponse({ ok: false, error: 'MISSING_TITLE_OR_BODY' }, 400);
+    }
+    if (!Number.isFinite(scheduledForMs) || scheduledForMs < now + 15_000 || scheduledForMs > now + 60 * 24 * 60 * 60 * 1000) {
+      return jsonResponse({ ok: false, error: 'INVALID_SCHEDULE_TIME' }, 400);
+    }
+    const targetProg = body.targetProg === 'tr' ? 'tr' : body.targetProg === 'en' ? 'en' : '';
+    const targetMbu = ['I', 'II', 'III', 'IV', 'V'].includes(String(body.targetMbu || '').toUpperCase())
+      ? String(body.targetMbu).toUpperCase()
+      : '';
+    const targetLab = body.targetLab === '1' || body.targetLab === '2' ? body.targetLab : '';
+    const rawTargetSubIds = Array.isArray(body.targetSubIds)
+      ? body.targetSubIds.map((x) => String(x || '').trim()).filter((x) => x.length >= 8 && x.length <= 64).slice(0, 100)
+      : [];
+    const targetLabel = String(body.targetLabel || '').trim().slice(0, 120);
+    const validCategories = ['announcements', 'cancellations', 'overrides', 'polls', 'custom'];
+    const category = validCategories.includes(String(body.category || '')) ? String(body.category) : 'custom';
+    const urgency = body.urgency === 'high' || category === 'cancellations' ? 'high' : 'normal';
+    const rawUrl = String(body.url || './').trim();
+    const safeUrl = rawUrl.startsWith('./') || rawUrl.startsWith('/') || rawUrl.startsWith('#') ? rawUrl.slice(0, 200) : './';
+
+    const store = await readPushSubscriptions(bucket);
+    if ((store.scheduled || []).length >= 40) {
+      return jsonResponse({ ok: false, error: 'SCHEDULE_QUEUE_FULL' }, 429);
+    }
+    const item = {
+      id: `sched_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      title,
+      body: message,
+      category,
+      targetProg: rawTargetSubIds.length ? '' : targetProg,
+      targetMbu: rawTargetSubIds.length ? '' : targetMbu,
+      targetLab: rawTargetSubIds.length ? '' : targetLab,
+      targetSubIds: rawTargetSubIds,
+      targetLabel: rawTargetSubIds.length ? (targetLabel || `Kişiye Özel (${rawTargetSubIds.length})`) : '',
+      urgency,
+      url: safeUrl,
+      scheduledForMs,
+      createdAtMs: now,
+    };
+    store.scheduled = [...(store.scheduled || []), item].sort((a, b) => a.scheduledForMs - b.scheduledForMs);
+    await writePushSubscriptions(bucket, store);
+    return jsonResponse({ ok: true, item, totalScheduled: store.scheduled.length });
+  }
+
+  // POST /api/store/push/cancel-scheduled -> Main Admin only cancel a queued scheduled push
+  if (method === 'POST' && parts.length === 2 && parts[0] === 'push' && parts[1] === 'cancel-scheduled') {
+    if (!(await verifyMainAdminSecret(request, env))) {
+      return jsonResponse({ ok: false, error: 'UNAUTHORIZED' }, 401);
+    }
+    const body = await parseJsonBody(request);
+    if (!body) return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
+    const targetId = String(body.id || '').trim();
+    if (!targetId) return jsonResponse({ ok: false, error: 'MISSING_ID' }, 400);
+    const store = await readPushSubscriptions(bucket);
+    store.scheduled = (store.scheduled || []).filter((item) => String(item?.id || '') !== targetId);
+    await writePushSubscriptions(bucket, store);
+    return jsonResponse({ ok: true, remaining: store.scheduled.length });
   }
 
   // POST /api/store/push/delete-history -> Main Admin only delete one or all sent notification history entries
@@ -1710,99 +2045,24 @@ async function handleStoreApi(request, env, reqUrl, subPath, cors = {}) {
     if (!title || !message) {
       return jsonResponse({ ok: false, error: 'MISSING_TITLE_OR_BODY' }, 400);
     }
-    const targetProg = body.targetProg === 'tr' ? 'tr' : body.targetProg === 'en' ? 'en' : '';
-    const targetMbu = ['I', 'II', 'III', 'IV', 'V'].includes(String(body.targetMbu || '').toUpperCase())
-      ? String(body.targetMbu).toUpperCase()
-      : '';
-    const targetLab = body.targetLab === '1' || body.targetLab === '2' ? body.targetLab : '';
-    const rawTargetSubIds = Array.isArray(body.targetSubIds)
-      ? body.targetSubIds.map((x) => String(x || '').trim()).filter((x) => x.length >= 8 && x.length <= 64).slice(0, 100)
-      : [];
-    const targetSubIdSet = new Set(rawTargetSubIds);
-    const isDirectTarget = targetSubIdSet.size > 0;
-    const targetLabel = String(body.targetLabel || '').trim().slice(0, 120);
-    const validCategories = ['announcements', 'cancellations', 'overrides', 'polls', 'custom'];
-    const category = validCategories.includes(String(body.category || '')) ? String(body.category) : 'custom';
-    const urgency = body.urgency === 'high' || category === 'cancellations' ? 'high' : 'normal';
-    const rawUrl = String(body.url || './').trim();
-    const safeUrl = rawUrl.startsWith('./') || rawUrl.startsWith('/') || rawUrl.startsWith('#') ? rawUrl.slice(0, 200) : './';
-
     const store = await readPushSubscriptions(bucket);
-    const allEntries = Object.entries(store.subscriptions || {});
-    const targets = allEntries.filter(([subKey, s]) => {
-      if (!s || !s.endpoint || !s.keys?.p256dh || !s.keys?.auth) return false;
-      if (isDirectTarget) {
-        return targetSubIdSet.has(subKey) || targetSubIdSet.has(String(s.id || ''));
-      }
-      if (targetProg && s.prog && s.prog !== targetProg) return false;
-      if (targetMbu && s.mbu && s.mbu !== targetMbu) return false;
-      if (targetLab && s.lab && s.lab !== targetLab) return false;
-      if (s.prefs && s.prefs[category] === false) return false;
-      return true;
+    const result = await executePushDeliveryToStore(store, vapid, {
+      title,
+      body: message,
+      category: body.category,
+      targetProg: body.targetProg,
+      targetMbu: body.targetMbu,
+      targetLab: body.targetLab,
+      targetSubIds: body.targetSubIds,
+      targetLabel: body.targetLabel,
+      urgency: body.urgency,
+      url: body.url,
     });
-
-    const payloadObj = {
-      title,
-      body: message,
-      category,
-      tag: `inonu-${category}-${Date.now()}`,
-      url: safeUrl,
-      sentAtMs: Date.now(),
-    };
-
-    let delivered = 0;
-    let failed = 0;
-    const expiredKeys = [];
-    const batchSize = 20;
-    for (let i = 0; i < targets.length; i += batchSize) {
-      const batch = targets.slice(i, i + batchSize);
-      const results = await Promise.all(
-        batch.map(async ([subKey, sub]) => {
-          try {
-            const res = await sendWebPushNotification(sub, payloadObj, vapid, urgency);
-            return { subKey, ...res };
-          } catch {
-            return { subKey, ok: false, expired: false, status: 0 };
-          }
-        }),
-      );
-      for (const r of results) {
-        if (r.ok) delivered += 1;
-        else {
-          failed += 1;
-          if (r.expired) expiredKeys.push(r.subKey);
-        }
-      }
-    }
-
-    for (const k of expiredKeys) {
-      delete store.subscriptions[k];
-    }
-    const histEntry = {
-      id: `push_${Date.now().toString(36)}`,
-      title,
-      body: message,
-      category,
-      targetProg: isDirectTarget ? '' : targetProg,
-      targetMbu: isDirectTarget ? '' : targetMbu,
-      targetLab: isDirectTarget ? '' : targetLab,
-      targetLabel: isDirectTarget ? (targetLabel || `Kişiye Özel (${targets.length})`) : '',
-      targeted: targets.length,
-      delivered,
-      failed,
-      pruned: expiredKeys.length,
-      sentAtMs: Date.now(),
-    };
-    store.history = [histEntry, ...(store.history || [])].slice(0, 40);
     await writePushSubscriptions(bucket, store);
 
     return jsonResponse({
       ok: true,
-      targeted: targets.length,
-      delivered,
-      failed,
-      pruned: expiredKeys.length,
-      entry: histEntry,
+      ...result,
     });
   }
 
@@ -3605,5 +3865,16 @@ export default {
     }
 
     return jsonResponse({ ok: false, error: 'METHOD_NOT_ALLOWED' }, 405);
+  },
+
+  async scheduled(_event, env, ctx) {
+    if (env && env.MY_BUCKET) {
+      const work = dispatchDueScheduledPushes(env.MY_BUCKET, env, true).catch(() => {});
+      if (ctx && typeof ctx.waitUntil === 'function') {
+        ctx.waitUntil(work);
+      } else {
+        await work;
+      }
+    }
   },
 };

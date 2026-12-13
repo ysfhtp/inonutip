@@ -11,6 +11,7 @@ import { initAdminBiometricAndLock } from './adminBiometricAndLock.ts';
 import { initAdminCommandPalette } from './adminCommandPalette.ts';
 import { initUxEnhancements } from './uxEnhancements.ts';
 import { initPushNotifications } from './pushNotifications.ts';
+import { initNotificationInboxAndReminders } from './notificationInboxAndReminders.ts';
 import { ensureStudentSessionToken } from '../firebaseSync.ts';
 
 export function initModularMenus(): void {
@@ -25,6 +26,7 @@ export function initModularMenus(): void {
     initAdminCommandPalette();
     initUxEnhancements();
     initPushNotifications();
+    initNotificationInboxAndReminders();
     initCommitteeScores();
     initLazyModules();
     scheduleDeferredEnhancements();
