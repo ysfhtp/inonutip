@@ -106,7 +106,9 @@ self.addEventListener('activate', function (event) {
     'inonu-r2-pdfs-cache',
     'inonu-food-images-cache',
     'inonu-schedules-v1',
+    'inonu-lazy-chunks-cache',
     'inonu-lazy-chunks-cache-v2',
+    'inonu-lazy-chunks-cache-v3',
     'inonu-push-assets-v1',
   ];
   event.waitUntil(
@@ -123,6 +125,117 @@ self.addEventListener('activate', function (event) {
         );
       })
       .catch(function () {}),
+  );
+});
+
+function resolveScopedIndexUrl() {
+  try {
+    var base = (self.registration && self.registration.scope) || self.location.href;
+    return new URL('index.html', base).href;
+  } catch {
+    return './index.html';
+  }
+}
+
+function fetchNavigationWithTimeout(request, timeoutMs) {
+  return new Promise(function (resolve, reject) {
+    var settled = false;
+    var timer = setTimeout(function () {
+      if (!settled) {
+        settled = true;
+        reject(new Error('Navigation network timeout'));
+      }
+    }, timeoutMs);
+
+    var fetchReq;
+    try {
+      fetchReq = new Request(request.url, {
+        method: 'GET',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        redirect: 'follow',
+      });
+    } catch {
+      fetchReq = request;
+    }
+
+    fetch(fetchReq)
+      .then(function (resp) {
+        clearTimeout(timer);
+        if (settled) return;
+        settled = true;
+        if (!resp || !resp.ok) {
+          reject(new Error('Navigation HTTP ' + (resp ? resp.status : 0)));
+          return;
+        }
+        var ct = ((resp.headers && resp.headers.get('content-type')) || '').toLowerCase();
+        if (ct && ct.indexOf('text/html') === -1 && ct.indexOf('application/xhtml') === -1) {
+          reject(new Error('Unexpected navigation content-type'));
+          return;
+        }
+        try {
+          var copy = resp.clone();
+          caches.open('inonu-html-nav-v1').then(function (cache) {
+            return cache.put(resolveScopedIndexUrl(), copy);
+          }).catch(function () {});
+        } catch {
+          // ignore cache write error
+        }
+        resolve(resp);
+      })
+      .catch(function (err) {
+        clearTimeout(timer);
+        if (!settled) {
+          settled = true;
+          reject(err);
+        }
+      });
+  });
+}
+
+self.addEventListener('fetch', function (event) {
+  var req = event.request;
+  if (!req || req.method !== 'GET') return;
+
+  var isNavigate = false;
+  try {
+    isNavigate =
+      req.mode === 'navigate' ||
+      (req.headers && (req.headers.get('accept') || '').indexOf('text/html') !== -1);
+  } catch {
+    isNavigate = req.mode === 'navigate';
+  }
+  if (!isNavigate) return;
+
+  try {
+    var url = new URL(req.url);
+    if (url.origin !== self.location.origin) return;
+    if (url.pathname.indexOf('/api/') !== -1) return;
+    if (/\.(js|mjs|css|json|png|jpg|jpeg|webp|svg|ico|woff2?|pdf|webmanifest)$/i.test(url.pathname)) {
+      return;
+    }
+  } catch {
+    return;
+  }
+
+  event.respondWith(
+    fetchNavigationWithTimeout(req, 4000).catch(function () {
+      var indexUrl = resolveScopedIndexUrl();
+      return caches.match(req, { ignoreSearch: true }).then(function (directHit) {
+        if (directHit) return directHit;
+        return caches.open('inonu-html-nav-v1').then(function (navCache) {
+          return navCache.match(indexUrl, { ignoreSearch: true });
+        }).then(function (navHit) {
+          if (navHit) return navHit;
+          return caches.match(indexUrl, { ignoreSearch: true }).then(function (precacheHit) {
+            if (precacheHit) return precacheHit;
+            return caches.match('index.html', { ignoreSearch: true }).then(function (relHit) {
+              return relHit || fetch(req);
+            });
+          });
+        });
+      });
+    }),
   );
 });
 

@@ -2650,5 +2650,142 @@
   </nav>
 
   <div id="root"></div>
+  <script>
+    (function () {
+      try {
+        var u = new URL(window.location.href);
+        if (u.searchParams.has('__cb')) {
+          u.searchParams.delete('__cb');
+          var cleanUrl = u.pathname + (u.searchParams.toString() ? '?' + u.searchParams.toString() : '') + u.hash;
+          if (window.history && typeof window.history.replaceState === 'function') {
+            window.history.replaceState(null, '', cleanUrl);
+          }
+        }
+      } catch (e) {}
+
+      function clearBootCachesOnly() {
+        var tasks = [];
+        try {
+          if ('caches' in window && window.caches && typeof window.caches.keys === 'function') {
+            tasks.push(
+              window.caches.keys().then(function (keys) {
+                return Promise.all(
+                  keys.map(function (k) {
+                    if (k === 'inonu-push-assets-v2') return Promise.resolve();
+                    return window.caches.delete(k).catch(function () {});
+                  })
+                );
+              }).catch(function () {})
+            );
+          }
+        } catch (e) {}
+        try {
+          if ('serviceWorker' in navigator && navigator.serviceWorker && typeof navigator.serviceWorker.getRegistrations === 'function') {
+            tasks.push(
+              navigator.serviceWorker.getRegistrations().then(function (regs) {
+                return Promise.all(
+                  regs.map(function (r) {
+                    return r.update().catch(function () {});
+                  })
+                );
+              }).catch(function () {})
+            );
+          }
+        } catch (e) {}
+        return Promise.all(tasks);
+      }
+
+      window.__INONU_HARD_RESET_AND_RELOAD__ = function (forceBust) {
+        try {
+          document.documentElement.classList.remove('site-locked-locked');
+        } catch (e) {}
+        try {
+          sessionStorage.removeItem('inonu_api_backend_static');
+          sessionStorage.removeItem('inonu_auto_reloaded_build_v1');
+        } catch (e) {}
+        clearBootCachesOnly().finally(function () {
+          try {
+            if (forceBust) {
+              var nextUrl = new URL(window.location.href);
+              nextUrl.searchParams.set('__cb', String(Date.now()));
+              window.location.replace(nextUrl.toString());
+              return;
+            }
+          } catch (e) {}
+          window.location.reload();
+        });
+      };
+
+      function showBootFallbackCard(reasonText) {
+        try {
+          document.documentElement.classList.remove('site-locked-locked');
+          if (window.__INONU_BOOT_READY__) return;
+          if (document.getElementById('inonuBootRecoveryCard')) return;
+          var wrap = document.createElement('div');
+          wrap.id = 'inonuBootRecoveryCard';
+          wrap.style.cssText = 'position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(5,6,11,0.88);backdrop-filter:blur(12px);';
+          wrap.innerHTML =
+            '<div style="max-width:360px;width:100%;border-radius:24px;padding:22px;background:rgba(15,23,42,0.92);border:1px solid rgba(148,163,184,0.22);color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,Inter,system-ui,sans-serif;text-align:center;box-shadow:0 24px 64px rgba(0,0,0,0.45);">' +
+              '<p style="margin:0 0 6px;font-size:16px;font-weight:700;">Sayfa Başlatılamadı</p>' +
+              '<p style="margin:0 0 16px;font-size:12.5px;color:#cbd5e1;line-height:1.5;">' + (reasonText || 'Tarayıcı önbelleği eski kalmış olabilir. Önbelleği temizleyip yenileyin.') + '</p>' +
+              '<button id="btnInonuBootReset" type="button" style="width:100%;min-height:44px;border:0;border-radius:14px;background:#2563eb;color:#fff;font-size:13.5px;font-weight:700;cursor:pointer;">Önbelleği Temizle ve Yenile</button>' +
+            '</div>';
+          document.body.appendChild(wrap);
+          var btn = document.getElementById('btnInonuBootReset');
+          if (btn) {
+            btn.addEventListener('click', function () {
+              btn.disabled = true;
+              btn.textContent = 'Yenileniyor...';
+              window.__INONU_HARD_RESET_AND_RELOAD__(true);
+            });
+          }
+        } catch (e) {}
+      }
+
+      var bootScriptErrorCount = 0;
+      window.addEventListener('error', function (ev) {
+        if (window.__INONU_BOOT_READY__) return;
+        var tgt = ev && ev.target;
+        var isScriptOrModule = tgt && (tgt.tagName === 'SCRIPT' || tgt.tagName === 'LINK');
+        var msg = String((ev && ev.message) || '');
+        if (isScriptOrModule || /dynamically imported module|ChunkLoadError|module script/i.test(msg)) {
+          bootScriptErrorCount += 1;
+          if (bootScriptErrorCount === 1) {
+            try {
+              var prevAt = Number(sessionStorage.getItem('inonu_boot_watchdog_retry_v1') || 0);
+              if (!prevAt || Date.now() - prevAt > 20000) {
+                sessionStorage.setItem('inonu_boot_watchdog_retry_v1', String(Date.now()));
+                window.__INONU_HARD_RESET_AND_RELOAD__(true);
+                return;
+              }
+            } catch (e) {}
+            showBootFallbackCard();
+          }
+        }
+      }, true);
+
+      setTimeout(function () {
+        if (window.__INONU_BOOT_READY__) return;
+        try {
+          var mainEl = document.getElementById('appMain');
+          var authGate = document.getElementById('authGate');
+          var authVisible = Boolean(authGate && !authGate.classList.contains('hidden'));
+          var sections = mainEl ? mainEl.querySelectorAll(':scope > section') : [];
+          var anySectionVisible = false;
+          for (var i = 0; i < sections.length; i++) {
+            if (!sections[i].classList.contains('hidden')) {
+              anySectionVisible = true;
+              break;
+            }
+          }
+          if (!authVisible && (!anySectionVisible || document.documentElement.classList.contains('site-locked-locked'))) {
+            showBootFallbackCard();
+          }
+        } catch (e) {
+          showBootFallbackCard();
+        }
+      }, 9000);
+    })();
+  </script>
   <script type="module" src="/src/main.tsx"></script>
 </body></html>

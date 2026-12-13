@@ -223,12 +223,17 @@ const ADMIN_DELETE_COLLECTIONS = new Set([
 ]);
 
 const DEFAULT_ALLOWED_ORIGIN_PATTERNS = [
-  /^https:\/\/[a-z0-9-]+\.github\.io$/i,
-  /^https:\/\/[a-z0-9-]+\.pages\.dev$/i,
-  /^https:\/\/[a-z0-9-]+\.run\.app$/i,
-  /^https:\/\/inonu-pdf-uploader\.icinvpn81\.workers\.dev$/i,
-  /^http:\/\/localhost(?::\d{2,5})?$/i,
-  /^http:\/\/127\.0\.0\.1(?::\d{2,5})?$/i,
+  /^https:\/\/[a-z0-9.-]+\.github\.io$/i,
+  /^https:\/\/[a-z0-9.-]+\.pages\.dev$/i,
+  /^https:\/\/[a-z0-9.-]+\.run\.app$/i,
+  /^https:\/\/[a-z0-9.-]+\.netlify\.app$/i,
+  /^https:\/\/[a-z0-9.-]+\.vercel\.app$/i,
+  /^https:\/\/[a-z0-9.-]+\.web\.app$/i,
+  /^https:\/\/[a-z0-9.-]+\.firebaseapp\.com$/i,
+  /^https:\/\/[a-z0-9.-]+\.workers\.dev$/i,
+  /^https:\/\/[a-z0-9.-]+\.usercontent\.goog$/i,
+  /^https?:\/\/localhost(?::\d{2,5})?$/i,
+  /^https?:\/\/127\.0\.0\.1(?::\d{2,5})?$/i,
 ];
 
 function parseConfiguredOrigins(env) {
@@ -243,10 +248,11 @@ function parseConfiguredOrigins(env) {
 function isOriginAllowed(origin, env) {
   const cleanOrigin = String(origin || '').trim().replace(/\/+$/, '');
   if (!cleanOrigin) return true; // Same-origin / non-browser requests without Origin header
+  const strict = String(env?.STRICT_CORS || '') === '1';
   const lower = cleanOrigin.toLowerCase();
   const configured = parseConfiguredOrigins(env);
   if (configured.length > 0) {
-    if (configured.includes(lower)) return true;
+    if (configured.includes('*') || configured.includes(lower)) return true;
     // Allow explicit wildcard host patterns like https://*.example.com if user configured them
     for (const pat of configured) {
       if (pat.includes('*')) {
@@ -254,11 +260,13 @@ function isOriginAllowed(origin, env) {
         if (new RegExp(`^${escaped}$`, 'i').test(lower)) return true;
       }
     }
-    // Always keep localhost dev origins unless STRICT_CORS=1
-    if (String(env?.STRICT_CORS || '') !== '1' && /^http:\/\/(localhost|127\.0\.0\.1)(?::\d{2,5})?$/i.test(cleanOrigin)) {
+    if (!strict && (/^https?:\/\/(localhost|127\.0\.0\.1)(?::\d{2,5})?$/i.test(cleanOrigin) || DEFAULT_ALLOWED_ORIGIN_PATTERNS.some((re) => re.test(cleanOrigin)))) {
       return true;
     }
     return false;
+  }
+  if (!strict && /^https?:\/\/[^/\s]+$/i.test(cleanOrigin)) {
+    return true;
   }
   return DEFAULT_ALLOWED_ORIGIN_PATTERNS.some((re) => re.test(cleanOrigin));
 }

@@ -419,7 +419,8 @@ export default defineConfig(({ mode }) => {
       universalBrowserCompatPlugin(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['favicon.png', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png', 'push-badge-96.png', 'push-sw.js'],
+        injectRegister: false,
+        includeAssets: [],
         manifest: pwaManifest,
         workbox: {
           importScripts: ['push-sw.js'],
@@ -443,7 +444,8 @@ export default defineConfig(({ mode }) => {
             '**/today_mockup.jpg',
           ],
           maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
-          navigateFallbackDenylist: [/^\/api\//],
+          // Navigation HTML is handled Network-First in push-sw.js with precached index.html offline fallback
+          navigateFallback: null as unknown as string,
           runtimeCaching: [
             {
               urlPattern: /\/data\.json(\?.*)?$/i,
@@ -555,12 +557,12 @@ export default defineConfig(({ mode }) => {
               },
             },
             {
-              urlPattern: /\/assets\/.*\.(js|mjs)$/i,
-              handler: 'CacheFirst',
+              urlPattern: /\/assets\/.*\.(js|mjs|css)$/i,
+              handler: 'StaleWhileRevalidate',
               options: {
-                cacheName: 'inonu-lazy-chunks-cache-v3',
+                cacheName: 'inonu-lazy-chunks-cache-v4',
                 expiration: {
-                  maxEntries: 15,
+                  maxEntries: 40,
                   maxAgeSeconds: 60 * 60 * 24 * 7,
                 },
                 cacheableResponse: {

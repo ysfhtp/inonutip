@@ -1,6 +1,6 @@
 import './polyfills.ts';
 import {createRoot} from 'react-dom/client';
-import {registerSW} from 'virtual:pwa-register';
+import { registerSW } from 'virtual:pwa-register';
 
 declare const __APP_BUILD_ID__: string;
 import {initErrorMonitor} from './modules/errorMonitor.ts';
