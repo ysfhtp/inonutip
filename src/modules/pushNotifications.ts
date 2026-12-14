@@ -21,6 +21,7 @@ export interface PushSubscriberItem {
   isStandalone: boolean;
   deviceId: string;
   prefs: Partial<PushCategoryPrefs>;
+  createdAtMs?: number;
   updatedAtMs: number;
 }
 

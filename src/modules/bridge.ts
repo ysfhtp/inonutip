@@ -263,6 +263,7 @@ declare global {
         instructor?: string;
         title?: string;
       }) => void;
+      closePushSubDetail?: () => void;
     };
     __INONU_STUDY_ROOMS__?: {
       open: (initialTopic?: string) => void;

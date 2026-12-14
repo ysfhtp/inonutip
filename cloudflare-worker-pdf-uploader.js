@@ -1765,7 +1765,7 @@ async function handleStoreApi(request, env, reqUrl, subPath, cors = {}) {
       deviceLabel: deviceLabel || prev.deviceLabel || '',
       isStandalone,
       prefs,
-      deviceId: getRequestDeviceId(request, reqUrl),
+      deviceId: getRequestDeviceId(request, reqUrl) || String(prev.deviceId || ''),
       createdAtMs: Number(prev.createdAtMs) || now,
       updatedAtMs: now,
     };
@@ -1884,8 +1884,74 @@ async function handleStoreApi(request, env, reqUrl, subPath, cors = {}) {
       return jsonResponse({ ok: false, error: 'UNAUTHORIZED' }, 401);
     }
     await dispatchDueScheduledPushes(bucket, env, true).catch(() => {});
-    const [store, vapid] = await Promise.all([readPushSubscriptions(bucket), getOrCreateVapidKeys(bucket, env)]);
+    const [store, vapid, presenceStore] = await Promise.all([
+      readPushSubscriptions(bucket),
+      getOrCreateVapidKeys(bucket, env),
+      readPresenceSessions(bucket).catch(() => ({ sessions: {} })),
+    ]);
     const list = Object.values(store.subscriptions || {});
+    const allSessions = Object.values(presenceStore?.sessions || {}).filter(
+      (v) => v && typeof v === 'object' && VALID_HEX32_RE.test(String(v.id || '').toLowerCase())
+    );
+    const claimedIds = new Set(
+      list
+        .map((s) => String(s?.deviceId || '').trim().toLowerCase())
+        .filter((id) => VALID_HEX32_RE.test(id))
+    );
+
+    const resolveSessionDeviceId = (s) => {
+      const existing = String(s?.deviceId || '').trim().toLowerCase();
+      if (VALID_HEX32_RE.test(existing)) return existing;
+      const sHash = String(s?.studentHash || '').trim().toLowerCase();
+      const lbl = String(s?.deviceLabel || '').toLowerCase();
+      const plat = /iphone|ipad/.test(lbl) ? 'ios' : /android/.test(lbl) ? 'android' : /windows|mac|linux/.test(lbl) ? 'desktop' : '';
+      const modelMatch = lbl.match(/\(([^)]+)\)/);
+      const modelHint = modelMatch ? modelMatch[1].trim() : '';
+      const parts = lbl.split('·').map((p) => p.trim());
+      const browserHint = parts.length > 1 && parts[1] !== 'uygulama' && parts[1] !== 'tarayıcı' ? parts[1] : '';
+      const sTime = Number(s?.updatedAtMs) || Number(s?.createdAtMs) || 0;
+
+      let bestId = '';
+      let bestScore = 0;
+      for (const v of allSessions) {
+        const vId = String(v.id || '').toLowerCase();
+        const vPlat = String(v.platform || '').toLowerCase();
+        if (plat && vPlat && plat !== vPlat) continue;
+        const vHash = String(v.studentHash || '').trim().toLowerCase();
+        const vLogins = Array.isArray(v.recentLogins) ? v.recentLogins.map((r) => String(r?.studentHash || '').toLowerCase()) : [];
+
+        let score = 0;
+        if (sHash) {
+          if (vHash === sHash || vLogins.includes(sHash)) score += 100;
+          else if (vHash) continue;
+        } else {
+          if (!vHash) score += 25;
+          else if (v.role === 'guest') score += 15;
+        }
+        if (Boolean(v.pwa) === Boolean(s?.isStandalone)) score += 20;
+        if (modelHint && String(v.deviceBrandModel || '').toLowerCase().includes(modelHint)) score += 35;
+        if (browserHint && String(v.browser || '').toLowerCase().includes(browserHint)) score += 20;
+        if (s?.prog && v.prog && s.prog === v.prog) score += 15;
+        if (sTime > 0) {
+          const firstMs = Number(v.firstSeenAtMs) || 0;
+          const lastMs = Number(v.lastSeenAtMs) || 0;
+          if (firstMs > 0 && sTime >= firstMs - 180_000 && sTime <= lastMs + 180_000) score += 35;
+          else if (lastMs > 0 && Math.abs(lastMs - sTime) <= 24 * 60 * 60 * 1000) score += 18;
+          else if (lastMs > 0 && Math.abs(lastMs - sTime) <= 7 * 24 * 60 * 60 * 1000) score += 6;
+        }
+        if (!claimedIds.has(vId)) score += 12;
+        if (score > bestScore) {
+          bestScore = score;
+          bestId = vId;
+        }
+      }
+      if (bestId && bestScore >= 35) {
+        claimedIds.add(bestId);
+        return bestId;
+      }
+      return '';
+    };
+
     let trCount = 0;
     let enCount = 0;
     let unknownCount = 0;
@@ -1905,8 +1971,9 @@ async function handleStoreApi(request, env, reqUrl, subPath, cors = {}) {
         lab: String(s?.lab || ''),
         deviceLabel: String(s?.deviceLabel || ''),
         isStandalone: Boolean(s?.isStandalone),
-        deviceId: String(s?.deviceId || ''),
+        deviceId: resolveSessionDeviceId(s),
         prefs: s?.prefs || {},
+        createdAtMs: Number(s?.createdAtMs) || 0,
         updatedAtMs: Number(s?.updatedAtMs) || 0,
       }))
       .sort((a, b) => b.updatedAtMs - a.updatedAtMs);

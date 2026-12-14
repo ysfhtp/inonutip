@@ -41,8 +41,10 @@ import {
   scheduleAdminPushBroadcast,
   sendAdminPushBroadcast,
   type AdminPushStats,
+  type PushCategoryPrefs,
   type PushSubscriberItem,
 } from './pushNotifications.ts';
+import { refreshAdminAnalytics, type AppVisitorDoc } from './presenceAnalytics.ts';
 
 let initialized = false;
 
@@ -471,7 +473,7 @@ export function initAdminExtras(): void {
           <button id="btnAdminPushTabUnsub" type="button" class="ios-press flex-1 px-3 py-1.5 rounded-xl text-[11px] font-semibold ios-pill-control text-slate-600 dark:text-slate-300 transition">Açmayanlar (<span id="adminPushUnsubCountBadge">0</span>)</button>
         </div>
 
-        <input id="adminPushSubSearch" type="search" autocomplete="off" placeholder="İsim, son 4 hane veya cihaz ara..." class="w-full ios-pill-control rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40" />
+        <input id="adminPushSubSearch" type="search" autocomplete="off" placeholder="İsim, son 4 hane, cihaz veya cihaz kodu ara..." class="w-full ios-pill-control rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40" />
 
         <div id="adminPushSubList" class="space-y-1.5 max-h-60 overflow-y-auto overscroll-contain pr-0.5"></div>
       </div>
@@ -2555,14 +2557,412 @@ export function initAdminExtras(): void {
     if (btn) btn.classList.toggle('hidden', !Boolean(getBridge()?.isAdmin()));
   };
 
-  const resolveSubscriberDisplayName = (sub: PushSubscriberItem): { name: string; last4: string } => {
+  let cachedPushVisitors: AppVisitorDoc[] = [];
+  let resolvedSubSessionMap = new Map<string, { deviceId: string; visitor: AppVisitorDoc | null }>();
+
+  const parseSubDeviceHints = (deviceLabel: string) => {
+    const lbl = String(deviceLabel || '').toLowerCase();
+    let platform: '' | 'ios' | 'android' | 'desktop' = '';
+    if (/iphone|ipad/.test(lbl)) platform = 'ios';
+    else if (/android/.test(lbl)) platform = 'android';
+    else if (/windows|mac|linux/.test(lbl)) platform = 'desktop';
+    const modelMatch = lbl.match(/\(([^)]+)\)/);
+    const modelHint = modelMatch ? modelMatch[1].trim() : '';
+    const parts = lbl.split('·').map((p) => p.trim());
+    const browserHint = parts.length > 1 && parts[1] !== 'uygulama' && parts[1] !== 'tarayıcı' ? parts[1] : '';
+    return { platform, modelHint, browserHint };
+  };
+
+  const rebuildResolvedSubSessions = (subs: PushSubscriberItem[], visitors: AppVisitorDoc[]) => {
+    const nextMap = new Map<string, { deviceId: string; visitor: AppVisitorDoc | null }>();
+    const visitorById = new Map<string, AppVisitorDoc>();
+    for (const v of visitors) {
+      if (v.id) visitorById.set(v.id.toLowerCase(), v);
+    }
+
+    const claimedVisitorIds = new Set<string>();
+    const unmatchedSubs: PushSubscriberItem[] = [];
+
+    // Pass 1: exact deviceId matches
+    for (const sub of subs) {
+      const cleanDevId = String(sub.deviceId || '').trim().toLowerCase();
+      if (/^[a-f0-9]{32}$/.test(cleanDevId)) {
+        const matched = visitorById.get(cleanDevId) || null;
+        if (matched) claimedVisitorIds.add(matched.id.toLowerCase());
+        nextMap.set(sub.id, { deviceId: cleanDevId, visitor: matched });
+      } else {
+        unmatchedSubs.push(sub);
+      }
+    }
+
+    // Pass 2: match any older subscription without deviceId against existing sessions immediately
+    for (const sub of unmatchedSubs) {
+      const subHash = String(sub.studentHash || '').trim().toLowerCase();
+      const hints = parseSubDeviceHints(sub.deviceLabel);
+      const subTime = Number(sub.updatedAtMs) || Number(sub.createdAtMs) || 0;
+
+      let bestVisitor: AppVisitorDoc | null = null;
+      let bestScore = 0;
+
+      for (const v of visitors) {
+        const vId = v.id.toLowerCase();
+        if (hints.platform && v.platform && hints.platform !== v.platform) continue;
+
+        const vHash = String(v.studentHash || '').trim().toLowerCase();
+        const vLoginHashes = (v.recentLogins || []).map((r) => String(r.studentHash || '').trim().toLowerCase());
+
+        let score = 0;
+        if (subHash) {
+          if (vHash === subHash || vLoginHashes.includes(subHash)) {
+            score += 100;
+          } else if (vHash) {
+            continue;
+          }
+        } else {
+          if (!vHash) score += 25;
+          else if (v.role === 'guest') score += 15;
+        }
+
+        if (v.pwa === Boolean(sub.isStandalone)) score += 20;
+        if (hints.modelHint && v.deviceBrandModel.toLowerCase().includes(hints.modelHint)) score += 35;
+        if (hints.browserHint && v.browser.toLowerCase().includes(hints.browserHint)) score += 20;
+        if (sub.prog && v.prog && sub.prog === v.prog) score += 15;
+
+        if (subTime > 0) {
+          if (v.firstSeenAtMs > 0 && subTime >= v.firstSeenAtMs - 180_000 && subTime <= v.lastSeenAtMs + 180_000) {
+            score += 35;
+          } else if (v.lastSeenAtMs > 0 && Math.abs(v.lastSeenAtMs - subTime) <= 24 * 60 * 60 * 1000) {
+            score += 18;
+          } else if (v.lastSeenAtMs > 0 && Math.abs(v.lastSeenAtMs - subTime) <= 7 * 24 * 60 * 60 * 1000) {
+            score += 6;
+          }
+        }
+
+        if (!claimedVisitorIds.has(vId)) score += 12;
+
+        if (score > bestScore) {
+          bestScore = score;
+          bestVisitor = v;
+        }
+      }
+
+      if (bestVisitor && bestScore >= 35) {
+        const matchedId = bestVisitor.id.toLowerCase();
+        claimedVisitorIds.add(matchedId);
+        nextMap.set(sub.id, { deviceId: matchedId, visitor: bestVisitor });
+      } else {
+        nextMap.set(sub.id, { deviceId: '', visitor: null });
+      }
+    }
+
+    resolvedSubSessionMap = nextMap;
+  };
+
+  const resolveSubscriberDisplayName = (
+    sub: PushSubscriberItem
+  ): {
+    name: string;
+    last4: string;
+    isGuest: boolean;
+    shortCode: string;
+    resolvedDeviceId: string;
+    matchedVisitor: AppVisitorDoc | null;
+  } => {
+    const resolved = resolvedSubSessionMap.get(sub.id);
+    const matchedVisitor = resolved?.visitor || null;
+    const resolvedDeviceId = resolved?.deviceId || String(sub.deviceId || '').trim().toLowerCase();
     const students = getBridge()?.getAdminStudents?.() || [];
-    const matched = sub.studentHash
-      ? students.find((st) => String(st.authHash || '').toLowerCase() === sub.studentHash.toLowerCase())
+    const lookupHash = (sub.studentHash || matchedVisitor?.studentHash || '').toLowerCase();
+    const matched = lookupHash
+      ? students.find((st) => String(st.authHash || '').toLowerCase() === lookupHash)
       : undefined;
-    const name = sub.studentName || matched?.name || 'Misafir Cihaz';
-    const last4 = sub.studentLast4 || matched?.last4 || '';
-    return { name, last4 };
+    const resolvedName = (sub.studentName || matched?.name || matchedVisitor?.studentName || '').trim();
+    const isGuest = !resolvedName;
+    const name = resolvedName || 'Anonim Cihaz';
+    const last4 = sub.studentLast4 || matched?.last4 || matchedVisitor?.last4 || '';
+    const rawCode = (resolvedDeviceId || sub.id || '').trim();
+    const shortCode = rawCode ? rawCode.slice(0, 8) : '';
+    return { name, last4, isGuest, shortCode, resolvedDeviceId, matchedVisitor };
+  };
+
+  let activePushSubDetailId = '';
+
+  const closePushSubDetailModal = () => {
+    const overlay = document.getElementById('adminPushSubDetailModal');
+    if (!overlay || overlay.classList.contains('hidden')) return;
+    activePushSubDetailId = '';
+    overlay.setAttribute('aria-hidden', 'true');
+    overlay.classList.add('opacity-0');
+    const card = document.getElementById('adminPushSubDetailCard');
+    card?.classList.add('scale-95', 'translate-y-2');
+    window.setTimeout(() => {
+      overlay.classList.add('hidden');
+      getBridge()?.syncModalScrollLock();
+    }, 180);
+  };
+
+  const copyTextSafe = async (text: string): Promise<boolean> => {
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {
+      // fall back below
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return ok;
+    } catch {
+      return false;
+    }
+  };
+
+  const ensurePushSubDetailModal = (): HTMLElement => {
+    let overlay = document.getElementById('adminPushSubDetailModal');
+    if (overlay) return overlay;
+
+    overlay = document.createElement('div');
+    overlay.id = 'adminPushSubDetailModal';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-hidden', 'true');
+    overlay.className =
+      'fixed inset-0 z-[74] hidden bg-black/45 backdrop-blur-md ios-safe-modal flex items-center justify-center p-3 min-[360px]:p-4 opacity-0 transition-opacity duration-200';
+    overlay.innerHTML = `
+      <div id="adminPushSubDetailCard" class="ios-glass rounded-3xl max-w-[360px] w-full max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden shadow-2xl transform scale-95 translate-y-2 transition-transform duration-200">
+        <div class="shrink-0 grid grid-cols-[32px_1fr_32px] items-center gap-2 px-4 pt-3.5 pb-2.5 border-b border-slate-200/50 dark:border-slate-800/70">
+          <span class="w-8 h-8" aria-hidden="true"></span>
+          <h3 class="text-[13.5px] font-bold text-slate-900 dark:text-white truncate text-center">Cihaz Detayı</h3>
+          <button id="btnCloseAdminPushSubDetail" type="button" class="ios-press touch-target-44 w-8 h-8 rounded-full ios-pill-control hover:bg-slate-500/15 text-slate-500 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white flex items-center justify-center shrink-0 transition" aria-label="Kapat">✕</button>
+        </div>
+        <div id="adminPushSubDetailBody" class="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-3.5 space-y-3"></div>
+        <div id="adminPushSubDetailFooter" class="shrink-0 px-4 py-3 border-t border-slate-200/60 dark:border-slate-800/80 space-y-2"></div>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+
+    overlay.addEventListener('click', (ev) => {
+      if (ev.target === overlay) closePushSubDetailModal();
+    });
+    overlay.querySelector('#btnCloseAdminPushSubDetail')?.addEventListener('click', closePushSubDetailModal);
+
+    overlay.addEventListener('click', async (ev) => {
+      const target = ev.target as HTMLElement | null;
+      if (!target) return;
+
+      const copyBtn = target.closest<HTMLButtonElement>('[data-push-detail-copy]');
+      if (copyBtn) {
+        const val = copyBtn.getAttribute('data-push-detail-copy') || '';
+        if (!val) return;
+        const ok = await copyTextSafe(val);
+        getBridge()?.triggerHaptic('selection');
+        getBridge()?.showToast(ok ? 'Cihaz kodu kopyalandı.' : 'Kopyalanamadı.');
+        return;
+      }
+
+      const findSessionBtn = target.closest<HTMLButtonElement>('[data-push-detail-find-session]');
+      if (findSessionBtn) {
+        const devId = (findSessionBtn.getAttribute('data-push-detail-find-session') || '').trim().toLowerCase();
+        if (!devId) return;
+        getBridge()?.triggerHaptic('selection');
+        closePushSubDetailModal();
+        window.dispatchEvent(
+          new CustomEvent('inonu-open-analytics-search', { detail: { query: devId, deviceId: devId } })
+        );
+        getBridge()?.switchAdminTab('extras-analytics', true);
+        return;
+      }
+
+      const directBtn = target.closest<HTMLButtonElement>('[data-push-detail-direct]');
+      if (directBtn) {
+        const subId = directBtn.getAttribute('data-push-detail-direct') || '';
+        if (!subId) return;
+        selectedDirectSubIds.add(subId);
+        pushSendMode = 'direct';
+        renderPushSubscribersList();
+        syncPushModeUi();
+        getBridge()?.triggerHaptic('selection');
+        closePushSubDetailModal();
+        const titleInp = document.getElementById('adminPushTitleInput') as HTMLInputElement | null;
+        titleInp?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        window.setTimeout(() => titleInp?.focus(), 220);
+        return;
+      }
+
+      const delBtn = target.closest<HTMLButtonElement>('[data-push-detail-del]');
+      if (delBtn) {
+        const subId = delBtn.getAttribute('data-push-detail-del') || '';
+        if (!subId) return;
+        delBtn.disabled = true;
+        const ok = await deleteAdminPushSubscriber(subId);
+        if (ok) {
+          selectedDirectSubIds.delete(subId);
+          closePushSubDetailModal();
+          getBridge()?.showToast('Abone cihaz listeden silindi.');
+          void refreshAdminPushPanel();
+        } else {
+          delBtn.disabled = false;
+          getBridge()?.showToast('Abone cihaz silinemedi.');
+        }
+      }
+    });
+
+    return overlay;
+  };
+
+  const openPushSubDetailModal = (sub: PushSubscriberItem) => {
+    const overlay = ensurePushSubDetailModal();
+    const bodyEl = document.getElementById('adminPushSubDetailBody');
+    const footerEl = document.getElementById('adminPushSubDetailFooter');
+    if (!bodyEl || !footerEl) return;
+
+    activePushSubDetailId = sub.id;
+    const info = resolveSubscriberDisplayName(sub);
+    const v = info.matchedVisitor;
+    const effectiveDeviceId = info.resolvedDeviceId;
+    const displayCode = effectiveDeviceId || sub.id || '—';
+    const deviceTxt = v?.deviceBrandModel
+      ? `${v.deviceBrandModel}${v.browser ? ` · ${v.browser}` : ''}`
+      : sub.deviceLabel || (sub.isStandalone ? 'Uygulama (PWA)' : 'Web Tarayıcı');
+    const metaParts = [
+      (sub.prog || v?.prog) ? String(sub.prog || v?.prog).toUpperCase() : '',
+      (sub.mbu || v?.mbu) ? `MBU ${sub.mbu || v?.mbu}` : '',
+      (sub.lab || v?.lab) ? `Lab ${sub.lab || v?.lab}` : '',
+    ].filter(Boolean);
+
+    const fmtFullDt = (ms?: number) =>
+      ms && ms > 0
+        ? new Date(ms).toLocaleString('tr-TR', {
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+          })
+        : '—';
+
+    const showCreated = Boolean(sub.createdAtMs && sub.createdAtMs > 0 && Math.abs((sub.updatedAtMs || 0) - sub.createdAtMs) > 60_000);
+    const isSessionLive = Boolean(v && v.isOnline && Date.now() - v.lastSeenAtMs <= 120_000);
+    const lastKnownLogin = info.isGuest && v?.recentLogins?.length ? v.recentLogins[0] : null;
+    const prefs = sub.prefs || {};
+    const catSpecs: Array<{ key: keyof PushCategoryPrefs; label: string }> = [
+      { key: 'announcements', label: 'Duyurular' },
+      { key: 'cancellations', label: 'Ders İptalleri' },
+      { key: 'overrides', label: 'Saat / Amfi' },
+      { key: 'polls', label: 'Canlı Anketler' },
+    ];
+
+    bodyEl.innerHTML = `
+      <div class="ios-pill-control rounded-2xl p-3 flex items-center gap-3">
+        <span class="w-10 h-10 rounded-2xl ${info.isGuest ? 'bg-amber-500/15 text-amber-600 dark:text-amber-300' : 'bg-blue-500/15 text-blue-600 dark:text-blue-400'} flex items-center justify-center shrink-0">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            ${
+              info.isGuest
+                ? '<path stroke-linecap="round" stroke-linejoin="round" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"/>'
+                : '<path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/>'
+            }
+          </svg>
+        </span>
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <p class="text-[13px] font-bold text-slate-900 dark:text-white truncate">${escapeHtml(info.name)}</p>
+            ${info.last4 ? `<span class="text-[10.5px] font-mono text-slate-400">••${escapeHtml(info.last4)}</span>` : ''}
+          </div>
+          <div class="flex items-center gap-1.5 flex-wrap mt-1">
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${info.isGuest ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300' : 'bg-blue-500/15 text-blue-700 dark:text-blue-300'}">${info.isGuest ? 'Anonim / Misafir' : 'Kayıtlı Öğrenci'}</span>
+            ${isSessionLive ? `<span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">Çevrimiçi</span>` : ''}
+            ${metaParts.length ? `<span class="px-2 py-0.5 rounded-full bg-slate-500/12 text-slate-600 dark:text-slate-300 text-[10px] font-semibold">${escapeHtml(metaParts.join(' · '))}</span>` : ''}
+          </div>
+          ${
+            lastKnownLogin?.studentName
+              ? `<p class="text-[10.5px] text-amber-700 dark:text-amber-300 font-semibold mt-1 truncate">Son giriş: ${escapeHtml(lastKnownLogin.studentName)}${lastKnownLogin.maskedId ? ` (${escapeHtml(lastKnownLogin.maskedId)})` : ''}</p>`
+              : ''
+          }
+        </div>
+      </div>
+
+      <div class="ios-pill-control rounded-2xl p-3 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Cihaz Kodu (Device ID)</span>
+          <button type="button" data-push-detail-copy="${escapeHtml(displayCode)}" class="ios-press px-2.5 py-0.5 rounded-full bg-blue-500/15 text-blue-600 dark:text-blue-300 text-[10.5px] font-bold hover:bg-blue-500/25 transition">Kopyala</button>
+        </div>
+        <div class="font-mono text-[11px] font-semibold text-slate-800 dark:text-slate-100 break-all select-all leading-relaxed bg-slate-500/8 rounded-xl px-2.5 py-2">${escapeHtml(displayCode)}</div>
+        ${
+          effectiveDeviceId && sub.id && effectiveDeviceId !== sub.id
+            ? `<p class="text-[10px] text-slate-400 font-mono truncate">Abonelik ID: ${escapeHtml(sub.id.slice(0, 16))}…</p>`
+            : ''
+        }
+      </div>
+
+      <div class="grid grid-cols-2 gap-2">
+        <div class="ios-pill-control rounded-2xl p-2.5 space-y-0.5">
+          <span class="block text-[9.5px] font-bold uppercase tracking-wider text-slate-400">Cihaz &amp; Mod</span>
+          <span class="block text-[11.5px] font-bold text-slate-900 dark:text-white leading-snug break-words">${escapeHtml(deviceTxt)}</span>
+          <span class="inline-block mt-0.5 px-1.5 py-0.5 rounded-md bg-slate-500/10 text-[9.5px] font-semibold text-slate-500 dark:text-slate-300">${sub.isStandalone || v?.pwa ? 'Uygulama (PWA)' : 'Web Tarayıcı'}</span>
+        </div>
+        <div class="ios-pill-control rounded-2xl p-2.5 space-y-0.5">
+          <span class="block text-[9.5px] font-bold uppercase tracking-wider text-slate-400">${v?.lastSeenAtMs ? 'Son Görülme' : 'Son Güncelleme'}</span>
+          <span class="block text-[11px] font-bold text-slate-900 dark:text-white tabular-nums leading-snug">${escapeHtml(fmtFullDt(v?.lastSeenAtMs || sub.updatedAtMs))}</span>
+          ${showCreated ? `<span class="block text-[9.5px] text-slate-400 tabular-nums pt-0.5">İlk: ${escapeHtml(fmtFullDt(sub.createdAtMs))}</span>` : v?.visitCount ? `<span class="block text-[9.5px] text-slate-400 tabular-nums pt-0.5">${v.visitCount} ziyaret</span>` : ''}
+        </div>
+      </div>
+
+      ${
+        v && (v.geoLabel || v.lastIp)
+          ? `<div class="ios-pill-control rounded-2xl px-3 py-2 flex items-center justify-between gap-2 text-[10.5px]">
+              <span class="text-slate-500 dark:text-slate-400 truncate">${escapeHtml(v.geoLabel || 'Konum bilgisi yok')}</span>
+              ${v.lastIp ? `<span class="font-mono font-semibold text-slate-700 dark:text-slate-200 shrink-0 tabular-nums">${escapeHtml(v.lastIp)}</span>` : ''}
+            </div>`
+          : ''
+      }
+
+      <div class="ios-pill-control rounded-2xl p-3 space-y-2">
+        <span class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Bildirim Tercihleri</span>
+        <div class="grid grid-cols-2 gap-1.5">
+          ${catSpecs
+            .map((c) => {
+              const on = prefs[c.key] !== false;
+              return `
+                <div class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl ${on ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-slate-500/10 text-slate-400 line-through'} text-[10.5px] font-semibold">
+                  <span class="w-1.5 h-1.5 rounded-full shrink-0 ${on ? 'bg-emerald-500' : 'bg-slate-400'}"></span>
+                  <span class="truncate">${escapeHtml(c.label)}</span>
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
+      </div>
+    `;
+
+    footerEl.innerHTML = `
+      <div class="flex items-center gap-2">
+        ${
+          effectiveDeviceId
+            ? `<button type="button" data-push-detail-find-session="${escapeHtml(effectiveDeviceId)}" class="ios-press flex-1 min-w-0 py-2 px-2.5 rounded-full ios-pill-control text-[11px] font-bold text-slate-800 dark:text-slate-100 text-center whitespace-nowrap">Oturumlarda Bul</button>`
+            : ''
+        }
+        <button type="button" data-push-detail-direct="${escapeHtml(sub.id)}" class="ios-press flex-1 min-w-0 vibrant-cta-btn py-2 px-2.5 rounded-full text-[11px] font-bold text-center whitespace-nowrap">Özel Bildirim</button>
+      </div>
+      <button type="button" data-push-detail-del="${escapeHtml(sub.id)}" class="ios-press w-full py-1.5 px-3 rounded-full bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 text-[11px] font-semibold transition">Aboneliği Sil</button>
+    `;
+
+    overlay.classList.remove('hidden');
+    overlay.setAttribute('aria-hidden', 'false');
+    getBridge()?.syncModalScrollLock();
+    window.__INONU_BACK_NAV__?.sync('open');
+    window.requestAnimationFrame(() => {
+      overlay.classList.remove('opacity-0');
+      const card = document.getElementById('adminPushSubDetailCard');
+      card?.classList.remove('scale-95', 'translate-y-2');
+    });
   };
 
   const syncPushModeUi = () => {
@@ -2595,9 +2995,13 @@ export function initAdminExtras(): void {
         chipsWrap.innerHTML = chosen
           .map((s) => {
             const info = resolveSubscriberDisplayName(s);
-            const label = info.last4 ? `${info.name} (••${info.last4})` : info.name;
+            const label = info.last4
+              ? `${info.name} (••${info.last4})`
+              : info.isGuest && info.shortCode
+                ? `${info.name} (#${info.shortCode})`
+                : info.name;
             return `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-500/15 text-blue-700 dark:text-blue-300 text-[11px] font-semibold">
-              <span class="truncate max-w-[160px]">${escapeHtml(label)}</span>
+              <span class="truncate max-w-[180px]">${escapeHtml(label)}</span>
               <button type="button" data-push-chip-remove="${escapeHtml(s.id)}" class="hover:text-rose-500 font-bold" aria-label="Kaldır">×</button>
             </span>`;
           })
@@ -2642,7 +3046,8 @@ export function initAdminExtras(): void {
       const filtered = subs.filter((s) => {
         if (!q) return true;
         const info = resolveSubscriberDisplayName(s);
-        const hay = `${info.name} ${info.last4} ${s.deviceLabel} ${s.prog} ${s.mbu} ${s.lab}`.toLocaleLowerCase('tr');
+        const v = info.matchedVisitor;
+        const hay = `${info.name} ${info.last4} ${info.resolvedDeviceId} ${s.deviceId} ${s.id} ${s.deviceLabel} ${v?.deviceBrandModel || ''} ${v?.lastIp || ''} ${v?.geoLabel || ''} ${s.prog} ${s.mbu} ${s.lab}`.toLocaleLowerCase('tr');
         return hay.includes(q);
       });
       if (!filtered.length) {
@@ -2663,19 +3068,28 @@ export function initAdminExtras(): void {
             ? new Date(s.updatedAtMs).toLocaleString('tr-TR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
             : '';
           return `
-            <div class="ios-pill-control rounded-2xl px-3 py-2 flex items-center gap-2.5">
+            <div class="ios-pill-control rounded-2xl px-3 py-2 flex items-center gap-2.5 hover:bg-slate-500/8 transition">
               <input type="checkbox" data-push-sub-select="${escapeHtml(s.id)}" ${isChecked ? 'checked' : ''} aria-label="${escapeHtml(info.name)} seç" />
-              <div class="min-w-0 flex-1">
+              <button type="button" data-push-sub-detail="${escapeHtml(s.id)}" class="min-w-0 flex-1 text-left cursor-pointer focus:outline-none">
                 <div class="flex items-center gap-1.5 flex-wrap">
                   <span class="text-xs font-bold text-slate-900 dark:text-white truncate">${escapeHtml(info.name)}</span>
-                  ${info.last4 ? `<span class="text-[10px] font-mono text-slate-400">••${escapeHtml(info.last4)}</span>` : ''}
+                  ${
+                    info.last4
+                      ? `<span class="text-[10px] font-mono text-slate-400">••${escapeHtml(info.last4)}</span>`
+                      : info.isGuest && info.shortCode
+                        ? `<span class="px-1.5 py-0.5 rounded-md bg-amber-500/12 text-amber-700 dark:text-amber-300 text-[9.5px] font-mono font-bold">#${escapeHtml(info.shortCode)}</span>`
+                        : ''
+                  }
                   ${metaParts.length ? `<span class="px-1.5 py-0.5 rounded-md bg-blue-500/12 text-blue-600 dark:text-blue-300 text-[9.5px] font-bold">${escapeHtml(metaParts.join(' · '))}</span>` : ''}
                 </div>
                 <div class="flex items-center gap-2 text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5">
                   <span class="truncate">${escapeHtml(deviceTxt)}</span>
                   ${dt ? `<span class="text-[10px] text-slate-400 shrink-0 tabular-nums">· ${escapeHtml(dt)}</span>` : ''}
                 </div>
-              </div>
+              </button>
+              <button type="button" data-push-sub-detail="${escapeHtml(s.id)}" class="ios-press p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 shrink-0 transition" aria-label="Cihaz detayını aç">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+              </button>
               <button type="button" data-push-sub-del="${escapeHtml(s.id)}" class="ios-press px-2 py-1 rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400 text-[10.5px] font-semibold shrink-0 hover:bg-rose-500/20 transition">Sil</button>
             </div>
           `;
@@ -2744,6 +3158,7 @@ export function initAdminExtras(): void {
       statsLine.textContent = `Toplam ${stats.total} abone cihaz (TR: ${stats.trCount}, EN: ${stats.enCount}${stats.unknownCount ? `, Misafir/Diğer: ${stats.unknownCount}` : ''})`;
     }
     if (vapidWarn) vapidWarn.classList.toggle('hidden', stats.vapidConfigured);
+    rebuildResolvedSubSessions(stats.subscribers || [], cachedPushVisitors);
     renderPushSubscribersList();
     syncPushModeUi();
 
@@ -2835,7 +3250,13 @@ export function initAdminExtras(): void {
   const refreshAdminPushPanel = async () => {
     if (!getBridge()?.isAdmin()) return;
     getBridge()?.ensureAdminCommandDataLoaded?.();
-    const stats = await fetchAdminPushStats();
+    const [stats, analytics] = await Promise.all([
+      fetchAdminPushStats(),
+      refreshAdminAnalytics(false).catch(() => null),
+    ]);
+    if (analytics && Array.isArray(analytics.allVisitors)) {
+      cachedPushVisitors = analytics.allVisitors;
+    }
     renderPushStats(stats);
   };
 
@@ -2900,19 +3321,35 @@ export function initAdminExtras(): void {
   });
 
   document.getElementById('adminPushSubList')?.addEventListener('click', async (ev) => {
-    const delBtn = (ev.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-push-sub-del]');
-    if (!delBtn) return;
-    const id = delBtn.getAttribute('data-push-sub-del') || '';
-    if (!id) return;
-    delBtn.disabled = true;
-    const ok = await deleteAdminPushSubscriber(id);
-    if (ok) {
-      selectedDirectSubIds.delete(id);
-      getBridge()?.showToast('Abone cihaz listeden silindi.');
-      void refreshAdminPushPanel();
-    } else {
-      delBtn.disabled = false;
-      getBridge()?.showToast('Abone cihaz silinemedi.');
+    const target = ev.target as HTMLElement | null;
+    if (!target) return;
+
+    const delBtn = target.closest<HTMLButtonElement>('[data-push-sub-del]');
+    if (delBtn) {
+      const id = delBtn.getAttribute('data-push-sub-del') || '';
+      if (!id) return;
+      delBtn.disabled = true;
+      const ok = await deleteAdminPushSubscriber(id);
+      if (ok) {
+        selectedDirectSubIds.delete(id);
+        if (activePushSubDetailId === id) closePushSubDetailModal();
+        getBridge()?.showToast('Abone cihaz listeden silindi.');
+        void refreshAdminPushPanel();
+      } else {
+        delBtn.disabled = false;
+        getBridge()?.showToast('Abone cihaz silinemedi.');
+      }
+      return;
+    }
+
+    const detailBtn = target.closest<HTMLElement>('[data-push-sub-detail]');
+    if (detailBtn) {
+      const id = detailBtn.getAttribute('data-push-sub-detail') || '';
+      const sub = (lastPushStats?.subscribers || []).find((s) => s.id === id);
+      if (sub) {
+        getBridge()?.triggerHaptic('selection');
+        openPushSubDetailModal(sub);
+      }
     }
   });
 
@@ -3056,7 +3493,10 @@ export function initAdminExtras(): void {
         const subs = lastPushStats?.subscribers || [];
         const names = subs
           .filter((s) => selectedDirectSubIds.has(s.id))
-          .map((s) => resolveSubscriberDisplayName(s).name);
+          .map((s) => {
+            const info = resolveSubscriberDisplayName(s);
+            return info.isGuest && info.shortCode ? `${info.name} (#${info.shortCode})` : info.name;
+          });
         targetLabel =
           names.length === 1
             ? `Kişiye Özel: ${names[0]}`
@@ -3177,6 +3617,7 @@ export function initAdminExtras(): void {
       bridge.openAdminModal(paneKey);
     },
     openOverrideForSlot,
+    closePushSubDetail: closePushSubDetailModal,
   };
 
   window.addEventListener('inonu-ui-sync', () => {

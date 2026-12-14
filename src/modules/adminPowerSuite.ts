@@ -2288,14 +2288,29 @@ export function initAdminPowerSuiteUI(): void {
   });
 
   window.addEventListener('inonu-open-analytics-search', (ev: Event) => {
-    const q = String((ev as CustomEvent<{ query?: string }>).detail?.query || '').trim();
+    const detail = (ev as CustomEvent<{ query?: string; deviceId?: string }>).detail || {};
+    const q = String(detail.query || detail.deviceId || '').trim();
+    const devId = String(detail.deviceId || '').trim().toLowerCase();
     analyticsOnlySuspicious = false;
     analyticsOnlyLoggedIn = false;
     analyticsSearchQuery = q;
     analyticsVisibleLimit = 30;
-    const inp = document.getElementById('inpAnalyticsSearch') as HTMLInputElement | null;
+    if (devId) {
+      const inActive = Boolean(latestAnalyticsSummary?.recentActiveVisitors.some((v) => v.id === devId));
+      analyticsSubTab = inActive ? 'active' : 'history';
+      analyticsNextSubAnimate = true;
+      expandedSessionDetails.add(devId);
+    }
+    const inp = document.getElementById('inpAnalyticsSessionSearch') as HTMLInputElement | null;
     if (inp) inp.value = q;
-    if (latestAnalyticsSummary) renderAnalyticsPane(latestAnalyticsSummary);
+    if (latestAnalyticsSummary) {
+      renderAnalyticsPane(latestAnalyticsSummary);
+      if (devId) {
+        window.setTimeout(() => {
+          document.getElementById(`analyticsCard_${devId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 180);
+      }
+    }
   });
 
   document.getElementById('btnAnalyticsLoadMore')?.addEventListener('click', () => {
