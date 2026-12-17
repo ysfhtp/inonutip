@@ -446,4 +446,32 @@ if (import.meta.env.DEV) {
   }
 }
 
+// Ensure Escape consistently closes any open modal via its own close button
+if (typeof window !== 'undefined') {
+  const MODAL_CLOSE_MAP: ReadonlyArray<readonly [string, string]> = [
+    ['paletteModal', 'btnClosePaletteModal'],
+    ['dailyDateModal', 'btnCloseDailyDateModal'],
+    ['foodDateModal', 'btnCloseFoodDateModal'],
+    ['lessonPdfsModal', 'btnCloseLessonPdfsModal'],
+    ['noteModal', 'btnCloseNoteModal'],
+    ['groupModal', 'btnCloseGroupModal'],
+    ['installModal', 'btnCloseInstallModal'],
+    ['settingsMenuModal', 'btnCloseSettingsMenu'],
+  ];
+  window.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    for (const [modalId, closeBtnId] of MODAL_CLOSE_MAP) {
+      const modal = document.getElementById(modalId);
+      if (modal && !modal.classList.contains('hidden')) {
+        const closeBtn = document.getElementById(closeBtnId);
+        if (closeBtn) {
+          closeBtn.click();
+          e.preventDefault();
+          return;
+        }
+      }
+    }
+  });
+}
+
 createRoot(document.getElementById('root')!).render(<App />);

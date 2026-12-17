@@ -248,7 +248,7 @@
   </header>
 
   <!-- Ayarlar Menüsü (Görünüm, Tema Paleti, Titreşim) -->
-  <div id="settingsMenuModal" class="fixed inset-0 z-50 hidden bg-black/35 backdrop-blur-md ios-safe-modal flex items-center justify-center p-3 min-[360px]:p-4">
+  <div id="settingsMenuModal" class="fixed inset-0 z-50 hidden bg-black/40 backdrop-blur-md ios-safe-modal flex items-center justify-center p-3 min-[360px]:p-4">
     <div id="settingsMenuCard" role="dialog" aria-modal="true" aria-labelledby="settingsMenuTitle" class="ios-glass rounded-3xl max-w-md w-full shadow-2xl flex flex-col max-h-[88dvh] overflow-hidden">
       <div id="settingsMenuHeader" class="shrink-0 flex items-center justify-between gap-2 px-4 min-[360px]:px-5 pt-4 min-[360px]:pt-5 pb-3 border-b border-slate-200/60 dark:border-slate-800/80">
         <div class="flex items-center gap-2 min-w-0">
@@ -854,8 +854,8 @@
   </main>
 
   <!-- Install App Modal (Accessible via unobtrusive header button; auto-hides when installed) -->
-  <div id="installModal" class="fixed inset-0 z-50 hidden bg-black/35 backdrop-blur-md ios-safe-modal flex items-center justify-center p-3 min-[360px]:p-4">
-    <div id="installModalCard" class="ios-glass rounded-3xl max-w-md w-full p-4 min-[360px]:p-5 space-y-3">
+  <div id="installModal" class="fixed inset-0 z-50 hidden bg-black/40 backdrop-blur-md ios-safe-modal flex items-center justify-center p-3 min-[360px]:p-4">
+    <div id="installModalCard" role="dialog" aria-modal="true" aria-labelledby="installTitle" class="ios-glass rounded-3xl max-w-md w-full max-h-[88dvh] overflow-y-auto overscroll-contain p-4 min-[360px]:p-5 space-y-3 shadow-2xl">
       <div class="flex items-center justify-between gap-2">
         <span id="installBadge" class="inline-block px-2.5 py-0.5 rounded-full bg-blue-500/15 text-blue-600 dark:text-blue-400 text-[11px] font-semibold">
           Uygulama Kurulumu
@@ -898,8 +898,8 @@
   </div>
 
   <!-- Group Selection Modal -->
-  <div id="groupModal" class="fixed inset-0 z-50 hidden bg-black/35 backdrop-blur-md ios-safe-modal flex items-center justify-center p-3 min-[360px]:p-4">
-    <div id="groupModalCard" class="ios-glass rounded-3xl max-w-md w-full p-4 min-[360px]:p-5 space-y-3 min-[360px]:space-y-3.5">
+  <div id="groupModal" class="fixed inset-0 z-50 hidden bg-black/40 backdrop-blur-md ios-safe-modal flex items-center justify-center p-3 min-[360px]:p-4">
+    <div id="groupModalCard" role="dialog" aria-modal="true" aria-labelledby="groupModalTitle" class="ios-glass rounded-3xl max-w-md w-full max-h-[88dvh] overflow-y-auto overscroll-contain p-4 min-[360px]:p-5 space-y-3 min-[360px]:space-y-3.5 shadow-2xl">
       <div class="flex items-center justify-between gap-2">
         <h3 id="groupModalTitle" class="text-base font-bold text-slate-900 dark:text-white">Gruplarını Seç</h3>
         <button id="btnCloseGroupModal" type="button" class="ios-press touch-target-44 w-8 h-8 rounded-full ios-pill-control hover:bg-slate-500/15 text-slate-500 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white flex items-center justify-center shrink-0 transition" aria-label="Kapat">✕</button>
@@ -943,8 +943,8 @@
   </div>
 
   <!-- Note Modal -->
-  <div id="noteModal" class="fixed inset-0 z-50 hidden bg-black/30 backdrop-blur-md ios-safe-modal flex items-center justify-center p-3 min-[360px]:p-4">
-    <div id="noteModalCard" class="ios-glass rounded-3xl max-w-md w-full p-3.5 min-[360px]:p-4 space-y-3">
+  <div id="noteModal" class="fixed inset-0 z-50 hidden bg-black/40 backdrop-blur-md ios-safe-modal flex items-center justify-center p-3 min-[360px]:p-4">
+    <div id="noteModalCard" role="dialog" aria-modal="true" aria-labelledby="noteModalTitle" class="ios-glass rounded-3xl max-w-md w-full max-h-[88dvh] overflow-y-auto overscroll-contain p-3.5 min-[360px]:p-4 space-y-3 shadow-2xl">
       <div class="flex items-center justify-between">
         <h3 id="noteModalTitle" class="text-sm font-bold text-slate-900 dark:text-white">Ders Notu</h3>
         <button id="btnCloseNoteModal" type="button" class="ios-press touch-target-44 w-8 h-8 rounded-full ios-pill-control hover:bg-slate-500/15 text-slate-500 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white flex items-center justify-center shrink-0 transition" aria-label="Kapat">✕</button>
@@ -959,8 +959,8 @@
   </div>
 
   <!-- Lesson Multiple PDFs Modal -->
-  <div id="lessonPdfsModal" class="fixed inset-0 z-50 hidden bg-black/35 backdrop-blur-md ios-safe-modal flex items-center justify-center p-3 min-[360px]:p-4">
-    <div id="lessonPdfsModalCard" class="ios-glass rounded-3xl max-w-md w-full p-3.5 min-[360px]:p-4 space-y-3 shadow-2xl">
+  <div id="lessonPdfsModal" class="fixed inset-0 z-50 hidden bg-black/40 backdrop-blur-md ios-safe-modal flex items-center justify-center p-3 min-[360px]:p-4">
+    <div id="lessonPdfsModalCard" role="dialog" aria-modal="true" aria-labelledby="lessonPdfsModalTitle" class="ios-glass rounded-3xl max-w-md w-full max-h-[88dvh] overflow-y-auto overscroll-contain p-3.5 min-[360px]:p-4 space-y-3 shadow-2xl">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 min-w-0">
           <span class="w-7 h-7 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-300 flex items-center justify-center shrink-0">
@@ -978,7 +978,7 @@
 
   <!-- Food Date Picker Modal (Custom In-Site iOS Calendar) -->
   <div id="foodDateModal" class="fixed inset-0 z-50 hidden bg-black/40 backdrop-blur-md ios-safe-modal flex items-center justify-center p-3 min-[360px]:p-4">
-    <div id="foodDateModalCard" class="ios-glass rounded-3xl max-w-sm w-full p-3.5 min-[360px]:p-4 space-y-3 shadow-2xl">
+    <div id="foodDateModalCard" role="dialog" aria-modal="true" aria-labelledby="foodDateModalTitle" class="ios-glass rounded-3xl max-w-sm w-full max-h-[88dvh] overflow-y-auto overscroll-contain p-3.5 min-[360px]:p-4 space-y-3 shadow-2xl">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 min-w-0">
           <span class="w-7 h-7 rounded-full bg-blue-500/15 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
@@ -1010,7 +1010,7 @@
 
   <!-- Daily Schedule Date Picker Modal (Custom In-Site iOS Calendar) -->
   <div id="dailyDateModal" class="fixed inset-0 z-50 hidden bg-black/40 backdrop-blur-md ios-safe-modal flex items-center justify-center p-3 min-[360px]:p-4">
-    <div id="dailyDateModalCard" class="ios-glass rounded-3xl max-w-sm w-full p-3.5 min-[360px]:p-4 space-y-3 shadow-2xl">
+    <div id="dailyDateModalCard" role="dialog" aria-modal="true" aria-labelledby="dailyDateModalTitle" class="ios-glass rounded-3xl max-w-sm w-full max-h-[88dvh] overflow-y-auto overscroll-contain p-3.5 min-[360px]:p-4 space-y-3 shadow-2xl">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 min-w-0">
           <span class="w-7 h-7 rounded-full bg-blue-500/15 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
