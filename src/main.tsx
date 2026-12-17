@@ -427,10 +427,10 @@ if (import.meta.env.DEV) {
         }).catch(() => {});
       }
 
-      // Fast version.json check — catches updates immediately even if SW update check lags
+      // Fast version.json check — catches updates immediately on entry when online
       window.setTimeout(() => {
         void checkRemoteVersionAndReload(0);
-      }, 2500);
+      }, 150);
       window.setInterval(() => {
         void checkRemoteVersionAndReload(35_000);
       }, 45_000);

@@ -78,6 +78,48 @@ export {
 
 export type Unsubscribe = () => void;
 
+// Coalesce concurrent identical GET requests to local /api/* endpoints and cache briefly
+// so startup bursts don't fire duplicate /api/materials, /api/announcements, or /api/access calls.
+const _apiGetInflight = new Map<string, Promise<unknown>>();
+const _apiGetCache = new Map<string, { data: unknown; expiresAt: number }>();
+
+async function fetchDedupedApiJson<T>(url: string, ttlMs = 4_000): Promise<T | null> {
+  const now = Date.now();
+  const cached = _apiGetCache.get(url);
+  if (cached && cached.expiresAt > now) {
+    return cached.data as T;
+  }
+  const existing = _apiGetInflight.get(url);
+  if (existing) {
+    return (await existing) as T | null;
+  }
+  const p = (async () => {
+    try {
+      const resp = await fetch(url, { cache: 'no-store' });
+      if (!resp.ok) return null;
+      const json = (await resp.json()) as T;
+      _apiGetCache.set(url, { data: json, expiresAt: Date.now() + ttlMs });
+      return json;
+    } catch {
+      return null;
+    } finally {
+      _apiGetInflight.delete(url);
+    }
+  })();
+  _apiGetInflight.set(url, p);
+  return (await p) as T | null;
+}
+
+function invalidateDedupedApiCache(urlPrefix?: string): void {
+  if (!urlPrefix) {
+    _apiGetCache.clear();
+    return;
+  }
+  for (const key of Array.from(_apiGetCache.keys())) {
+    if (key.startsWith(urlPrefix)) _apiGetCache.delete(key);
+  }
+}
+
 export interface StudentCloudPrefs {
   myMbuGroup: '' | 'I' | 'II' | 'III' | 'IV' | 'V';
   myLabGroup: '' | '1' | '2';
@@ -1640,13 +1682,12 @@ export async function loadSiteAccessSettings(): Promise<SiteAccessSettings> {
 
   if (await isApiBackendOnline()) {
     try {
-      const resp = await fetch('/api/access', { cache: 'no-store' });
-      if (resp.ok) {
-        const apiJson = (await resp.json()) as {
-          requireStudentLogin?: boolean;
-          requireLoginForPdf?: boolean;
-          updatedAtMs?: number;
-        };
+      const apiJson = await fetchDedupedApiJson<{
+        requireStudentLogin?: boolean;
+        requireLoginForPdf?: boolean;
+        updatedAtMs?: number;
+      }>('/api/access');
+      if (apiJson) {
         const apiTs = Number(apiJson.updatedAtMs) || 0;
         if (apiTs >= bestTs) {
           bestRequire = apiJson.requireStudentLogin === true;
@@ -2752,12 +2793,9 @@ async function fetchAuthoritativeAnnouncementsMap(): Promise<Record<string, Reco
   let mergedMap = readStaticJson<Record<string, Record<string, unknown>>>('announcements', {});
   if (await isApiBackendOnline()) {
     try {
-      const resp = await fetch('/api/announcements', { cache: 'no-store' });
-      if (resp.ok) {
-        const json = (await resp.json()) as { announcements?: Record<string, unknown>[] };
-        if (Array.isArray(json.announcements)) {
-          mergedMap = buildAuthoritativeAnnouncementsMap(json.announcements);
-        }
+      const json = await fetchDedupedApiJson<{ announcements?: Record<string, unknown>[] }>('/api/announcements');
+      if (json && Array.isArray(json.announcements)) {
+        mergedMap = buildAuthoritativeAnnouncementsMap(json.announcements);
       }
     } catch {
       // Keep local cache
@@ -4107,15 +4145,12 @@ export async function loadAllLessonMaterials(): Promise<LessonMaterial[]> {
   // 2. Express backend fallback when running full-stack
   if (await isApiBackendOnline()) {
     try {
-      const resp = await fetch('/api/materials', { cache: 'no-store' });
-      if (resp.ok) {
-        const json = (await resp.json()) as { ok?: boolean; materials?: Record<string, unknown>[] };
-        if (json.ok && Array.isArray(json.materials)) {
-          const mapped = filterLegacyFirestoreMaterials(
-            json.materials.map(mapServerMaterial).filter((m) => Boolean(m.id)),
-          );
-          return mergeMaterialsWithDeletions([mapped], cfDeletedIds);
-        }
+      const json = await fetchDedupedApiJson<{ ok?: boolean; materials?: Record<string, unknown>[] }>('/api/materials');
+      if (json && json.ok && Array.isArray(json.materials)) {
+        const mapped = filterLegacyFirestoreMaterials(
+          json.materials.map(mapServerMaterial).filter((m) => Boolean(m.id)),
+        );
+        return mergeMaterialsWithDeletions([mapped], cfDeletedIds);
       }
     } catch {
       // Fallback to local cache
