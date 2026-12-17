@@ -2293,7 +2293,27 @@ async function handleStoreApi(request, env, reqUrl, subPath, cors = {}) {
       prev.hwKey === hwKey &&
       prev.gpuChip === gpuChip;
 
-    if (!nothingImportantChanged) {
+    const nextPalette = String(body.palette || prev?.palette || '').trim().slice(0, 32);
+    const nextThemeMode = body.themeMode === 'dark' || body.themeMode === 'light'
+      ? body.themeMode
+      : (prev?.themeMode === 'dark' || prev?.themeMode === 'light' ? prev.themeMode : '');
+    const incomingTabs = Array.isArray(body.tabHistory)
+      ? body.tabHistory
+          .filter((x) => x && typeof x === 'object' && typeof x.tab === 'string')
+          .map((x) => ({ tab: String(x.tab).trim().slice(0, 24), atMs: Math.max(0, Math.floor(Number(x.atMs) || 0)) }))
+          .filter((x) => x.atMs > 0)
+      : [];
+    const prevTabs = Array.isArray(prev?.tabHistory) ? prev.tabHistory : [];
+    const mergedTabMap = new Map();
+    for (const entry of [...incomingTabs, ...prevTabs]) {
+      const k = `${entry.tab}|${Math.floor(entry.atMs / 60_000)}`;
+      if (!mergedTabMap.has(k)) mergedTabMap.set(k, entry);
+    }
+    const tabHistory = Array.from(mergedTabMap.values())
+      .sort((a, b) => b.atMs - a.atMs)
+      .slice(0, 12);
+
+    if (!nothingImportantChanged || nextPalette !== (prev?.palette || '') || nextThemeMode !== (prev?.themeMode || '') || tabHistory.length !== prevTabs.length) {
       sessions[deviceId] = {
         id: deviceId,
         personKey,
@@ -2313,6 +2333,9 @@ async function handleStoreApi(request, env, reqUrl, subPath, cors = {}) {
         screen,
         lang,
         tab,
+        palette: nextPalette,
+        themeMode: nextThemeMode,
+        tabHistory,
         deviceFp: deviceFp || prev?.deviceFp || '',
         hwKey: hwKey || prev?.hwKey || '',
         gpuChip: gpuChip || prev?.gpuChip || '',

@@ -1989,6 +1989,45 @@ export function initAdminPowerSuiteUI(): void {
                     </div>`
                   : ''
               }
+              ${(() => {
+                const PALETTE_META: Record<string, { label: string; dot: string }> = {
+                  'medical-blue': { label: 'Klinik Mavi', dot: '#2563eb' },
+                  'surgical-navy': { label: 'Derin Lacivert', dot: '#1e3a8a' },
+                  emerald: { label: 'Zümrüt Yeşili', dot: '#059669' },
+                  crimson: { label: 'Akademik Bordo', dot: '#be123c' },
+                  violet: { label: 'Kraliyet Moru', dot: '#7c3aed' },
+                  amber: { label: 'Sıcak Kehribar', dot: '#d97706' },
+                };
+                const TAB_LABELS: Record<string, string> = {
+                  daily: 'Bugün',
+                  weekly: 'Hafta',
+                  search: 'Arama',
+                  info: 'Sınav',
+                  food: 'Yemekhane',
+                  other: 'Diğer',
+                };
+                const palInfo = v.palette ? (PALETTE_META[v.palette] || { label: v.palette, dot: '#64748b' }) : null;
+                const modeLabel = v.themeMode === 'dark' ? 'Koyu' : v.themeMode === 'light' ? 'Açık' : '';
+                const recentTabs = (v.tabHistory || []).slice(0, 6);
+                return `
+                  <div class="flex items-center justify-between gap-2 text-[10.5px] py-1 px-2 rounded-xl bg-slate-500/8">
+                    <span class="text-slate-500 dark:text-slate-400 font-semibold">Renk Teması</span>
+                    <span class="inline-flex items-center gap-1.5 font-bold text-slate-800 dark:text-slate-100">
+                      ${palInfo ? `<span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${palInfo.dot}"></span>${escapeHtml(palInfo.label)}` : '<span class="text-slate-400 font-medium">Henüz senkronize olmadı</span>'}
+                      ${modeLabel ? `<span class="px-1.5 py-0.5 rounded-full bg-slate-500/15 text-[9.5px] font-semibold">${modeLabel}</span>` : ''}
+                    </span>
+                  </div>
+                  ${recentTabs.length > 0 ? `<div class="space-y-1">
+                    <span class="block text-[10px] font-bold uppercase tracking-wider text-slate-400">Menü Geçmişi (${recentTabs.length})</span>
+                    <div class="space-y-0.5">
+                      ${recentTabs.map((t) => `<div class="flex items-center justify-between gap-2 text-[10.5px]">
+                        <span class="font-semibold text-slate-700 dark:text-slate-200">${escapeHtml(TAB_LABELS[t.tab] || t.tab)}</span>
+                        <span class="text-[10px] text-slate-400 tabular-nums shrink-0">${escapeHtml(formatDtShort(t.atMs))}</span>
+                      </div>`).join('')}
+                    </div>
+                  </div>` : ''}
+                `;
+              })()}
               ${
                 v.recentLogins.length > 0
                   ? `<div class="space-y-1">

@@ -23,6 +23,11 @@ export interface SessionLoginEntry {
   atMs: number;
 }
 
+export interface SessionTabEntry {
+  tab: string;
+  atMs: number;
+}
+
 export interface SessionIpEntry {
   ip: string;
   geoLabel: string;
@@ -65,6 +70,9 @@ export interface AppVisitorDoc {
   screen: string;
   lang: 'tr' | 'en';
   tab: 'daily' | 'weekly' | 'food' | 'info' | 'other';
+  palette: string;
+  themeMode: 'dark' | 'light' | '';
+  tabHistory: SessionTabEntry[];
   deviceFp: string;
   hwKey: string;
   gpuChip: string;
@@ -510,6 +518,53 @@ function normalizeTab(tab: string | undefined): AppVisitorDoc['tab'] {
   return 'other';
 }
 
+const VISITOR_TAB_HISTORY_KEY = 'inonu_visitor_tab_history_v1';
+
+function readCurrentPaletteAndTheme(): { palette: string; themeMode: 'dark' | 'light' } {
+  if (typeof document === 'undefined') return { palette: 'medical-blue', themeMode: 'light' };
+  const fromAttr = String(document.documentElement.dataset.palette || '').trim();
+  let palette = fromAttr;
+  if (!palette) {
+    try {
+      const raw = localStorage.getItem('inonu_tip_v1_palette') || localStorage.getItem('palette') || '';
+      palette = raw.replace(/^"|"$/g, '').trim();
+    } catch {
+      // ignore
+    }
+  }
+  const themeMode: 'dark' | 'light' = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
+  return { palette: (palette || 'medical-blue').slice(0, 32), themeMode };
+}
+
+function recordLocalTabHistory(tabKey: string, nowMs: number): SessionTabEntry[] {
+  const cleanTab = String(tabKey || 'daily').trim().slice(0, 24) || 'daily';
+  let list: SessionTabEntry[] = [];
+  try {
+    const raw = localStorage.getItem(VISITOR_TAB_HISTORY_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        list = parsed
+          .filter((x) => x && typeof x === 'object' && typeof x.tab === 'string')
+          .map((x) => ({ tab: String(x.tab).slice(0, 24), atMs: Math.max(0, Math.floor(Number(x.atMs) || 0)) }))
+          .slice(0, 12);
+      }
+    }
+  } catch {
+    list = [];
+  }
+  const latest = list[0];
+  if (!latest || latest.tab !== cleanTab || nowMs - latest.atMs > 5 * 60_000) {
+    list = [{ tab: cleanTab, atMs: nowMs }, ...list].slice(0, 12);
+    try {
+      localStorage.setItem(VISITOR_TAB_HISTORY_KEY, JSON.stringify(list));
+    } catch {
+      // ignore storage quota
+    }
+  }
+  return list;
+}
+
 function readCrossTabLastBeat(): { ts: number; sig: string } {
   try {
     const raw = localStorage.getItem(VISITOR_LAST_BEAT_LS_KEY);
@@ -687,7 +742,9 @@ export async function sendVisitorHeartbeat(forceSigChange = false, forceOnlineRe
         ? 'student'
         : 'guest';
   const lang: 'tr' | 'en' = bridgeState?.lang === 'en' ? 'en' : 'tr';
-  const tab = normalizeTab(bridgeState?.activeTab);
+  const rawActiveTab = String(bridgeState?.activeTab || 'daily').trim().toLowerCase();
+  const tab = normalizeTab(rawActiveTab);
+  const { palette, themeMode } = readCurrentPaletteAndTheme();
   const mbu = String(bridgeState?.myMbuGroup || '').trim().toUpperCase();
   const lab = String(bridgeState?.myLabGroup || '').trim();
   const studentHash = String(session?.hash || '').trim().toLowerCase();
@@ -700,7 +757,7 @@ export async function sendVisitorHeartbeat(forceSigChange = false, forceOnlineRe
   const identityChanged = cachedLastIdentitySig !== '' && cachedLastIdentitySig !== identitySig;
   cachedLastIdentitySig = identitySig;
 
-  const sig = `${personKey}|${studentHash}|${studentName}|${prog}|${role}|${mbu}|${lab}|${tab}|${lang}|${dev.deviceBrandModel}|${inBackground ? 'bg' : 'fg'}`;
+  const sig = `${personKey}|${studentHash}|${studentName}|${prog}|${role}|${mbu}|${lab}|${rawActiveTab}|${palette}|${themeMode}|${lang}|${dev.deviceBrandModel}|${inBackground ? 'bg' : 'fg'}`;
   const now = Date.now();
   const storedBeat = readCrossTabLastBeat();
   const isFirstBeatInPage = lastWriteAtMs === 0;
@@ -735,6 +792,8 @@ export async function sendVisitorHeartbeat(forceSigChange = false, forceOnlineRe
   lastWriteSig = sig;
   writeCrossTabLastBeat(now, sig);
 
+  const tabHistory = recordLocalTabHistory(rawActiveTab, now);
+
   const payload = {
     deviceId: visitorId,
     id: visitorId,
@@ -760,6 +819,9 @@ export async function sendVisitorHeartbeat(forceSigChange = false, forceOnlineRe
     inBackground,
     lang,
     tab,
+    palette,
+    themeMode,
+    tabHistory,
     firstSeenAtMs: getFirstSeenAtMs(),
     lastSeenAtMs: now,
     visitCount: getAndBumpVisitCount(),
@@ -1013,6 +1075,20 @@ function normalizeMemberVisitor(raw: Record<string, unknown>): AppVisitorDoc | n
     screen: String(raw.screen || '').trim().slice(0, 32),
     lang,
     tab,
+    palette: String(raw.palette || '').trim().slice(0, 32),
+    themeMode: raw.themeMode === 'dark' ? 'dark' : raw.themeMode === 'light' ? 'light' : '',
+    tabHistory: Array.isArray(raw.tabHistory) && raw.tabHistory.length > 0
+      ? raw.tabHistory
+          .filter((x: unknown): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
+          .map((x) => ({
+            tab: String(x.tab || 'other').trim().slice(0, 24),
+            atMs: Math.max(0, Math.floor(Number(x.atMs) || 0)),
+          }))
+          .filter((x) => x.atMs > 0)
+          .slice(0, 12)
+      : lastSeenAtMs > 0
+        ? [{ tab, atMs: lastSeenAtMs }]
+        : [],
     deviceFp: String(raw.deviceFp || '').trim().slice(0, 32),
     hwKey: String(raw.hwKey || '').trim().slice(0, 32),
     gpuChip: String(raw.gpuChip || '').trim().slice(0, 32),
