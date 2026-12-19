@@ -129,6 +129,9 @@ export interface StudentCloudPrefs {
   myLabGroup: LabGroupValue;
   otherGroupMode: 'dim' | 'hide';
   lang?: '' | 'tr' | 'en';
+  palette?: string;
+  themeMode?: 'dark' | 'light' | '';
+  notes?: Record<string, string>;
   authHash?: string;
   last4?: string;
   updatedAtMs?: number;
@@ -2102,13 +2105,34 @@ export async function lookupStudentWithCloud(rawSid: string): Promise<StudentAut
   return res.ok ? res.match : null;
 }
 
+function sanitizeSyncedNotes(raw: unknown): Record<string, string> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out: Record<string, string> = {};
+  let count = 0;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (count >= 50) break;
+    const key = String(k || '').trim().slice(0, 64);
+    const val = typeof v === 'string' ? v.trim().slice(0, 500) : '';
+    if (key && val) {
+      out[key] = val;
+      count++;
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 function mapRawToStudentCloudPrefs(raw: Record<string, unknown>): StudentCloudPrefs {
   const langVal = normalizeLangPref(raw.lang);
+  const rawPal = typeof raw.palette === 'string' ? raw.palette.trim().slice(0, 32) : '';
+  const rawTheme = raw.themeMode === 'dark' ? 'dark' : raw.themeMode === 'light' ? 'light' : '';
   return {
     myMbuGroup: normalizeMbuGroupPref(raw.myMbuGroup ?? raw.my_mbu_group),
     myLabGroup: normalizeLabGroupPref(raw.myLabGroup ?? raw.my_lab_group),
     otherGroupMode: normalizeOtherGroupModePref(raw.otherGroupMode ?? raw.other_group_mode),
     lang: langVal,
+    palette: rawPal || undefined,
+    themeMode: rawTheme || undefined,
+    notes: sanitizeSyncedNotes(raw.notes),
     authHash:
       typeof raw.authHash === 'string'
         ? raw.authHash
@@ -2585,6 +2609,10 @@ export async function saveCloudStudentPrefs(
   const finalLast4 = typeof prefs.last4 === 'string' && /^[0-9]{4}$/.test(prefs.last4.trim()) ? prefs.last4.trim() : '';
   const nowTs = typeof prefs.updatedAtMs === 'number' && prefs.updatedAtMs > 0 ? Math.floor(prefs.updatedAtMs) : Date.now();
 
+  const finalPalette = typeof prefs.palette === 'string' ? prefs.palette.trim().slice(0, 32) : '';
+  const finalThemeMode = prefs.themeMode === 'dark' ? 'dark' : prefs.themeMode === 'light' ? 'light' : '';
+  const finalNotes = sanitizeSyncedNotes(prefs.notes);
+
   const prefsMap = readStaticJson<Record<string, Record<string, unknown>>>('student_prefs', {});
   const rowPayload = {
     cloud_key: cleanKey,
@@ -2594,6 +2622,9 @@ export async function saveCloudStudentPrefs(
     my_lab_group: finalLab,
     other_group_mode: finalMode,
     lang: finalLang,
+    ...(finalPalette ? { palette: finalPalette } : {}),
+    ...(finalThemeMode ? { themeMode: finalThemeMode } : {}),
+    ...(finalNotes ? { notes: finalNotes } : {}),
     updated_at: nowTs,
   };
   prefsMap[cleanKey] = rowPayload;

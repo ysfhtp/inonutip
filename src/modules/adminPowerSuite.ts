@@ -24,6 +24,7 @@ import {
   manageDeviceOrIpBlock,
   manageHoneypotAdmin,
   refreshAdminAnalytics,
+  sendRemoteDeviceCommand,
   startAdminAnalyticsMonitor,
   stopAdminAnalyticsMonitor,
   type AppVisitorDoc,
@@ -1771,6 +1772,92 @@ export function initAdminPowerSuiteUI(): void {
             <span class="px-2.5 py-1 rounded-full ios-pill-control text-slate-700 dark:text-slate-200 tabular-nums">Masaüstü: ${summary.total30dByPlatform.desktop}</span>
             <span class="px-2.5 py-1 rounded-full bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 tabular-nums">PWA: ${summary.total30dByPlatform.pwa}</span>
           </div>
+          ${(() => {
+            const allV = summary.allVisitors || [];
+            if (allV.length === 0) return '';
+            const PALETTE_INFO: Record<string, { label: string; dot: string }> = {
+              'medical-blue': { label: 'Gök Mavisi', dot: '#2563eb' },
+              'surgical-navy': { label: 'Gece Laciverti', dot: '#1e3a8a' },
+              'biochem-mint': { label: 'Zümrüt Yeşili', dot: '#0d9488' },
+              'anatomy-crimson': { label: 'Yakut Bordosu', dot: '#9f1239' },
+              'royal-violet': { label: 'Lavanta Moru', dot: '#7c3aed' },
+              'sakura-pink': { label: 'Kiraz Pembesi', dot: '#db2777' },
+            };
+            const TAB_INFO: Record<string, string> = {
+              daily: 'Bugün',
+              weekly: 'Hafta',
+              search: 'Arama',
+              info: 'Sınav',
+              food: 'Yemekhane',
+              other: 'Diğer',
+            };
+            const palCounts = new Map<string, number>();
+            const tabCounts = new Map<string, number>();
+            const hourCounts = new Array<number>(24).fill(0);
+            let darkCount = 0;
+            let themeTotal = 0;
+            let palTotal = 0;
+            let tabTotal = 0;
+            for (const v of allV) {
+              if (v.palette) {
+                palCounts.set(v.palette, (palCounts.get(v.palette) || 0) + 1);
+                palTotal++;
+              }
+              if (v.themeMode === 'dark' || v.themeMode === 'light') {
+                themeTotal++;
+                if (v.themeMode === 'dark') darkCount++;
+              }
+              if (v.tab) {
+                tabCounts.set(v.tab, (tabCounts.get(v.tab) || 0) + 1);
+                tabTotal++;
+              }
+              if (v.lastSeenAtMs > 0) {
+                const hr = new Date(v.lastSeenAtMs).getHours();
+                if (hr >= 0 && hr < 24) hourCounts[hr]++;
+              }
+            }
+            const topPals = Array.from(palCounts.entries()).sort((a, b) => b[1] - a[1]).slice(0, 4);
+            const topTabs = Array.from(tabCounts.entries()).sort((a, b) => b[1] - a[1]).slice(0, 4);
+            let peakHr = -1;
+            let peakVal = 0;
+            for (let h = 0; h < 24; h++) {
+              if (hourCounts[h] > peakVal) {
+                peakVal = hourCounts[h];
+                peakHr = h;
+              }
+            }
+            const peakLabel = peakHr >= 0 ? `${String(peakHr).padStart(2, '0')}:00–${String((peakHr + 1) % 24).padStart(2, '0')}:00` : '';
+            const darkPct = themeTotal > 0 ? Math.round((darkCount / themeTotal) * 100) : null;
+            return `
+              <div class="pt-2 border-t border-slate-200/60 dark:border-slate-800/70 space-y-2">
+                ${topPals.length > 0 ? `<div class="space-y-1">
+                  <div class="flex items-center justify-between text-[10.5px] font-bold text-slate-500 dark:text-slate-400">
+                    <span>Renk Teması Dağılımı</span>
+                    ${darkPct !== null ? `<span class="tabular-nums text-slate-600 dark:text-slate-300">Koyu Mod %${darkPct}</span>` : ''}
+                  </div>
+                  <div class="flex items-center flex-wrap gap-1.5 text-[10.5px] font-semibold">
+                    ${topPals.map(([k, cnt]) => {
+                      const meta = PALETTE_INFO[k] || { label: k, dot: '#64748b' };
+                      const pct = Math.round((cnt / Math.max(1, palTotal)) * 100);
+                      return `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full ios-pill-control text-slate-700 dark:text-slate-200 tabular-nums"><span class="w-2 h-2 rounded-full shrink-0" style="background:${meta.dot}"></span>${escapeHtml(meta.label)} %${pct}</span>`;
+                    }).join('')}
+                  </div>
+                </div>` : ''}
+                ${topTabs.length > 0 ? `<div class="space-y-1">
+                  <div class="flex items-center justify-between text-[10.5px] font-bold text-slate-500 dark:text-slate-400">
+                    <span>Menü &amp; Zirve Saat</span>
+                    ${peakLabel ? `<span class="tabular-nums text-blue-600 dark:text-blue-400">Zirve: ${peakLabel}</span>` : ''}
+                  </div>
+                  <div class="flex items-center flex-wrap gap-1.5 text-[10.5px] font-semibold">
+                    ${topTabs.map(([k, cnt]) => {
+                      const pct = Math.round((cnt / Math.max(1, tabTotal)) * 100);
+                      return `<span class="px-2 py-0.5 rounded-full ios-pill-control text-slate-700 dark:text-slate-200 tabular-nums">${escapeHtml(TAB_INFO[k] || k)} %${pct}</span>`;
+                    }).join('')}
+                  </div>
+                </div>` : ''}
+              </div>
+            `;
+          })()}
         </div>
       `;
     }
@@ -1991,12 +2078,12 @@ export function initAdminPowerSuiteUI(): void {
               }
               ${(() => {
                 const PALETTE_META: Record<string, { label: string; dot: string }> = {
-                  'medical-blue': { label: 'Klinik Mavi', dot: '#2563eb' },
-                  'surgical-navy': { label: 'Derin Lacivert', dot: '#1e3a8a' },
-                  emerald: { label: 'Zümrüt Yeşili', dot: '#059669' },
-                  crimson: { label: 'Akademik Bordo', dot: '#be123c' },
-                  violet: { label: 'Kraliyet Moru', dot: '#7c3aed' },
-                  amber: { label: 'Sıcak Kehribar', dot: '#d97706' },
+                  'medical-blue': { label: 'Gök Mavisi', dot: '#2563eb' },
+                  'surgical-navy': { label: 'Gece Laciverti', dot: '#1e3a8a' },
+                  'biochem-mint': { label: 'Zümrüt Yeşili', dot: '#0d9488' },
+                  'anatomy-crimson': { label: 'Yakut Bordosu', dot: '#9f1239' },
+                  'royal-violet': { label: 'Lavanta Moru', dot: '#7c3aed' },
+                  'sakura-pink': { label: 'Kiraz Pembesi', dot: '#db2777' },
                 };
                 const TAB_LABELS: Record<string, string> = {
                   daily: 'Bugün',
@@ -2129,7 +2216,18 @@ export function initAdminPowerSuiteUI(): void {
                 <span data-session-toggle-label>${isExpanded ? 'Gizle' : 'Detaylar'}</span>
                 <svg class="w-3 h-3 analytics-chevron shrink-0" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
               </button>
-              <div class="flex items-center gap-1.5 shrink-0">
+              <div class="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+                ${
+                  isLive && !isSelf
+                    ? `<button type="button" data-session-remote-reload="${escapeHtml(v.id)}" class="ios-press px-2 py-1 rounded-full bg-blue-500/12 hover:bg-blue-500/20 text-blue-600 dark:text-blue-400 text-[10px] font-bold" title="Cihazı uzaktan güncel sürüme yenile">Yenile</button>
+                       <button type="button" data-session-remote-msg="${escapeHtml(v.id)}" class="ios-press px-2 py-1 rounded-full bg-violet-500/12 hover:bg-violet-500/20 text-violet-600 dark:text-violet-400 text-[10px] font-bold" title="Bu cihaza anlık mesaj gönder">Mesaj</button>`
+                    : ''
+                }
+                ${
+                  (v.studentName || lastKnownLogin)
+                    ? `<button type="button" data-session-student-360="${escapeHtml(v.id)}" class="ios-press px-2 py-1 rounded-full ios-pill-control text-slate-700 dark:text-slate-200 text-[10px] font-bold" title="Öğrenci 360° Özeti">360°</button>`
+                    : ''
+                }
                 ${
                   !isSelf
                     ? isDevBlocked
@@ -2601,6 +2699,97 @@ export function initAdminPowerSuiteUI(): void {
       } else {
         getBridge()?.showToast(res.error || 'Uyarı temizlenemedi.');
       }
+      return;
+    }
+
+    const remoteReloadBtn = t.closest<HTMLButtonElement>('[data-session-remote-reload]');
+    if (remoteReloadBtn) {
+      const id = remoteReloadBtn.dataset.sessionRemoteReload || '';
+      if (!id) return;
+      remoteReloadBtn.disabled = true;
+      const res = await sendRemoteDeviceCommand(id, 'reload');
+      remoteReloadBtn.disabled = false;
+      if (res.ok) {
+        getBridge()?.triggerHaptic('selection');
+        getBridge()?.showToast('Yenileme komutu iletildi (sonraki sinyalde anında yenilenecek).');
+      } else {
+        getBridge()?.showToast(res.error || 'Komut gönderilemedi.');
+      }
+      return;
+    }
+
+    const remoteMsgBtn = t.closest<HTMLButtonElement>('[data-session-remote-msg]');
+    if (remoteMsgBtn) {
+      const id = remoteMsgBtn.dataset.sessionRemoteMsg || '';
+      if (!id) return;
+      const msg = window.prompt('Bu cihaza gönderilecek anlık mesajı yazın:');
+      if (!msg || !msg.trim()) return;
+      remoteMsgBtn.disabled = true;
+      const res = await sendRemoteDeviceCommand(id, 'alert', msg.trim());
+      remoteMsgBtn.disabled = false;
+      if (res.ok) {
+        getBridge()?.triggerHaptic('selection');
+        getBridge()?.showToast('Mesaj sıraya alındı (ekstra kota harcamadan cihaza düşecek).');
+      } else {
+        getBridge()?.showToast(res.error || 'Mesaj gönderilemedi.');
+      }
+      return;
+    }
+
+    const stu360Btn = t.closest<HTMLButtonElement>('[data-session-student-360]');
+    if (stu360Btn) {
+      const id = stu360Btn.dataset.sessionStudent360 || '';
+      const v = latestAnalyticsSummary?.allVisitors.find((x) => x.id === id);
+      if (!v) return;
+      document.getElementById('inonuStudent360Modal')?.remove();
+      const who = v.studentName || v.recentLogins[0]?.studentName || 'Öğrenci';
+      const PAL_MAP: Record<string, string> = {
+        'medical-blue': 'Gök Mavisi',
+        'surgical-navy': 'Gece Laciverti',
+        'biochem-mint': 'Zümrüt Yeşili',
+        'anatomy-crimson': 'Yakut Bordosu',
+        'royal-violet': 'Lavanta Moru',
+        'sakura-pink': 'Kiraz Pembesi',
+      };
+      const TAB_MAP: Record<string, string> = {
+        daily: 'Bugün',
+        weekly: 'Hafta',
+        search: 'Arama',
+        info: 'Sınav',
+        food: 'Yemekhane',
+        other: 'Diğer',
+      };
+      const overlay = document.createElement('div');
+      overlay.id = 'inonuStudent360Modal';
+      overlay.className = 'fixed inset-0 z-[170] bg-black/40 backdrop-blur-md ios-safe-modal flex items-center justify-center p-4';
+      overlay.innerHTML = `
+        <div role="dialog" aria-modal="true" class="ios-glass rounded-3xl max-w-sm w-full max-h-[88dvh] overflow-y-auto overscroll-contain p-5 space-y-3 shadow-2xl">
+          <div class="flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <span class="text-[10px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">Öğrenci 360° Özet</span>
+              <h3 class="text-sm font-extrabold text-slate-900 dark:text-white truncate">${escapeHtml(toUpperTr(who))}</h3>
+            </div>
+            <button id="btnCloseStudent360" type="button" class="ios-press touch-target-44 w-8 h-8 rounded-full ios-pill-control text-slate-500 flex items-center justify-center">✕</button>
+          </div>
+          <div class="grid grid-cols-2 gap-2 text-[11px]">
+            <div class="ios-pill-control rounded-2xl p-2.5"><span class="block text-[10px] text-slate-400 font-bold">Cihaz</span><span class="font-bold text-slate-800 dark:text-slate-100">${escapeHtml(v.deviceBrandModel || v.platform)}</span></div>
+            <div class="ios-pill-control rounded-2xl p-2.5"><span class="block text-[10px] text-slate-400 font-bold">Renk Teması</span><span class="font-bold text-slate-800 dark:text-slate-100">${escapeHtml(PAL_MAP[v.palette] || v.palette || 'Varsayılan')}${v.themeMode ? ` (${v.themeMode === 'dark' ? 'Koyu' : 'Açık'})` : ''}</span></div>
+            <div class="ios-pill-control rounded-2xl p-2.5"><span class="block text-[10px] text-slate-400 font-bold">Grup / Program</span><span class="font-bold text-slate-800 dark:text-slate-100">${escapeHtml((v.prog || 'tr').toUpperCase())}${v.mbu ? ` · MBU ${escapeHtml(v.mbu)}` : ''}${v.lab ? ` · LAB ${escapeHtml(v.lab)}` : ''}</span></div>
+            <div class="ios-pill-control rounded-2xl p-2.5"><span class="block text-[10px] text-slate-400 font-bold">Kurulum &amp; Ziyaret</span><span class="font-bold text-slate-800 dark:text-slate-100">${v.pwa ? 'PWA Yüklü' : 'Tarayıcı'} · ${v.visitCount}×</span></div>
+          </div>
+          ${v.tabHistory.length > 0 ? `<div class="space-y-1 pt-1 border-t border-slate-200/50 dark:border-slate-800/70">
+            <span class="block text-[10px] font-bold uppercase tracking-wider text-slate-400">Son Girdiği Menüler</span>
+            ${v.tabHistory.slice(0, 6).map((th) => `<div class="flex items-center justify-between text-[11px]"><span class="font-semibold text-slate-700 dark:text-slate-200">${escapeHtml(TAB_MAP[th.tab] || th.tab)}</span><span class="text-[10px] text-slate-400 tabular-nums">${escapeHtml(formatDtShort(th.atMs))}</span></div>`).join('')}
+          </div>` : ''}
+          <div class="text-[10.5px] text-slate-500 dark:text-slate-400 pt-1 border-t border-slate-200/50 dark:border-slate-800/70">
+            Son görülme: <strong class="tabular-nums">${escapeHtml(formatDtShort(v.lastSeenAtMs))}</strong>${v.geoLabel ? ` · ${escapeHtml(v.geoLabel)}` : ''}
+          </div>
+        </div>
+      `;
+      document.body.appendChild(overlay);
+      const close = () => overlay.remove();
+      overlay.querySelector('#btnCloseStudent360')?.addEventListener('click', close);
+      overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
       return;
     }
 

@@ -427,7 +427,15 @@ function initAdminCustomQuickShortcuts(): void {
   // Sync lock state & icon changes from native hidden tile (#lblAdminQuickLockState & #adminQuickLockIconWrap)
   const lockStateEl = document.getElementById('lblAdminQuickLockState');
   const lockIconWrapEl = document.getElementById('adminQuickLockIconWrap');
-  const obs = new MutationObserver(() => renderGrid());
+  let gridRenderRaf = 0;
+  const scheduleGridRender = () => {
+    if (gridRenderRaf) return;
+    gridRenderRaf = requestAnimationFrame(() => {
+      gridRenderRaf = 0;
+      renderGrid();
+    });
+  };
+  const obs = new MutationObserver(scheduleGridRender);
   if (lockStateEl) {
     obs.observe(lockStateEl, { childList: true, characterData: true, subtree: true, attributes: true });
   }
@@ -903,14 +911,29 @@ function initTopCenterFloatingPills(): void {
 
   mainUpBtn.addEventListener('click', () => {
     getBridge()?.triggerHaptic('light');
+    mainUpVisible = false;
+    setPillVisible(mainUpBtn, false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.setTimeout(syncMainPills, 450);
   });
 
   modalTopBtn.addEventListener('click', () => {
     if (!activeModalScroller) return;
     getBridge()?.triggerHaptic('light');
+    modalTopBtn.classList.add('is-hidden');
     activeModalScroller.scrollTo({ top: 0, behavior: 'smooth' });
+    window.setTimeout(syncModalScrollPill, 450);
   });
+
+  // Catch iOS momentum scroll finish so scroll-to-top arrow never sticks at top
+  window.addEventListener('scrollend', () => scheduleScrollSync(true, true), { passive: true });
+  window.addEventListener(
+    'touchend',
+    () => {
+      window.setTimeout(() => scheduleScrollSync(true, true), 260);
+    },
+    { passive: true },
+  );
 
   let scrollRaf = 0;
   let needMainSync = false;

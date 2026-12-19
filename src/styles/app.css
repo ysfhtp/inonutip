@@ -3995,20 +3995,20 @@ html.dark .instructor-inline-btn:focus-visible {
   border-radius: inherit;
   pointer-events: none;
   box-shadow: 0 0 0 2px rgba(225, 29, 72, 0.48), 0 10px 28px -8px rgba(225, 29, 72, 0.42);
-  animation: examUrgentCardPulse 2.4s ease-in-out infinite;
+  animation: examUrgentCardPulse 2.2s ease-in-out infinite;
 }
 #examCountdownBanner.is-critical-hours::after {
   animation-duration: 1.55s;
 }
 #examCountdownBanner.is-urgent-hours .exam-cd-box.is-urgent-digit {
   border-color: rgba(244, 63, 94, 0.35);
-  animation: examUrgentDigitPulse 2.4s ease-in-out infinite;
+  animation: examUrgentDigitPulse 2.2s ease-in-out infinite;
 }
 #examCountdownBanner.is-critical-hours .exam-cd-box.is-urgent-digit {
   animation-duration: 1.55s;
 }
 #examCountdownBanner.is-urgent-hours .exam-urgent-badge {
-  animation: examUrgentDigitPulse 1.9s ease-in-out infinite;
+  animation: examUrgentDigitPulse 2.2s ease-in-out infinite;
 }
 
 /* ==================== VIEW DENSITY: COMPACT CARD MODE ==================== */
@@ -4832,6 +4832,15 @@ html.perf-lite .security-pulse-glow {
   content-visibility: auto;
   contain-intrinsic-size: auto 96px;
   contain: layout style;
+}
+
+/* Smooth subtle iOS entrance for admin sub-panes */
+@keyframes adminPaneReveal {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+[id^="adminPane"]:not(.hidden) {
+  animation: adminPaneReveal 0.16s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 

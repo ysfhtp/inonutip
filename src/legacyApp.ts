@@ -2556,24 +2556,17 @@ export function initInonuApp() {
         summaryEl.appendChild(infoCard);
       }
       if (matches.length > 0) {
-        // 1) Stat Grid
-        const statGrid = document.createElement('div');
-        statGrid.className = 'inst-stat-grid';
-        statGrid.innerHTML = `
-          <div class="inst-stat-card">
-            <div class="text-base font-extrabold tabular-nums text-slate-900 dark:text-white leading-tight">${matches.length}</div>
-            <div class="text-[10px] font-bold text-slate-500 dark:text-slate-400 mt-0.5">${isEn ? 'Total Hours' : 'Toplam Saat'}</div>
-          </div>
-          <div class="inst-stat-card">
-            <div class="text-base font-extrabold tabular-nums text-blue-600 dark:text-blue-400 leading-tight">${sortedCommittees.length}</div>
-            <div class="text-[10px] font-bold text-slate-500 dark:text-slate-400 mt-0.5">${isEn ? 'Committees' : 'Kurul'}</div>
-          </div>
-          <div class="inst-stat-card">
-            <div class="text-base font-extrabold tabular-nums text-rose-600 dark:text-rose-400 leading-tight">${pdfEntries.length}</div>
-            <div class="text-[10px] font-bold text-slate-500 dark:text-slate-400 mt-0.5">${isEn ? 'Uploaded PDFs' : 'Yüklü PDF'}</div>
-          </div>
+        // 1) Compact single-row stat summary pill
+        const statRow = document.createElement('div');
+        statRow.className = 'ios-pill-control rounded-2xl px-3.5 py-2 flex items-center justify-between gap-2 text-xs mb-2';
+        statRow.innerHTML = `
+          <span class="font-bold text-slate-900 dark:text-white tabular-nums">${matches.length} <span class="font-semibold text-slate-500 dark:text-slate-400">${isEn ? 'hrs' : 'saat'}</span></span>
+          <span class="text-slate-300 dark:text-slate-600">·</span>
+          <span class="font-bold text-blue-600 dark:text-blue-400 tabular-nums">${sortedCommittees.length} <span class="font-semibold text-slate-500 dark:text-slate-400">${isEn ? 'comm.' : 'kurul'}</span></span>
+          <span class="text-slate-300 dark:text-slate-600">·</span>
+          <span class="font-bold text-rose-600 dark:text-rose-400 tabular-nums">${pdfEntries.length} <span class="font-semibold text-slate-500 dark:text-slate-400">PDF</span></span>
         `;
-        summaryEl.appendChild(statGrid);
+        summaryEl.appendChild(statRow);
 
         // 2) Committee Distribution Breakdown (click a committee row to filter lessons)
         if (sortedCommittees.length > 0) {
@@ -2701,19 +2694,20 @@ export function initInonuApp() {
             </div>`
           : '';
 
+        const showQuickSearch = matches.length > 8 || Boolean(activeInstructorSearchQuery.trim());
+
         filterBarEl.innerHTML = `
           <div class="flex items-center justify-between gap-2 px-1 pt-0.5">
             <span class="text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">${isEn ? 'Term Lesson Timeline' : 'Dönem Ders Zaman Çizelgesi'}</span>
             <span class="text-[10px] font-semibold text-slate-400 tabular-nums">${upcomingCount} ${isEn ? 'upcoming' : 'gelecek'} • ${pastCount} ${isEn ? 'past' : 'geçmiş'}</span>
           </div>
-          <div class="relative w-full">
+          ${showQuickSearch ? `<div class="relative w-full">
             <div class="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-400 dark:text-slate-500">
               <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
             </div>
             <input id="inputInstQuickSearch" type="search" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" value="${escapeHtml(activeInstructorSearchQuery)}" placeholder="${isEn ? 'Search lessons, dates, or committees...' : 'Ders adı, kurul veya tarih ile ara...'}" class="w-full pl-8 pr-7 py-1.5 text-xs rounded-xl bg-slate-500/10 dark:bg-slate-800/80 border border-slate-200/60 dark:border-slate-700/60 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500/50" />
             ${activeInstructorSearchQuery ? `<button type="button" id="btnClearInstQuickSearch" class="absolute inset-y-0 right-0 pr-2.5 flex items-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xs" aria-label="${isEn ? 'Clear' : 'Temizle'}">✕</button>` : ''}
-          </div>
-          ${commChipsHtml}
+          </div>` : ''}
           <div class="admin-seg-group w-full grid grid-cols-3" role="tablist">
             <button type="button" data-inst-tf="all" class="admin-seg-chip ios-press text-center ${activeInstructorTimeFilter === 'all' ? 'is-active' : ''}">${isEn ? 'All' : 'Tümü'} (${matches.length})</button>
             <button type="button" data-inst-tf="upcoming" class="admin-seg-chip ios-press text-center ${activeInstructorTimeFilter === 'upcoming' ? 'is-active' : ''}">${isEn ? 'Upcoming' : 'Gelecek'} (${upcomingCount})</button>
@@ -8549,32 +8543,54 @@ export function initInonuApp() {
     return Boolean(state.myMbuGroup || state.myLabGroup || state.otherGroupMode === 'hide');
   }
 
+  let cloudPrefsDebounceTimer: number | null = null;
+
   function saveCurrentStudentPrefs(syncToCloud = true) {
     const session = getActiveAuthSession();
     if (!session || !session.hash) return;
     const nowTs = Date.now();
     lastLocalPrefsWriteAt = nowTs;
+    const compactNotes: Record<string, string> = {};
+    if (state.notes && typeof state.notes === 'object') {
+      let cnt = 0;
+      for (const [k, v] of Object.entries(state.notes)) {
+        if (cnt >= 50) break;
+        if (typeof v === 'string' && v.trim()) {
+          compactNotes[k] = v.trim().slice(0, 500);
+          cnt++;
+        }
+      }
+    }
     const payload = {
       myMbuGroup: state.myMbuGroup || '',
       myLabGroup: state.myLabGroup || '',
       otherGroupMode: state.otherGroupMode === 'hide' ? 'hide' : 'dim',
       lang: state.lang === 'en' ? 'en' : 'tr',
+      palette: normalizePaletteKey(state.palette),
+      themeMode: document.documentElement.classList.contains('dark') ? 'dark' : 'light',
+      notes: compactNotes,
       last4: session.last4 || '',
       updatedAtMs: nowTs
     };
     saveLocalStudentPrefs(session.hash, payload);
     if (syncToCloud) {
-      const api = window.__INONU_AUTH__;
-      if (!api || typeof api.saveCloudStudentPrefs !== 'function') return;
-      if (session.cloudKey) {
-        api.saveCloudStudentPrefs(session.hash, session.cloudKey, payload).catch(() => false);
-      } else {
-        void ensureSessionCloudKey().then((resolvedKey) => {
-          if (resolvedKey) {
-            api.saveCloudStudentPrefs(session.hash, resolvedKey, payload).catch(() => false);
-          }
-        });
+      if (cloudPrefsDebounceTimer !== null) {
+        window.clearTimeout(cloudPrefsDebounceTimer);
       }
+      cloudPrefsDebounceTimer = window.setTimeout(() => {
+        cloudPrefsDebounceTimer = null;
+        const api = window.__INONU_AUTH__;
+        if (!api || typeof api.saveCloudStudentPrefs !== 'function') return;
+        if (session.cloudKey) {
+          api.saveCloudStudentPrefs(session.hash, session.cloudKey, payload).catch(() => false);
+        } else {
+          void ensureSessionCloudKey().then((resolvedKey) => {
+            if (resolvedKey) {
+              api.saveCloudStudentPrefs(session.hash, resolvedKey, payload).catch(() => false);
+            }
+          });
+        }
+      }, 4500);
     }
   }
 
@@ -8604,12 +8620,43 @@ export function initInonuApp() {
       return false;
     }
 
+    const nextPalette = typeof cloudPrefs.palette === 'string' && VALID_PALETTES.includes(cloudPrefs.palette)
+      ? cloudPrefs.palette
+      : '';
+    const nextThemeMode = cloudPrefs.themeMode === 'dark' || cloudPrefs.themeMode === 'light'
+      ? cloudPrefs.themeMode
+      : '';
+    let notesMerged = false;
+    if (cloudPrefs.notes && typeof cloudPrefs.notes === 'object') {
+      state.notes = state.notes && typeof state.notes === 'object' ? state.notes : {};
+      for (const [nk, nv] of Object.entries(cloudPrefs.notes)) {
+        if (typeof nv === 'string' && nv.trim() && !state.notes[nk]) {
+          state.notes[nk] = nv.trim().slice(0, 500);
+          notesMerged = true;
+        }
+      }
+      if (notesMerged) saveStore('notes', state.notes);
+    }
+    if (nextPalette && state.palette !== nextPalette) {
+      state.palette = nextPalette;
+      saveStore('palette', nextPalette);
+      try { document.documentElement.dataset.palette = nextPalette; } catch {}
+    }
+    if (nextThemeMode) {
+      const wantDark = nextThemeMode === 'dark';
+      if (document.documentElement.classList.contains('dark') !== wantDark) {
+        document.documentElement.classList.toggle('dark', wantDark);
+        saveStore('theme', nextThemeMode);
+      }
+    }
+
     const effectiveTs = incomingTs || Date.now();
     const changed =
       state.myMbuGroup !== nextMbu ||
       state.myLabGroup !== nextLab ||
       state.otherGroupMode !== nextMode ||
-      (nextLang && state.lang !== nextLang);
+      (nextLang && state.lang !== nextLang) ||
+      notesMerged;
     saveLocalStudentPrefs(expectedHash, {
       myMbuGroup: nextMbu,
       myLabGroup: nextLab,
