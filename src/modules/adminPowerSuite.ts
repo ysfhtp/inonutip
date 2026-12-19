@@ -1379,7 +1379,7 @@ export function initAdminPowerSuiteUI(): void {
     if (modal) return modal;
     modal = document.createElement('div');
     modal.id = 'adminAnalyticsMapModal';
-    modal.className = 'fixed inset-0 z-[160] hidden items-center justify-center p-4 sm:p-6 overflow-y-auto overscroll-contain';
+    modal.className = 'fixed inset-0 z-[80] hidden items-center justify-center p-4 sm:p-6 overflow-y-auto overscroll-contain';
     modal.setAttribute('aria-hidden', 'true');
     modal.innerHTML = `
       <div id="adminAnalyticsMapModalCard" class="w-full max-w-lg rounded-3xl p-4 sm:p-5 space-y-3 shadow-2xl max-h-[85dvh] overflow-y-auto my-auto" role="dialog" aria-modal="true" aria-labelledby="analyticsMapModalTitle">
@@ -2726,15 +2726,15 @@ export function initAdminPowerSuiteUI(): void {
       };
       const overlay = document.createElement('div');
       overlay.id = 'inonuStudent360Modal';
-      overlay.className = 'fixed inset-0 z-[170] bg-black/40 backdrop-blur-md ios-safe-modal flex items-center justify-center p-4 modal-backdrop-in';
+      overlay.className = 'fixed inset-0 z-[85] bg-black/40 backdrop-blur-md ios-safe-modal flex items-center justify-center p-4 modal-backdrop-in';
       overlay.innerHTML = `
-        <div id="inonuStudent360Card" role="dialog" aria-modal="true" class="ios-glass rounded-3xl max-w-sm w-full max-h-[88dvh] overflow-y-auto overscroll-contain p-5 space-y-3 shadow-2xl modal-card-in">
+        <div id="inonuStudent360Card" role="dialog" aria-modal="true" aria-label="Öğrenci 360° Özet" class="ios-glass rounded-3xl max-w-sm w-full max-h-[88dvh] overflow-y-auto overscroll-contain p-5 space-y-3 shadow-2xl modal-card-in">
           <div class="flex items-center justify-between gap-2">
             <div class="min-w-0">
               <span class="text-[10px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">Öğrenci 360° Özet</span>
               <h3 class="text-sm font-extrabold text-slate-900 dark:text-white truncate">${escapeHtml(toUpperTr(who))}</h3>
             </div>
-            <button id="btnCloseStudent360" type="button" class="ios-press touch-target-44 w-8 h-8 rounded-full ios-pill-control text-slate-500 flex items-center justify-center">✕</button>
+            <button id="btnCloseStudent360" type="button" aria-label="Kapat" class="ios-press touch-target-44 w-8 h-8 rounded-full ios-pill-control text-slate-500 dark:text-slate-300 flex items-center justify-center">✕</button>
           </div>
           <div class="grid grid-cols-2 gap-2 text-[11px]">
             <div class="ios-pill-control rounded-2xl p-2.5"><span class="block text-[10px] text-slate-400 font-bold">Cihaz</span><span class="font-bold text-slate-800 dark:text-slate-100">${escapeHtml(v.deviceBrandModel || v.platform)}</span></div>
@@ -2753,9 +2753,18 @@ export function initAdminPowerSuiteUI(): void {
       `;
       document.body.appendChild(overlay);
       let closing = false;
+      const onEsc = (ev: KeyboardEvent) => {
+        if (ev.key === 'Escape') {
+          ev.preventDefault();
+          ev.stopPropagation();
+          ev.stopImmediatePropagation();
+          close();
+        }
+      };
       const close = () => {
         if (closing) return;
         closing = true;
+        window.removeEventListener('keydown', onEsc);
         overlay.classList.remove('modal-backdrop-in');
         overlay.classList.add('modal-backdrop-out');
         const card = overlay.querySelector('#inonuStudent360Card');
@@ -2767,12 +2776,6 @@ export function initAdminPowerSuiteUI(): void {
       };
       overlay.querySelector('#btnCloseStudent360')?.addEventListener('click', close);
       overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
-      const onEsc = (ev: KeyboardEvent) => {
-        if (ev.key === 'Escape') {
-          window.removeEventListener('keydown', onEsc);
-          close();
-        }
-      };
       window.addEventListener('keydown', onEsc);
       return;
     }

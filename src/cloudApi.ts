@@ -2643,12 +2643,13 @@ export async function saveCloudStudentPrefs(
     updatedAtMs: nowTs,
   });
 
+  const notesSig = finalNotes ? Object.entries(finalNotes).sort((a, b) => a[0].localeCompare(b[0])).map(([k, v]) => `${k}=${v.length}`).join(',') : '';
   const nextCompactSig = `c:${buildPrefsSignature({
     myMbuGroup: finalMbu,
     myLabGroup: finalLab,
     otherGroupMode: finalMode,
     lang: finalLang,
-  })}`;
+  })}|${finalPalette}|${finalThemeMode}|${notesSig}`;
 
   const fbPromise =
     lastFirebasePrefsSignature.get(cleanKey) === nextCompactSig
@@ -2663,6 +2664,9 @@ export async function saveCloudStudentPrefs(
           myLabGroup: finalLab,
           otherGroupMode: finalMode,
           lang: finalLang,
+          palette: finalPalette || undefined,
+          themeMode: finalThemeMode || undefined,
+          notes: finalNotes,
           updatedAtMs: nowTs,
         })
           .then((ok) => {
@@ -3886,7 +3890,10 @@ export async function downloadLessonMaterialChunks(
         onProgress?.(100, 1, 1);
         return blob;
       }
-    } catch {
+    } catch (err) {
+      if (err instanceof Error && err.message === 'STUDENT_LOGIN_REQUIRED') {
+        throw err;
+      }
       // Fallback
     }
   }
@@ -4431,10 +4438,7 @@ export async function deleteLessonMaterial(id: string, adminSecret?: string, exi
     });
   }
 
-  // 2) Best-effort Firestore cleanup only if write quota is available
-  if (!isFirebaseWriteQuotaExceeded()) {
-    void deleteFirebaseLessonMaterial(cleanId);
-  }
+  // 2) Cloudflare R2 /materials deletion already handled in step 1 above
 
   // 3) If Cloudflare /materials wasn't deployed yet or file is on Express server, still delete binary
   if (existingUrl && (!cfDeleted || existingUrl.startsWith('/api/lesson-pdf/'))) {

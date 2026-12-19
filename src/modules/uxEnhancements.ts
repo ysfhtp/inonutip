@@ -789,6 +789,11 @@ function initTopCenterFloatingPills(): void {
       'foodPhotoModal',
       'studyRoomsModal',
       'studentFeedbackModal',
+      'notificationInboxModal',
+      'paletteModal',
+      'kvkkModal',
+      'adminSlotQuickModal',
+      'inonuStudent360Modal',
       'authGate',
       'maintenanceGateOverlay',
     ];
@@ -889,8 +894,10 @@ function initTopCenterFloatingPills(): void {
     if (foundScroller) {
       modalTopBtn.style.top = `${foundTop}px`;
       modalTopBtn.classList.remove('is-hidden');
+      modalTopBtn.setAttribute('aria-hidden', 'false');
     } else {
       modalTopBtn.classList.add('is-hidden');
+      modalTopBtn.setAttribute('aria-hidden', 'true');
     }
   };
 

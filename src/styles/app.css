@@ -312,7 +312,7 @@ body[data-active-tab="food"] .ios-ambient-bg {
   --color-blue-300: #5eead4;
   --color-blue-400: #2dd4bf;
   --color-blue-500: #14b8a6;
-  --color-blue-600: #0d9488;
+  --color-blue-600: #0f766e;
   --color-blue-700: #0f766e;
   --color-blue-800: #115e59;
   --color-blue-900: #134e4a;
@@ -339,10 +339,10 @@ body[data-active-tab="food"] .ios-ambient-bg {
   --color-sky-800: #115e59;
   --color-sky-900: #134e4a;
   --color-sky-950: #042f2e;
-  --palette-accent: #0d9488;
-  --palette-accent-vivid: #059669;
-  --palette-accent-gradient: linear-gradient(135deg, #0d9488 0%, #10b981 100%);
-  --palette-accent-active-light: #0d9488;
+  --palette-accent: #0f766e;
+  --palette-accent-vivid: #047857;
+  --palette-accent-gradient: linear-gradient(135deg, #0f766e 0%, #047857 100%);
+  --palette-accent-active-light: #0f766e;
   --palette-accent-active-dark: #34d399;
   --palette-accent-shadow: rgba(13, 148, 136, 0.22);
   --palette-accent-glow: rgba(16, 185, 129, 0.14);
@@ -4624,7 +4624,7 @@ html.dark summary:focus-visible {
 @media (min-width: 1280px) {
   #appHeader > div,
   #appMain {
-    max-width: 48rem;
+    max-width: 64rem;
   }
 }
 
@@ -4818,20 +4818,11 @@ html.perf-lite .ios-scroll-card.is-scroll-pending {
   opacity: 1 !important;
   transform: none !important;
 }
-html.perf-lite .quota-bar-sheen::after,
-html.perf-lite .security-pulse-glow {
+html.perf-lite .quota-bar-fill::after,
+html.perf-lite .security-badge-pulse,
+html.perf-lite .exam-ecg-trace,
+html.perf-lite .exam-ecg-dot {
   animation: none !important;
-}
-
-/* Zero-visual-change render isolation: skip off-screen layout/paint work on older phones */
-#dailyScheduleList > *,
-#weeklyScheduleList > *,
-#searchResultsList > *,
-#foodMenuContainer > *,
-#adminSessionsList > * {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 96px;
-  contain: layout style;
 }
 
 /* Smooth subtle iOS entrance for admin sub-panes */
@@ -4841,17 +4832,6 @@ html.perf-lite .security-pulse-glow {
 }
 [id^="adminPane"]:not(.hidden) {
   animation: adminPaneReveal 0.24s var(--ios-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) both;
-}
-
-/* Unify backdrop tint & blur across all overlay menus */
-.pdf-arch-overlay,
-.pdf-viewer-overlay,
-.fb-overlay,
-.sr-overlay,
-#adminAnalyticsMapModal {
-  background: rgba(0, 0, 0, 0.40) !important;
-  -webkit-backdrop-filter: blur(12px) !important;
-  backdrop-filter: blur(12px) !important;
 }
 
 

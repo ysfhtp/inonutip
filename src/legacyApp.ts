@@ -8640,13 +8640,14 @@ export function initInonuApp() {
     if (nextPalette && state.palette !== nextPalette) {
       state.palette = nextPalette;
       saveStore('palette', nextPalette);
-      try { document.documentElement.dataset.palette = nextPalette; } catch {}
+      applyPalette(nextPalette, false);
     }
     if (nextThemeMode) {
       const wantDark = nextThemeMode === 'dark';
-      if (document.documentElement.classList.contains('dark') !== wantDark) {
-        document.documentElement.classList.toggle('dark', wantDark);
-        saveStore('theme', nextThemeMode);
+      if (state.darkMode !== wantDark || document.documentElement.classList.contains('dark') !== wantDark) {
+        state.darkMode = wantDark;
+        saveStore('darkMode', wantDark);
+        applyTheme(false);
       }
     }
 
@@ -12404,8 +12405,8 @@ export function initInonuApp() {
     if (closeLbl) closeLbl.textContent = isEn ? 'Cancel' : 'Vazgeç';
 
     const btnToggleCancel = document.getElementById('btnAdminSlotQuickToggleCancel');
-    const btnQuickPdf = document.getElementById('btnAdminSlotQuickPdf');
-    const btnQuickAnn = document.getElementById('btnAdminSlotQuickAnn');
+    const btnQuickPdf = document.getElementById('btnAdminSlotQuickAddPdf');
+    const btnQuickAnn = document.getElementById('btnAdminSlotQuickAnnounce');
     if (btnToggleCancel) btnToggleCancel.classList.toggle('hidden', !session.isAdmin && !canAccessAdminTab('cancellations'));
     if (btnQuickPdf) btnQuickPdf.classList.toggle('hidden', !session.isAdmin && !canAccessAdminTab('materials'));
     if (btnQuickAnn) btnQuickAnn.classList.toggle('hidden', !session.isAdmin && !canAccessAdminTab('announcements'));

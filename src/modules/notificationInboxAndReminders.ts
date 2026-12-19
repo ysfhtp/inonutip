@@ -1640,7 +1640,7 @@ function handlePwaShortcutOnBoot(): void {
         if (window.__INONU_PDF_ARCHIVE__?.open) {
           window.__INONU_PDF_ARCHIVE__.open();
         } else {
-          document.getElementById('btnOpenPdfArchive')?.click();
+          document.getElementById('btnOpenAllPdfsFromSettings')?.click();
         }
       }
     };

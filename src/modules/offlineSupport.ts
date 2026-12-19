@@ -96,7 +96,7 @@ export function initOfflineSupport(): void {
       bar = document.createElement('div');
       bar.id = 'pwaUpdateReadyBar';
       bar.className =
-        'fixed inset-x-3 sm:inset-x-auto sm:right-4 z-50 ios-glass rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-3 shadow-lg border border-blue-500/25';
+        'fixed inset-x-3 sm:inset-x-auto sm:right-4 z-[45] ios-glass rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-3 shadow-lg border border-blue-500/25';
       bar.style.bottom = 'calc(5.2rem + env(safe-area-inset-bottom, 0px))';
       document.body.appendChild(bar);
     }

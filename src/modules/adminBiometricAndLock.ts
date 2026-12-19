@@ -704,7 +704,12 @@ export function syncSecurityAlertBannersAndLog(): void {
 function startTickerLoop(): void {
   if (countdownTimerId !== null) return;
   countdownTimerId = window.setInterval(() => {
+    if (document.visibilityState === 'hidden') return;
     syncBruteForceCountdownUI();
+    if (!getAuthBruteForceStatus().locked && countdownTimerId !== null) {
+      window.clearInterval(countdownTimerId);
+      countdownTimerId = null;
+    }
   }, 1000);
 }
 
@@ -713,7 +718,10 @@ export function initAdminBiometricAndLock(): void {
   initialized = true;
 
   cleanupLegacyRemovedSecurityStorage();
-  startTickerLoop();
+  syncBruteForceCountdownUI();
+  if (getAuthBruteForceStatus().locked) {
+    startTickerLoop();
+  }
 
   if (!uiListenersBound) {
     uiListenersBound = true;

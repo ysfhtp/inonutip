@@ -1344,6 +1344,9 @@ export interface FirebaseStudentPrefsRecord {
   myLabGroup: string;
   otherGroupMode: string;
   lang: string;
+  palette?: string;
+  themeMode?: 'dark' | 'light' | '';
+  notes?: Record<string, string>;
   updatedAtMs: number;
 }
 
@@ -1352,6 +1355,9 @@ interface CompactStudentPrefsDoc {
   l: '' | '1' | '2' | '1A' | '1B' | '2A' | '2B';
   m: 'd' | 'h';
   p: '' | 'tr' | 'en';
+  pal?: string;
+  tm?: 'd' | 'l';
+  nt?: Record<string, string>;
   t: number;
 }
 
@@ -1374,6 +1380,9 @@ function decodeStudentPrefsDoc(
   const rawL = (typeof d.l === 'string' ? d.l : typeof d.myLabGroup === 'string' ? d.myLabGroup : '').trim().toUpperCase();
   const rawP = typeof d.p === 'string' ? d.p : typeof d.lang === 'string' ? d.lang : '';
   const rawMode = d.m === 'h' || d.otherGroupMode === 'hide' ? 'hide' : 'dim';
+  const rawPal = typeof d.pal === 'string' ? d.pal : typeof d.palette === 'string' ? d.palette : '';
+  const rawTm = d.tm === 'd' || d.themeMode === 'dark' ? 'dark' : d.tm === 'l' || d.themeMode === 'light' ? 'light' : '';
+  const rawNt = (d.nt && typeof d.nt === 'object' && !Array.isArray(d.nt) ? d.nt : d.notes && typeof d.notes === 'object' && !Array.isArray(d.notes) ? d.notes : undefined) as Record<string, string> | undefined;
   return {
     isLegacy: false,
     record: {
@@ -1382,6 +1391,9 @@ function decodeStudentPrefsDoc(
       myLabGroup: (VALID_LAB_GROUPS as readonly string[]).includes(rawL) ? rawL : '',
       otherGroupMode: rawMode,
       lang: rawP === 'en' ? 'en' : rawP === 'tr' ? 'tr' : '',
+      palette: rawPal ? rawPal.trim().slice(0, 32) : undefined,
+      themeMode: rawTm || undefined,
+      notes: rawNt,
       updatedAtMs: Number(d.t ?? d.updatedAtMs) || 0,
     },
   };
@@ -1437,7 +1449,16 @@ export async function saveFirebaseStudentPrefs(
   const mVal: CompactStudentPrefsDoc['m'] = prefs.otherGroupMode === 'hide' ? 'h' : 'd';
   const tVal = Math.max(1, Math.floor(Number(prefs.updatedAtMs) || Date.now()));
 
-  const payload: CompactStudentPrefsDoc = { g: gVal, l: lVal, m: mVal, p: pVal, t: tVal };
+  const payload: CompactStudentPrefsDoc = {
+    g: gVal,
+    l: lVal,
+    m: mVal,
+    p: pVal,
+    ...(prefs.palette ? { pal: String(prefs.palette).trim().slice(0, 32) } : {}),
+    ...(prefs.themeMode === 'dark' ? { tm: 'd' as const } : prefs.themeMode === 'light' ? { tm: 'l' as const } : {}),
+    ...(prefs.notes && Object.keys(prefs.notes).length > 0 ? { nt: prefs.notes } : {}),
+    t: tVal,
+  };
   const res = await cfStoreRequest(`prefs/${cleanKey}`, {
     method: 'PUT',
     body: payload,
@@ -1701,7 +1722,7 @@ export async function saveFirebaseLessonMaterial(
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-Admin-Secret': getCloudWriteSecret(),
+        ...getWorkerAdminAuthHeaders(),
       },
       body: JSON.stringify(rec),
     });
@@ -1731,7 +1752,7 @@ export async function deleteFirebaseLessonMaterial(id: string): Promise<boolean>
   try {
     const resp = await fetch(`${CLOUDFLARE_STORE_BASE_URL}materials/${encodeURIComponent(cleanId)}`, {
       method: 'DELETE',
-      headers: { 'X-Admin-Secret': getCloudWriteSecret() },
+      headers: getWorkerAdminAuthHeaders(),
     });
     lastCloudAdminWriteStatus = resp.status;
     if (!resp.ok) return false;

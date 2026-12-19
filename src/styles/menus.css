@@ -3180,8 +3180,8 @@
 }
 
 #analyticsMapFrameWrap {
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: var(--glass-sub-bg, rgba(15, 23, 42, 0.05));
+  border: 1px solid var(--glass-sub-border, rgba(148, 163, 184, 0.22));
   height: 280px;
   contain: layout paint;
 }

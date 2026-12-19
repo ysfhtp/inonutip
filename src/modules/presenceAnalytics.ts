@@ -69,7 +69,7 @@ export interface AppVisitorDoc {
   pwa: boolean;
   screen: string;
   lang: 'tr' | 'en';
-  tab: 'daily' | 'weekly' | 'food' | 'info' | 'other';
+  tab: 'daily' | 'weekly' | 'search' | 'food' | 'info' | 'other';
   palette: string;
   themeMode: 'dark' | 'light' | '';
   tabHistory: SessionTabEntry[];
@@ -135,7 +135,7 @@ export interface VisitorAnalyticsSummary {
   activeAdminsNow: number;
   activeByProg: { tr: number; en: number; unknown: number };
   activeByPlatform: { ios: number; android: number; desktop: number; pwa: number };
-  activeByTab: { daily: number; weekly: number; food: number; info: number; other: number };
+  activeByTab: { daily: number; weekly: number; search: number; food: number; info: number; other: number };
   todayUniquePeople: number;
   todayUniqueDevices: number;
   last24hUniquePeople: number;
@@ -217,7 +217,7 @@ function createEmptySummary(): VisitorAnalyticsSummary {
     activeAdminsNow: 0,
     activeByProg: { tr: 0, en: 0, unknown: 0 },
     activeByPlatform: { ios: 0, android: 0, desktop: 0, pwa: 0 },
-    activeByTab: { daily: 0, weekly: 0, food: 0, info: 0, other: 0 },
+    activeByTab: { daily: 0, weekly: 0, search: 0, food: 0, info: 0, other: 0 },
     todayUniquePeople: 0,
     todayUniqueDevices: 0,
     last24hUniquePeople: 0,
@@ -518,7 +518,7 @@ function isStandalonePwa(): boolean {
 }
 
 function normalizeTab(tab: string | undefined): AppVisitorDoc['tab'] {
-  if (tab === 'daily' || tab === 'weekly' || tab === 'food' || tab === 'info') return tab;
+  if (tab === 'daily' || tab === 'weekly' || tab === 'search' || tab === 'food' || tab === 'info') return tab;
   return 'other';
 }
 
@@ -530,7 +530,7 @@ function readCurrentPaletteAndTheme(): { palette: string; themeMode: 'dark' | 'l
   let palette = fromAttr;
   if (!palette) {
     try {
-      const raw = localStorage.getItem('inonu_tip_v1_palette') || localStorage.getItem('palette') || '';
+      const raw = localStorage.getItem('inonu_tip_d1_ios_v3_palette') || localStorage.getItem('palette') || '';
       palette = raw.replace(/^"|"$/g, '').trim();
     } catch {
       // ignore
@@ -1201,7 +1201,7 @@ function computeSummaryFromVisitors(
   const last24hPeople = new Set<string>();
   const last7dPeople = new Set<string>();
   const last30dPeopleMap = new Map<string, AppVisitorDoc>();
-  const activeByTab = { daily: 0, weekly: 0, food: 0, info: 0, other: 0 };
+  const activeByTab = { daily: 0, weekly: 0, search: 0, food: 0, info: 0, other: 0 };
 
   for (const item of sorted) {
     if (item.lastSeenAtMs >= last30dCutoff && !last30dPeopleMap.has(item.personKey)) {
