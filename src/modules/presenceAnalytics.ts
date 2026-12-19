@@ -841,10 +841,6 @@ export async function sendVisitorHeartbeat(forceSigChange = false, forceOnlineRe
     });
     if (res.ok) {
       workerPresenceSupported = true;
-      const body = res.data as { remoteCommand?: RemoteDeviceCommand | null } | null;
-      if (body?.remoteCommand) {
-        void handleIncomingRemoteCommand(visitorId, body.remoteCommand);
-      }
       return;
     }
     if (res.status !== 404) {
@@ -875,106 +871,6 @@ export async function sendVisitorHeartbeat(forceSigChange = false, forceOnlineRe
       });
     }
   }
-}
-
-export interface RemoteDeviceCommand {
-  id: string;
-  type: 'reload' | 'alert' | 'logout';
-  message?: string;
-  title?: string;
-  createdAtMs?: number;
-}
-
-const HANDLED_REMOTE_CMD_KEY = 'inonu_handled_remote_cmd_id_v1';
-
-function showRemoteAdminMessageModal(title: string, message: string): void {
-  if (typeof document === 'undefined') return;
-  document.getElementById('inonuRemoteMsgOverlay')?.remove();
-  const overlay = document.createElement('div');
-  overlay.id = 'inonuRemoteMsgOverlay';
-  overlay.className =
-    'fixed inset-0 z-[180] bg-black/40 backdrop-blur-md ios-safe-modal flex items-center justify-center p-4';
-  const safeTitle = title.replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c] || c));
-  const safeMsg = message.replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c] || c));
-  overlay.innerHTML = `
-    <div role="dialog" aria-modal="true" class="ios-glass rounded-3xl max-w-sm w-full p-5 space-y-3 shadow-2xl border border-blue-500/25">
-      <div class="flex items-center gap-2.5">
-        <span class="w-8 h-8 rounded-full bg-blue-500/15 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"></path></svg>
-        </span>
-        <h3 class="text-sm font-extrabold text-slate-900 dark:text-white leading-tight">${safeTitle || 'Yönetici Mesajı'}</h3>
-      </div>
-      <p class="text-xs sm:text-[13px] text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-wrap">${safeMsg}</p>
-      <div class="pt-1 flex justify-end">
-        <button id="btnCloseRemoteAdminMsg" type="button" class="ios-press vibrant-cta-btn px-4 py-1.5 rounded-full text-xs font-bold">Tamam</button>
-      </div>
-    </div>
-  `;
-  document.body.appendChild(overlay);
-  const close = () => overlay.remove();
-  overlay.querySelector('#btnCloseRemoteAdminMsg')?.addEventListener('click', close);
-  overlay.addEventListener('click', (e) => {
-    if (e.target === overlay) close();
-  });
-}
-
-async function handleIncomingRemoteCommand(deviceId: string, cmd: RemoteDeviceCommand): Promise<void> {
-  if (!cmd || !cmd.id) return;
-  try {
-    if (sessionStorage.getItem(HANDLED_REMOTE_CMD_KEY) === cmd.id) return;
-    sessionStorage.setItem(HANDLED_REMOTE_CMD_KEY, cmd.id);
-  } catch {
-    // ignore storage errors
-  }
-
-  // Acknowledge immediately so the command never fires twice
-  await cfStoreRequest('presence/command-ack', {
-    method: 'POST',
-    body: { deviceId, commandId: cmd.id },
-    timeoutMs: 6_000,
-    silentNotFound: true,
-  }).catch(() => {});
-
-  if (cmd.type === 'reload') {
-    const hardReset = (window as unknown as { __INONU_HARD_RESET_AND_RELOAD__?: (b?: boolean) => void }).__INONU_HARD_RESET_AND_RELOAD__;
-    if (typeof hardReset === 'function') {
-      hardReset(true);
-    } else {
-      window.location.reload();
-    }
-    return;
-  }
-
-  if (cmd.type === 'alert') {
-    const msg = String(cmd.message || '').trim();
-    if (msg) {
-      getBridge()?.triggerHaptic('selection');
-      showRemoteAdminMessageModal(String(cmd.title || 'Yönetici Mesajı'), msg);
-    }
-  }
-}
-
-export async function sendRemoteDeviceCommand(
-  deviceId: string,
-  type: 'reload' | 'alert',
-  message = '',
-): Promise<{ ok: boolean; error?: string }> {
-  const cleanId = String(deviceId || '').trim();
-  if (!cleanId) return { ok: false, error: 'Geçersiz cihaz ID.' };
-  const res = await cfStoreRequest('presence/command', {
-    method: 'POST',
-    admin: true,
-    body: {
-      deviceId: cleanId,
-      type,
-      message: String(message || '').trim().slice(0, 400),
-    },
-    timeoutMs: 10_000,
-  });
-  if (!res.ok) {
-    return { ok: false, error: res.error || 'Komut gönderilemedi.' };
-  }
-  return { ok: true };
 }
 
 export async function checkDeviceBlockStatusNow(): Promise<boolean> {

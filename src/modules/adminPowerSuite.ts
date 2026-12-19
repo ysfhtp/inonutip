@@ -24,7 +24,6 @@ import {
   manageDeviceOrIpBlock,
   manageHoneypotAdmin,
   refreshAdminAnalytics,
-  sendRemoteDeviceCommand,
   startAdminAnalyticsMonitor,
   stopAdminAnalyticsMonitor,
   type AppVisitorDoc,
@@ -2218,12 +2217,6 @@ export function initAdminPowerSuiteUI(): void {
               </button>
               <div class="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
                 ${
-                  isLive && !isSelf
-                    ? `<button type="button" data-session-remote-reload="${escapeHtml(v.id)}" class="ios-press px-2 py-1 rounded-full bg-blue-500/12 hover:bg-blue-500/20 text-blue-600 dark:text-blue-400 text-[10px] font-bold" title="Cihazı uzaktan güncel sürüme yenile">Yenile</button>
-                       <button type="button" data-session-remote-msg="${escapeHtml(v.id)}" class="ios-press px-2 py-1 rounded-full bg-violet-500/12 hover:bg-violet-500/20 text-violet-600 dark:text-violet-400 text-[10px] font-bold" title="Bu cihaza anlık mesaj gönder">Mesaj</button>`
-                    : ''
-                }
-                ${
                   (v.studentName || lastKnownLogin)
                     ? `<button type="button" data-session-student-360="${escapeHtml(v.id)}" class="ios-press px-2 py-1 rounded-full ios-pill-control text-slate-700 dark:text-slate-200 text-[10px] font-bold" title="Öğrenci 360° Özeti">360°</button>`
                     : ''
@@ -2702,45 +2695,12 @@ export function initAdminPowerSuiteUI(): void {
       return;
     }
 
-    const remoteReloadBtn = t.closest<HTMLButtonElement>('[data-session-remote-reload]');
-    if (remoteReloadBtn) {
-      const id = remoteReloadBtn.dataset.sessionRemoteReload || '';
-      if (!id) return;
-      remoteReloadBtn.disabled = true;
-      const res = await sendRemoteDeviceCommand(id, 'reload');
-      remoteReloadBtn.disabled = false;
-      if (res.ok) {
-        getBridge()?.triggerHaptic('selection');
-        getBridge()?.showToast('Yenileme komutu iletildi (sonraki sinyalde anında yenilenecek).');
-      } else {
-        getBridge()?.showToast(res.error || 'Komut gönderilemedi.');
-      }
-      return;
-    }
-
-    const remoteMsgBtn = t.closest<HTMLButtonElement>('[data-session-remote-msg]');
-    if (remoteMsgBtn) {
-      const id = remoteMsgBtn.dataset.sessionRemoteMsg || '';
-      if (!id) return;
-      const msg = window.prompt('Bu cihaza gönderilecek anlık mesajı yazın:');
-      if (!msg || !msg.trim()) return;
-      remoteMsgBtn.disabled = true;
-      const res = await sendRemoteDeviceCommand(id, 'alert', msg.trim());
-      remoteMsgBtn.disabled = false;
-      if (res.ok) {
-        getBridge()?.triggerHaptic('selection');
-        getBridge()?.showToast('Mesaj sıraya alındı (ekstra kota harcamadan cihaza düşecek).');
-      } else {
-        getBridge()?.showToast(res.error || 'Mesaj gönderilemedi.');
-      }
-      return;
-    }
-
     const stu360Btn = t.closest<HTMLButtonElement>('[data-session-student-360]');
     if (stu360Btn) {
-      const id = stu360Btn.dataset.sessionStudent360 || '';
+      const id = stu360Btn.getAttribute('data-session-student-360') || '';
       const v = latestAnalyticsSummary?.allVisitors.find((x) => x.id === id);
       if (!v) return;
+      getBridge()?.triggerHaptic('selection');
       document.getElementById('inonuStudent360Modal')?.remove();
       const who = v.studentName || v.recentLogins[0]?.studentName || 'Öğrenci';
       const PAL_MAP: Record<string, string> = {
