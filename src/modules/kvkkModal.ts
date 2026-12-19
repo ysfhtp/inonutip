@@ -83,7 +83,7 @@ function buildKvkkContentHtml(isEn: boolean): string {
             Web Push notifications are strictly opt-in. Enabling notifications transmits an encrypted browser push endpoint to the platform server so administrators can send class updates. Push payloads are encrypted in transit using RFC 8291 (<code>aes128gcm</code>) and authenticated via ES256 VAPID keys. You can customize notification categories or completely unsubscribe at any time from in-app <strong>Settings → Push Notifications</strong>, which immediately deletes your subscription from the server.
           </p>
           <p>
-            The platform <strong>never</strong> requests or collects GPS location, camera, microphone, contacts, SMS, call logs, or photo gallery access.
+            The platform <strong>never</strong> requests or collects GPS location, camera, microphone, contacts, SMS, call logs, or photo gallery access. Solely for cybersecurity, anti-abuse, and unauthorized-access prevention, approximate IP-derived network/city metadata and an anonymous technical device signature may be processed.
           </p>
         </section>
 
@@ -235,7 +235,7 @@ function buildKvkkContentHtml(isEn: boolean): string {
           Anlık bildirim özelliği tamamen isteğe bağlıdır ve yalnızca kullanıcının açık onayı ile devreye girer. Bildirim içerikleri RFC 8291 (<code>aes128gcm</code>) standardıyla uçtan uca şifrelenerek ve ES256 VAPID imzasıyla cihazınıza ulaştırılır. Kullanıcı dilediği zaman uygulama içi <strong>Ayarlar → Anlık Bildirimler</strong> bölümünden kategorileri özelleştirebilir veya tek dokunuşla aboneliği tamamen kapatabilir; kapatma işlemi abonelik kaydını sunucudan derhal siler.
         </p>
         <p>
-          Platform; GPS konum bilgisi, kamera, mikrofon, telefon rehberi, SMS, arama kaydı veya fotoğraf galerisine <strong>kesinlikle erişmez ve izin istemez</strong>.
+          Platform; GPS konum bilgisi, kamera, mikrofon, telefon rehberi, SMS, arama kaydı veya fotoğraf galerisine <strong>kesinlikle erişmez ve izin istemez</strong>. Yalnızca siber güvenlik, yetkisiz erişim tespiti ve kötüye kullanım önleme amacıyla ağ (IP) tabanlı yaklaşık şehir/ağ bilgisi ve anonim teknik cihaz imzası işlenebilir.
         </p>
       </section>
 
