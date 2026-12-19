@@ -333,7 +333,7 @@ export function initKvkkModal(): void {
 
   const overlay = document.createElement('div');
   overlay.id = 'kvkkModal';
-  overlay.className = 'fixed inset-0 z-[90] hidden bg-black/50 backdrop-blur-md ios-safe-modal px-3 min-[360px]:px-4 py-3 min-[360px]:py-4 flex items-center justify-center opacity-0 transition-opacity duration-200';
+  overlay.className = 'fixed inset-0 z-[90] hidden bg-black/40 backdrop-blur-md ios-safe-modal px-3 min-[360px]:px-4 py-3 min-[360px]:py-4 flex items-center justify-center opacity-0 transition-opacity duration-200';
   overlay.setAttribute('aria-hidden', 'true');
   overlay.innerHTML = `
     <div id="kvkkModalCard" class="ios-glass rounded-3xl max-w-lg w-full max-h-[86dvh] flex flex-col overflow-hidden shadow-2xl transform scale-95 transition-transform duration-200" role="dialog" aria-modal="true" aria-labelledby="kvkkModalTitle">

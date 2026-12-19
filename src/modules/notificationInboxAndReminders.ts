@@ -508,7 +508,7 @@ function ensureInboxModalDom(): HTMLElement {
   modal = document.createElement('div');
   modal.id = 'notificationInboxModal';
   modal.className =
-    'fixed inset-0 z-50 hidden bg-black/35 backdrop-blur-md ios-safe-modal flex items-center justify-center p-3 min-[360px]:p-4';
+    'fixed inset-0 z-[60] hidden bg-black/40 backdrop-blur-md ios-safe-modal flex items-center justify-center p-3 min-[360px]:p-4';
   modal.setAttribute('aria-hidden', 'true');
   modal.innerHTML = `
     <div id="notificationInboxCard" role="dialog" aria-modal="true" aria-labelledby="notificationInboxTitle" class="ios-glass rounded-3xl max-w-md w-full shadow-2xl flex flex-col max-h-[86dvh] overflow-hidden">
@@ -1024,7 +1024,7 @@ function ensureReminderPickerDom(): HTMLElement {
   modal = document.createElement('div');
   modal.id = 'personalReminderPickerModal';
   modal.className =
-    'fixed inset-0 z-[65] hidden bg-black/35 backdrop-blur-md ios-safe-modal flex items-center justify-center p-3 min-[360px]:p-4';
+    'fixed inset-0 z-[65] hidden bg-black/40 backdrop-blur-md ios-safe-modal flex items-center justify-center p-3 min-[360px]:p-4';
   modal.setAttribute('aria-hidden', 'true');
   modal.innerHTML = `
     <div id="personalReminderPickerCard" role="dialog" aria-modal="true" aria-labelledby="remPickerTitle" class="ios-glass rounded-3xl max-w-sm w-full shadow-2xl overflow-hidden flex flex-col">
@@ -1700,7 +1700,10 @@ export function initNotificationInboxAndReminders(): void {
     }
   });
 
-  window.setInterval(checkAndFireDueLocalReminders, 30_000);
+  window.setInterval(() => {
+    if (document.visibilityState === 'hidden') return;
+    checkAndFireDueLocalReminders();
+  }, 30_000);
 
   handlePwaShortcutOnBoot();
 }

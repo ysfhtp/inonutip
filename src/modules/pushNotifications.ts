@@ -897,7 +897,7 @@ export function initPushNotifications(): void {
     overlay.setAttribute('role', 'dialog');
     overlay.setAttribute('aria-modal', 'true');
     overlay.className =
-      'fixed inset-0 z-[65] bg-black/35 backdrop-blur-sm ios-safe-modal flex items-end sm:items-center justify-center p-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom,0px))] sm:p-4 opacity-0 transition-opacity duration-200';
+      'fixed inset-0 z-[65] bg-black/40 backdrop-blur-md ios-safe-modal flex items-end sm:items-center justify-center p-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom,0px))] sm:p-4 opacity-0 transition-opacity duration-200';
 
     const titleText = iosBrowser
       ? en

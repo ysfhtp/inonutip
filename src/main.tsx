@@ -449,6 +449,8 @@ if (import.meta.env.DEV) {
 // Ensure Escape consistently closes any open modal via its own close button
 if (typeof window !== 'undefined') {
   const MODAL_CLOSE_MAP: ReadonlyArray<readonly [string, string]> = [
+    ['adminDateTimeModal', 'btnCloseAdminDateTimeModal'],
+    ['instructorModal', 'btnCloseInstructorModal'],
     ['paletteModal', 'btnClosePaletteModal'],
     ['dailyDateModal', 'btnCloseDailyDateModal'],
     ['foodDateModal', 'btnCloseFoodDateModal'],

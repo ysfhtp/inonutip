@@ -2739,7 +2739,7 @@ export function initAdminExtras(): void {
     overlay.setAttribute('aria-modal', 'true');
     overlay.setAttribute('aria-hidden', 'true');
     overlay.className =
-      'fixed inset-0 z-[74] hidden bg-black/45 backdrop-blur-md ios-safe-modal flex items-center justify-center p-3 min-[360px]:p-4 opacity-0 transition-opacity duration-200';
+      'fixed inset-0 z-[74] hidden bg-black/40 backdrop-blur-md ios-safe-modal flex items-center justify-center p-3 min-[360px]:p-4 opacity-0 transition-opacity duration-200';
     overlay.innerHTML = `
       <div id="adminPushSubDetailCard" class="ios-glass rounded-3xl max-w-[360px] w-full max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden shadow-2xl transform scale-95 translate-y-2 transition-transform duration-200">
         <div class="shrink-0 grid grid-cols-[32px_1fr_32px] items-center gap-2 px-4 pt-3.5 pb-2.5 border-b border-slate-200/50 dark:border-slate-800/70">
