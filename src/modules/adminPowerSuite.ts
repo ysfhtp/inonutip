@@ -634,7 +634,7 @@ export function initAdminPowerSuiteUI(): void {
     powerPanel.className = 'pt-3 border-t border-slate-200/60 dark:border-slate-800/80 space-y-3';
     powerPanel.innerHTML = `
       <span class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Erişim Durumu &amp; Yönetici Notu</span>
-      <div id="adminStudentMetaSummary" class="text-[11px] text-slate-500 dark:text-slate-400 ios-pill-control rounded-xl px-3 py-2 flex items-center justify-between gap-2 flex-wrap"></div>
+      <div id="adminStudentMetaSummary" class="hidden text-[11px] text-slate-500 dark:text-slate-400 ios-pill-control rounded-xl px-3 py-2 flex items-center justify-between gap-2 flex-wrap"></div>
 
       <div class="ios-pill-control rounded-2xl p-3 space-y-2">
         <div class="flex items-center justify-between gap-2">
@@ -732,9 +732,14 @@ export function initAdminPowerSuiteUI(): void {
         ? `<span class="px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 font-bold text-[10px]">${escapeHtml(progRoles.join(' · '))}</span>`
         : '';
       sumEl.innerHTML = `<span>Son aktiflik: <strong class="text-slate-700 dark:text-slate-200">${escapeHtml(lastSeen)}</strong></span><span>Cihaz: <strong class="text-slate-700 dark:text-slate-200">${escapeHtml(dev)}</strong></span>${roleHtml}`;
+      sumEl.classList.remove('hidden');
     }
     syncStudentPowerUI();
   };
+
+  // Populate immediately if a student is already open in editor
+  const curEditing = getBridge()?.getEditingStudent?.();
+  if (curEditing) loadEditingStudentMeta(curEditing);
 
   window.addEventListener('inonu-admin-student-editing', (ev: Event) => {
     const detail = (ev as CustomEvent<{ student?: AdminStudentRecord | null }>).detail;
@@ -2721,9 +2726,9 @@ export function initAdminPowerSuiteUI(): void {
       };
       const overlay = document.createElement('div');
       overlay.id = 'inonuStudent360Modal';
-      overlay.className = 'fixed inset-0 z-[170] bg-black/40 backdrop-blur-md ios-safe-modal flex items-center justify-center p-4';
+      overlay.className = 'fixed inset-0 z-[170] bg-black/40 backdrop-blur-md ios-safe-modal flex items-center justify-center p-4 modal-backdrop-in';
       overlay.innerHTML = `
-        <div role="dialog" aria-modal="true" class="ios-glass rounded-3xl max-w-sm w-full max-h-[88dvh] overflow-y-auto overscroll-contain p-5 space-y-3 shadow-2xl">
+        <div id="inonuStudent360Card" role="dialog" aria-modal="true" class="ios-glass rounded-3xl max-w-sm w-full max-h-[88dvh] overflow-y-auto overscroll-contain p-5 space-y-3 shadow-2xl modal-card-in">
           <div class="flex items-center justify-between gap-2">
             <div class="min-w-0">
               <span class="text-[10px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">Öğrenci 360° Özet</span>
@@ -2747,9 +2752,28 @@ export function initAdminPowerSuiteUI(): void {
         </div>
       `;
       document.body.appendChild(overlay);
-      const close = () => overlay.remove();
+      let closing = false;
+      const close = () => {
+        if (closing) return;
+        closing = true;
+        overlay.classList.remove('modal-backdrop-in');
+        overlay.classList.add('modal-backdrop-out');
+        const card = overlay.querySelector('#inonuStudent360Card');
+        if (card) {
+          card.classList.remove('modal-card-in');
+          card.classList.add('modal-card-out');
+        }
+        window.setTimeout(() => overlay.remove(), 210);
+      };
       overlay.querySelector('#btnCloseStudent360')?.addEventListener('click', close);
       overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+      const onEsc = (ev: KeyboardEvent) => {
+        if (ev.key === 'Escape') {
+          window.removeEventListener('keydown', onEsc);
+          close();
+        }
+      };
+      window.addEventListener('keydown', onEsc);
       return;
     }
 
