@@ -993,20 +993,21 @@ html.modal-open #appNav #dockContainer {
     opacity 0.2s ease,
     transform 0.28s cubic-bezier(0.32, 0.72, 0, 1);
 }
-.nav-tab-btn:focus,
-.nav-tab-btn:focus-visible,
-.nav-tab-btn:focus-within {
+.nav-tab-btn:focus:not(:focus-visible),
+.nav-tab-btn:focus-within:not(:focus-visible) {
   outline: none !important;
   box-shadow: none !important;
   background: transparent !important;
+}
+.nav-tab-btn:focus-visible {
+  outline: 2px solid var(--palette-accent, #2563eb) !important;
+  outline-offset: 2px !important;
 }
 
 /* All inactive tabs strictly share a clean uniform muted tone with zero whitish tint on touch, drag, focus or hover */
 .nav-tab-btn:not(.is-active),
 .nav-tab-btn:not(.is-active):hover,
-.nav-tab-btn:not(.is-active):focus,
-.nav-tab-btn:not(.is-active):focus-visible,
-.nav-tab-btn:not(.is-active):focus-within,
+.nav-tab-btn:not(.is-active):focus:not(:focus-visible),
 .nav-tab-btn:not(.is-active):active {
   color: #64748b !important;
   opacity: 1 !important;
@@ -1019,9 +1020,7 @@ html.modal-open #appNav #dockContainer {
 }
 .dark .nav-tab-btn:not(.is-active),
 .dark .nav-tab-btn:not(.is-active):hover,
-.dark .nav-tab-btn:not(.is-active):focus,
-.dark .nav-tab-btn:not(.is-active):focus-visible,
-.dark .nav-tab-btn:not(.is-active):focus-within,
+.dark .nav-tab-btn:not(.is-active):focus:not(:focus-visible),
 .dark .nav-tab-btn:not(.is-active):active {
   color: #8e8e93 !important;
   opacity: 1 !important;

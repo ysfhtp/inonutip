@@ -15057,7 +15057,7 @@ export function initInonuApp() {
             : (typeof match.labGroup === 'string' && match.labGroup
                 ? normalizeLabGroupValue(match.labGroup)
                 : getDefaultLabGroupForHash(match.hash));
-          const hasLocalLab = Object.prototype.hasOwnProperty.call(localPrefs, 'myLabGroup') && Boolean(localPrefs.myLabGroup);
+          const hasLocalLab = Object.prototype.hasOwnProperty.call(localPrefs, 'myLabGroup') && typeof localPrefs.myLabGroup === 'string';
           state.myLabGroup = state.lang === 'en'
             ? ''
             : (hasLocalLab
@@ -15086,10 +15086,11 @@ export function initInonuApp() {
                   state.myMbuGroup = typeof resolvedCloudPrefs.myMbuGroup === 'string'
                     ? resolvedCloudPrefs.myMbuGroup
                     : (match.group || '');
-                  const cloudLabNorm = typeof resolvedCloudPrefs.myLabGroup === 'string'
+                  const hasCloudLab = typeof resolvedCloudPrefs.myLabGroup === 'string';
+                  const cloudLabNorm = hasCloudLab
                     ? upgradeLegacyLabGroupForHash(match.hash, resolvedCloudPrefs.myLabGroup)
                     : '';
-                  state.myLabGroup = cloudLabNorm || defaultMatchLab;
+                  state.myLabGroup = cloudTs > 0 && hasCloudLab ? cloudLabNorm : (cloudLabNorm || defaultMatchLab);
                   state.otherGroupMode = resolvedCloudPrefs.otherGroupMode === 'hide' ? 'hide' : 'dim';
                   if (resolvedCloudPrefs.lang === 'tr' || resolvedCloudPrefs.lang === 'en') {
                     state.lang = resolvedCloudPrefs.lang;

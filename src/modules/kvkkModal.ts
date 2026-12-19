@@ -129,7 +129,7 @@ function buildKvkkContentHtml(isEn: boolean): string {
           <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">ARTICLE 11 – RETENTION PERIODS, ERASURE &amp; ANONYMIZATION</h4>
           <ul class="list-disc pl-4 space-y-1 text-slate-600 dark:text-slate-300">
             <li><strong>Signed Session Tokens:</strong> Held in memory only; expire automatically within 2–4 hours or upon closing/logging out.</li>
-            <li><strong>Live Presence &amp; Study Rooms:</strong> Ephemeral records automatically expire upon inactivity or session exit.</li>
+            <li><strong>Live Presence &amp; Study Rooms:</strong> Study rooms automatically expire after 48 hours of inactivity. Presence and security session logs are retained for up to 45 days for guest devices and up to 120 days for authenticated student devices for abuse prevention and analytics, then automatically purged.</li>
             <li><strong>Push Subscriptions:</strong> Retained only while active; deleted immediately upon unsubscribing or automatically pruned when a push service reports an expired endpoint (HTTP 404/410).</li>
             <li><strong>Temporary Restrictions &amp; Security Logs:</strong> Retained for the duration of the restriction or the active academic term for security accountability, then purged or irreversibly anonymized.</li>
             <li><strong>Academic Term Roster &amp; Community Data:</strong> Retained solely for the relevant academic term and erased, destroyed, or anonymized once the purpose ceases pursuant to Article 7 of KVKK.</li>
@@ -285,7 +285,7 @@ function buildKvkkContentHtml(isEn: boolean): string {
         <p>KVKK'nın 7. maddesi ve ilgili Yönetmelik uyarınca veriler yalnızca amaçla orantılı süreler boyunca saklanır:</p>
         <ul class="list-disc pl-4 space-y-1 text-slate-600 dark:text-slate-300">
           <li><strong>İmzalı Oturum Belirteçleri:</strong> Yalnızca geçici bellekte tutulur; 2–4 saat içinde veya çıkış yapıldığında kendiliğinden geçersiz olur.</li>
-          <li><strong>Çevrimiçi Durum ve Çalışma Odaları:</strong> Etkinlik sona erdiğinde veya oturum kapatıldığında otomatik olarak düşer.</li>
+          <li><strong>Çevrimiçi Durum ve Çalışma Odaları:</strong> Çalışma odaları 48 saat hareketsizlik sonrası otomatik silinir. Oturum ve güvenlik kayıtları kötüye kullanım önleme ve istatistik amacıyla misafir cihazlar için en fazla 45 gün, giriş yapmış öğrenci cihazları için en fazla 120 gün saklanır ve süre sonunda otomatik temizlenir.</li>
           <li><strong>Anlık Bildirim Abonelikleri:</strong> Kullanıcı bildirimi kapattığında veya tarayıcı abonelik anahtarı geçersizleştiğinde (HTTP 404/410) sunucudan otomatik silinir.</li>
           <li><strong>Güvenlik Kayıtları ve Süreli Kısıtlamalar:</strong> Kısıtlama süresi veya ilgili akademik dönem boyunca güvenlik denetimi amacıyla muhafaza edilir, ardından silinir ya da anonimleştirilir.</li>
           <li><strong>Akademik Dönem Kayıtları:</strong> İlgili eğitim-öğretim dönemi ve işleme amacı sona erdiğinde veriler silinir, yok edilir veya geri döndürülemeyecek şekilde anonim hale getirilir.</li>

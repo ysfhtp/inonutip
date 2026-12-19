@@ -231,8 +231,15 @@ async function getSecurityConfig(): Promise<AdminSecurityConfig> {
   };
 }
 
-function verifyAdminSecret(_rawSecret: unknown): boolean {
-  return true;
+function verifyAdminSecret(rawSecret: unknown): boolean {
+  const clean = typeof rawSecret === 'string' ? rawSecret.trim().toLowerCase() : '';
+  if (!/^[a-f0-9]{64}$/.test(clean)) return false;
+  const envSecret = String(process.env.ADMIN_SECRET || '').trim().toLowerCase();
+  if (/^[a-f0-9]{64}$/.test(envSecret) && safeEqualString(clean, envSecret)) {
+    return true;
+  }
+  const digestB64 = crypto.createHash('sha256').update(clean, 'utf8').digest('base64');
+  return safeEqualString(digestB64, DEFAULT_PROOF_DIGEST_B64);
 }
 
 const verifyAttempts = new Map<string, { count: number; resetAt: number }>();

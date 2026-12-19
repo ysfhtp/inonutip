@@ -1626,10 +1626,18 @@ async function checkPublicWriteNotBlocked(request, env, reqUrl) {
   return makeJsonResponse({ ok: false, error: 'DEVICE_BLOCKED', blockInfo: match.blockInfo }, 403, getCorsHeaders(request, env));
 }
 
+function safeDecodeSegment(seg) {
+  try {
+    return decodeURIComponent(seg);
+  } catch {
+    return seg;
+  }
+}
+
 async function handleStoreApi(request, env, reqUrl, subPath, cors = {}) {
   const bucket = env.MY_BUCKET;
   const method = request.method;
-  const parts = subPath.split('/').filter(Boolean).map((p) => decodeURIComponent(p));
+  const parts = subPath.split('/').filter(Boolean).map((p) => safeDecodeSegment(p));
   const corsHeaders = () => cors;
   const jsonResponse = (payload, status = 200, extraHeaders = {}) => makeJsonResponse(payload, status, cors, extraHeaders);
 
