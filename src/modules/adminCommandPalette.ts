@@ -448,6 +448,7 @@ function injectAdminTriggers(): void {
     btn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
+      btn.blur();
       if (isOpen) closeAdminCommandPalette();
       else openAdminCommandPalette();
     });
@@ -1325,6 +1326,22 @@ export function openAdminCommandPalette(initialQuery = ''): void {
     inp.placeholder = isEn
       ? 'Student name, ID, announcement, PDF or menu...'
       : 'Öğrenci adı, no, duyuru, PDF veya menü...';
+    // Focus immediately inside the user click gesture so mobile/desktop keyboards open in 1 tap
+    try {
+      inp.focus({ preventScroll: true });
+      inp.setSelectionRange(inp.value.length, inp.value.length);
+    } catch {
+      inp.focus();
+    }
+    requestAnimationFrame(() => {
+      if (isOpen && document.activeElement !== inp) {
+        try {
+          inp.focus({ preventScroll: true });
+        } catch {
+          inp.focus();
+        }
+      }
+    });
   }
   if (clearBtn) clearBtn.classList.toggle('hidden', !initialQuery.trim());
 
@@ -1349,13 +1366,18 @@ export function openAdminCommandPalette(initialQuery = ''): void {
 export function closeAdminCommandPalette(instant = false): boolean {
   const panel = document.getElementById('adminCommandOverlay');
   document.getElementById('adminModalBodyStage')?.classList.remove('is-cmd-search-open');
-  if (!panel || panel.classList.contains('hidden')) return false;
+  const headerBtn = document.getElementById('btnAdminOpenCommandBar');
+  if (headerBtn) {
+    headerBtn.classList.remove('is-active');
+    if (document.activeElement === headerBtn) headerBtn.blur();
+  }
+  const wasOpen = isOpen;
   isOpen = false;
+  if (!panel || panel.classList.contains('hidden')) return wasOpen;
   const inp = panel.querySelector<HTMLInputElement>('#adminCommandInput');
   if (inp && document.activeElement === inp) {
     inp.blur();
   }
-  document.getElementById('btnAdminOpenCommandBar')?.classList.remove('is-active');
   panel.classList.remove('is-open');
   panel.setAttribute('aria-hidden', 'true');
   window.__INONU_BACK_NAV__?.sync('close');
@@ -1386,7 +1408,10 @@ export function initAdminCommandPalette(): void {
     const headerBtn = document.getElementById('btnAdminOpenCommandBar');
     const hubBtn = document.getElementById('btnAdminHubCommandTrigger');
     const hubPh = document.getElementById('lblAdminHubCmdPlaceholder');
-    if (headerBtn) headerBtn.classList.toggle('hidden', !allowed);
+    if (headerBtn) {
+      headerBtn.classList.toggle('hidden', !allowed);
+      if (!isOpen) headerBtn.classList.remove('is-active');
+    }
     if (hubBtn) hubBtn.classList.toggle('hidden', !allowed);
     if (hubPh) {
       const isEn = getBridge()?.getState().lang === 'en';

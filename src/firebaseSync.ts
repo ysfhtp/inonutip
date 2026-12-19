@@ -8,8 +8,12 @@ const DEFAULT_ADMIN_SESSION_SECRET = 'a9f4c8e27b1d60354e82f19c3b7a6d5084e1c2b9f0
 const AUTH_SESSION_LS_KEY = 'inonu_tip_d1_ios_v3_authSession';
 const SNAPSHOT_CACHE_LS_KEY = 'inonu_cf_store_snapshot_v1';
 const DIRECTORY_CACHE_LS_KEY = 'inonu_cf_store_directory_v1';
-const SNAPSHOT_POLL_MS = 25_000;
-const SNAPSHOT_MIN_REFRESH_GAP_MS = 4_000;
+const IS_CONSTRAINED_DEVICE =
+  typeof navigator !== 'undefined' &&
+  (((navigator.hardwareConcurrency || 8) <= 4) ||
+    Number((navigator as unknown as { deviceMemory?: number }).deviceMemory || 8) <= 4);
+const SNAPSHOT_POLL_MS = IS_CONSTRAINED_DEVICE ? 45_000 : 25_000;
+const SNAPSHOT_MIN_REFRESH_GAP_MS = IS_CONSTRAINED_DEVICE ? 8_000 : 4_000;
 
 export type Unsubscribe = () => void;
 

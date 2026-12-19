@@ -4823,3 +4823,15 @@ html.perf-lite .security-pulse-glow {
   animation: none !important;
 }
 
+/* Zero-visual-change render isolation: skip off-screen layout/paint work on older phones */
+#dailyScheduleList > *,
+#weeklyScheduleList > *,
+#searchResultsList > *,
+#foodMenuContainer > *,
+#adminSessionsList > * {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 96px;
+  contain: layout style;
+}
+
+

@@ -169,7 +169,11 @@ const VISITOR_SESSION_COUNTED_KEY = 'inonu_visitor_session_counted_v1';
 const VISITOR_LAST_BEAT_LS_KEY = 'inonu_visitor_last_beat_v1';
 
 export const ACTIVE_PRESENCE_WINDOW_MS = 60_000; // 1 minute max stale window if killed without leave beacon
-const HEARTBEAT_INTERVAL_MS = 25_000; // 25 seconds heartbeat (active even in background while timers run)
+const IS_CONSTRAINED_DEVICE =
+  typeof navigator !== 'undefined' &&
+  (((navigator.hardwareConcurrency || 8) <= 4) ||
+    Number((navigator as unknown as { deviceMemory?: number }).deviceMemory || 8) <= 4);
+const HEARTBEAT_INTERVAL_MS = IS_CONSTRAINED_DEVICE ? 40_000 : 25_000; // Adaptive interval for low-end devices without losing online window
 const MIN_BEAT_GAP_SAME_SIG_MS = 20_000;
 const MIN_BEAT_GAP_SIG_CHANGE_MS = 3_000;
 const ADMIN_POLL_INTERVAL_MS = 5_000;
