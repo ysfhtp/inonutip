@@ -18,16 +18,20 @@ import {
   deriveCloudDocId,
   encryptDirectoryName,
   encryptStudentName,
+  getDefaultLabGroupForHash,
   hashAdminPassword,
   hashStudentId,
   isAdminStudentHash,
   isAdminStudentId,
   isValidAuthHash,
   isValidCloudDocId,
+  normalizeLabGroupValue,
   normalizeStudentId,
   STUDENT_AUTH_MAP,
+  upgradeLegacyLabGroupForHash,
   verifyStudentHash,
   verifyStudentId,
+  type LabGroupValue,
   type StudentAuthMatch,
 } from './studentAllowlist.ts';
 import {
@@ -122,7 +126,7 @@ function invalidateDedupedApiCache(urlPrefix?: string): void {
 
 export interface StudentCloudPrefs {
   myMbuGroup: '' | 'I' | 'II' | 'III' | 'IV' | 'V';
-  myLabGroup: '' | '1' | '2';
+  myLabGroup: LabGroupValue;
   otherGroupMode: 'dim' | 'hide';
   lang?: '' | 'tr' | 'en';
   authHash?: string;
@@ -139,7 +143,7 @@ export interface CloudAnnouncement {
   tone: AnnouncementTone;
   active: boolean;
   targetGroup: '' | 'I' | 'II' | 'III' | 'IV' | 'V';
-  targetLab?: '' | '1' | '2';
+  targetLab?: LabGroupValue;
   targetProg: '' | 'tr' | 'en';
   targetStudentHash?: string;
   targetStudentLabel?: string;
@@ -168,7 +172,7 @@ export interface AdminStudentListItem {
   group: '' | 'I' | 'II' | 'III' | 'IV' | 'V';
   prog: 'tr' | 'en';
   myMbuGroup: '' | 'I' | 'II' | 'III' | 'IV' | 'V';
-  myLabGroup: '' | '1' | '2';
+  myLabGroup: LabGroupValue;
   otherGroupMode: 'dim' | 'hide';
   lang: '' | 'tr' | 'en';
   source: 'allowlist' | 'custom';
@@ -206,7 +210,7 @@ export interface LessonMaterial {
 
 const VALID_MBU_GROUPS = new Set(['', 'I', 'II', 'III', 'IV', 'V']);
 const VALID_NONEMPTY_MBU_GROUPS = new Set(['I', 'II', 'III', 'IV', 'V']);
-const VALID_LAB_GROUPS = new Set(['', '1', '2']);
+const VALID_LAB_GROUPS = new Set(['', '1', '2', '1A', '1B', '2A', '2B']);
 const VALID_TONES = new Set<AnnouncementTone>(['info', 'warn', 'urgent']);
 const ADMIN_SECRET_RE = /^[a-f0-9]{64}$/;
 const MAX_CLOUDFLARE_PDF_BYTES = 50 * 1024 * 1024; // 50 MB max per PDF (Cloudflare R2 Worker)
@@ -1521,9 +1525,9 @@ function normalizeAssignedGroup(raw: unknown): 'I' | 'II' | 'III' | 'IV' | 'V' {
   return VALID_NONEMPTY_MBU_GROUPS.has(s) ? (s as 'I' | 'II' | 'III' | 'IV' | 'V') : 'I';
 }
 
-function normalizeLabGroupPref(raw: unknown): '' | '1' | '2' {
-  const s = typeof raw === 'string' ? raw.trim() : '';
-  return VALID_LAB_GROUPS.has(s) ? (s as '' | '1' | '2') : '';
+function normalizeLabGroupPref(raw: unknown): LabGroupValue {
+  const s = normalizeLabGroupValue(raw);
+  return VALID_LAB_GROUPS.has(s) ? s : '';
 }
 
 function normalizeOtherGroupModePref(raw: unknown): 'dim' | 'hide' {
@@ -1921,7 +1925,8 @@ export async function checkStudentLoginStatus(rawSid: string): Promise<StudentLo
     if (directory && typeof (directory.group_name ?? directory.group) === 'string') {
       const dirRawGroup = directory.group_name ?? directory.group;
       const dirGroup = normalizeAssignedGroup(dirRawGroup);
-      const dirLab = normalizeLabGroupPref(directory.lab_group ?? directory.labGroup);
+      const dirLabRaw = directory.lab_group ?? directory.labGroup;
+      const dirLab = dirLabRaw ? upgradeLegacyLabGroupForHash(authHash, dirLabRaw) : (allowlistMatch.labGroup || '');
       const dirProg = directory.prog === 'en' ? 'en' : directory.prog === 'tr' ? 'tr' : allowlistMatch.prog;
       const dirName = readAdminDirFullName(authHash, directory) || allowlistMatch.name;
       return {
@@ -1964,8 +1969,11 @@ export async function checkStudentLoginStatus(rawSid: string): Promise<StudentLo
   const customRawGroup = custom ? (custom.group_name ?? custom.group) : undefined;
   if (custom && typeof customRawGroup === 'string') {
     const group = normalizeAssignedGroup(customRawGroup);
-    const labGroup = normalizeLabGroupPref(custom.lab_group ?? custom.labGroup);
     const prog = custom.prog === 'en' ? 'en' : 'tr';
+    const customLabRaw = custom.lab_group ?? custom.labGroup;
+    const labGroup: LabGroupValue = prog === 'en'
+      ? ''
+      : (customLabRaw ? upgradeLegacyLabGroupForHash(authHash, customLabRaw) : getDefaultLabGroupForHash(authHash));
     const rawEncName = custom.enc_name ?? custom.encName;
     const encName = typeof rawEncName === 'string' ? rawEncName : '';
     const decryptedCustomName = encName ? decryptStudentName(sid, encName) : '';
@@ -2121,7 +2129,7 @@ interface PendingPrefsSyncEntry {
   authHash: string;
   last4: string;
   myMbuGroup: '' | 'I' | 'II' | 'III' | 'IV' | 'V';
-  myLabGroup: '' | '1' | '2';
+  myLabGroup: LabGroupValue;
   otherGroupMode: 'dim' | 'hide';
   lang: '' | 'tr' | 'en';
   updatedAtMs: number;
@@ -4453,7 +4461,7 @@ export async function addOrUpdateCustomStudent(
     studentId: string;
     fullName: string;
     group: 'I' | 'II' | 'III' | 'IV' | 'V';
-    labGroup?: '' | '1' | '2';
+    labGroup?: LabGroupValue;
     prog: 'tr' | 'en';
     otherGroupMode?: 'dim' | 'hide';
     active?: boolean;
@@ -4863,6 +4871,15 @@ export async function lookupStudentForAdmin(rawSid: string): Promise<AdminStuden
   const prefMode = prefsData?.other_group_mode ?? prefsData?.otherGroupMode;
   const customLab = customData?.lab_group ?? customData?.labGroup;
 
+  const defaultLab: LabGroupValue = baseProg === 'en' ? '' : getDefaultLabGroupForHash(authHash);
+  const resolvedLab: LabGroupValue = baseProg === 'en'
+    ? ''
+    : (prefsData && normalizeLabGroupPref(prefLab)
+        ? upgradeLegacyLabGroupForHash(authHash, prefLab)
+        : normalizeLabGroupPref(customLab)
+          ? upgradeLegacyLabGroupForHash(authHash, customLab)
+          : defaultLab);
+
   return {
     authHash,
     cloudKey,
@@ -4872,7 +4889,7 @@ export async function lookupStudentForAdmin(rawSid: string): Promise<AdminStuden
     group: baseGroup,
     prog: baseProg,
     myMbuGroup: prefsData ? normalizeMbuGroupPref(prefMbu) : baseGroup,
-    myLabGroup: prefsData ? normalizeLabGroupPref(prefLab) : normalizeLabGroupPref(customLab),
+    myLabGroup: resolvedLab,
     otherGroupMode: prefsData ? normalizeOtherGroupModePref(prefMode) : 'dim',
     lang: prefsData ? (normalizeLangPref(prefsData.lang) || baseProg) : baseProg,
     source: allowMatch ? 'allowlist' : 'custom',
@@ -5027,12 +5044,20 @@ export async function loadAllAdminStudents(adminSecret?: string): Promise<AdminS
         group: baseGroup,
         prog: baseProg,
         myMbuGroup: prefs ? normalizeMbuGroupPref(prefs.my_mbu_group) || baseGroup : baseGroup,
-        myLabGroup: prefs
-          ? normalizeLabGroupPref(prefs.my_lab_group)
-          : normalizeLabGroupPref(
-              (custom && custom.deleted !== 1 ? custom.lab_group : undefined) ??
-                (dir && dir.deleted !== 1 ? dir.lab_group : undefined),
-            ),
+        myLabGroup: effectiveLang === 'en'
+          ? ''
+          : (prefs && normalizeLabGroupPref(prefs.my_lab_group)
+              ? upgradeLegacyLabGroupForHash(authHash, prefs.my_lab_group)
+              : normalizeLabGroupPref(
+                    (custom && custom.deleted !== 1 ? custom.lab_group : undefined) ??
+                      (dir && dir.deleted !== 1 ? dir.lab_group : undefined),
+                  )
+                ? upgradeLegacyLabGroupForHash(
+                    authHash,
+                    (custom && custom.deleted !== 1 ? custom.lab_group : undefined) ??
+                      (dir && dir.deleted !== 1 ? dir.lab_group : undefined),
+                  )
+                : getDefaultLabGroupForHash(authHash)),
         otherGroupMode: prefs ? normalizeOtherGroupModePref(prefs.other_group_mode) : 'dim',
         lang: effectiveLang,
         source: 'allowlist',
@@ -5111,9 +5136,13 @@ export async function loadAllAdminStudents(adminSecret?: string): Promise<AdminS
       group: baseGroup,
       prog: baseProg,
       myMbuGroup: prefs ? normalizeMbuGroupPref(prefs.my_mbu_group) : baseGroup,
-      myLabGroup: prefs
-        ? normalizeLabGroupPref(prefs.my_lab_group)
-        : normalizeLabGroupPref(custom?.lab_group ?? dir?.lab_group),
+      myLabGroup: effectiveLang === 'en'
+        ? ''
+        : (prefs && normalizeLabGroupPref(prefs.my_lab_group)
+            ? upgradeLegacyLabGroupForHash(authHash, prefs.my_lab_group)
+            : normalizeLabGroupPref(custom?.lab_group ?? dir?.lab_group)
+              ? upgradeLegacyLabGroupForHash(authHash, custom?.lab_group ?? dir?.lab_group)
+              : getDefaultLabGroupForHash(authHash)),
       otherGroupMode: prefs ? normalizeOtherGroupModePref(prefs.other_group_mode) : 'dim',
       lang: effectiveLang,
       source: allowMeta ? 'allowlist' : 'custom',
@@ -5143,7 +5172,11 @@ export async function loadAllAdminStudents(adminSecret?: string): Promise<AdminS
       group: baseGroup,
       prog: baseProg,
       myMbuGroup: normalizeMbuGroupPref(prefs.my_mbu_group),
-      myLabGroup: normalizeLabGroupPref(prefs.my_lab_group),
+      myLabGroup: baseProg === 'en'
+        ? ''
+        : (normalizeLabGroupPref(prefs.my_lab_group)
+            ? upgradeLegacyLabGroupForHash(authHash, prefs.my_lab_group)
+            : (authHash ? getDefaultLabGroupForHash(authHash) : '')),
       otherGroupMode: normalizeOtherGroupModePref(prefs.other_group_mode),
       lang: normalizeLangPref(prefs.lang) || baseProg,
       source: allowMeta ? 'allowlist' : 'custom',
@@ -5166,7 +5199,7 @@ export async function adminSaveStudentSettings(
     last4?: string;
     fullName?: string;
     myMbuGroup: '' | 'I' | 'II' | 'III' | 'IV' | 'V';
-    myLabGroup: '' | '1' | '2';
+    myLabGroup: LabGroupValue;
     otherGroupMode: 'dim' | 'hide';
     lang: 'tr' | 'en';
     source?: 'allowlist' | 'custom';

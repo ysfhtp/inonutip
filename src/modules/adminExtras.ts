@@ -536,8 +536,12 @@ export function initAdminExtras(): void {
               <label class="block text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1 px-0.5">Lab Grubu</label>
               <select id="adminPushLabSelect" class="w-full ios-pill-control rounded-xl px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-transparent focus:outline-none">
                 <option value="">Tüm Lablar</option>
-                <option value="1">Lab 1</option>
-                <option value="2">Lab 2</option>
+                <option value="1">Lab 1 (1A + 1B)</option>
+                <option value="1A">Lab 1A</option>
+                <option value="1B">Lab 1B</option>
+                <option value="2">Lab 2 (2A + 2B)</option>
+                <option value="2A">Lab 2A</option>
+                <option value="2B">Lab 2B</option>
               </select>
             </div>
           </div>

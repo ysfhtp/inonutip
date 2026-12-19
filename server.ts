@@ -289,7 +289,7 @@ setInterval(() => {
 // ==================== NORMALIZATION HELPERS ====================
 const VALID_MBU_GROUPS = new Set(['', 'I', 'II', 'III', 'IV', 'V']);
 const VALID_NONEMPTY_MBU_GROUPS = new Set(['I', 'II', 'III', 'IV', 'V']);
-const VALID_LAB_GROUPS = new Set(['', '1', '2']);
+const VALID_LAB_GROUPS = new Set(['', '1', '2', '1A', '1B', '2A', '2B']);
 const VALID_TONES = new Set(['info', 'warn', 'urgent']);
 const HASH32_RE = /^[a-f0-9]{32}$/;
 const HEX64_RE = /^[a-f0-9]{64}$/;
@@ -303,7 +303,7 @@ function normAssignedGroup(raw: unknown): string {
   return VALID_NONEMPTY_MBU_GROUPS.has(s) ? s : 'I';
 }
 function normLab(raw: unknown): string {
-  const s = typeof raw === 'string' ? raw.trim() : '';
+  const s = typeof raw === 'string' ? raw.trim().toUpperCase() : '';
   return VALID_LAB_GROUPS.has(s) ? s : '';
 }
 function normOtherMode(raw: unknown): 'dim' | 'hide' {

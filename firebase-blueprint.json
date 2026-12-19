@@ -100,7 +100,7 @@
         },
         "l": {
           "type": "string",
-          "enum": ["", "1", "2"],
+          "enum": ["", "1", "2", "1A", "1B", "2A", "2B"],
           "maxLength": 2,
           "description": "LAB group (myLabGroup)"
         },

@@ -1345,7 +1345,7 @@ export interface FirebaseStudentPrefsRecord {
 
 interface CompactStudentPrefsDoc {
   g: '' | 'I' | 'II' | 'III' | 'IV' | 'V';
-  l: '' | '1' | '2';
+  l: '' | '1' | '2' | '1A' | '1B' | '2A' | '2B';
   m: 'd' | 'h';
   p: '' | 'tr' | 'en';
   t: number;
@@ -1353,7 +1353,7 @@ interface CompactStudentPrefsDoc {
 
 const VALID_CLOUD_KEY_RE = /^[a-f0-9]{64}$/;
 const VALID_MBU_GROUPS = ['', 'I', 'II', 'III', 'IV', 'V'] as const;
-const VALID_LAB_GROUPS = ['', '1', '2'] as const;
+const VALID_LAB_GROUPS = ['', '1', '2', '1A', '1B', '2A', '2B'] as const;
 
 type FetchStudentPrefsResult =
   | { ok: true; record: FirebaseStudentPrefsRecord | null; isLegacy: boolean }
@@ -1367,7 +1367,7 @@ function decodeStudentPrefsDoc(
   d: Record<string, unknown>,
 ): { record: FirebaseStudentPrefsRecord; isLegacy: boolean } {
   const rawG = typeof d.g === 'string' ? d.g : typeof d.myMbuGroup === 'string' ? d.myMbuGroup : '';
-  const rawL = typeof d.l === 'string' ? d.l : typeof d.myLabGroup === 'string' ? d.myLabGroup : '';
+  const rawL = (typeof d.l === 'string' ? d.l : typeof d.myLabGroup === 'string' ? d.myLabGroup : '').trim().toUpperCase();
   const rawP = typeof d.p === 'string' ? d.p : typeof d.lang === 'string' ? d.lang : '';
   const rawMode = d.m === 'h' || d.otherGroupMode === 'hide' ? 'hide' : 'dim';
   return {

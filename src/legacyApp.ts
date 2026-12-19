@@ -34,6 +34,13 @@ import {
   hideAdminBulkBar,
   createBulkCheckboxHtml,
 } from './modules/adminBulkBar.ts';
+import {
+  doesLabTargetMatch,
+  getDefaultLabGroupForHash,
+  getLabParentGroup,
+  normalizeLabGroupValue,
+  upgradeLegacyLabGroupForHash,
+} from './studentLabDefaults.ts';
 
 let inonuAppInitialized = false;
 
@@ -107,7 +114,7 @@ export function initInonuApp() {
     recentSearches: Array.isArray(loadStore('recentSearches', [])) ? loadStore('recentSearches', []) : [],
     hapticsEnabled: loadStore('hapticsEnabled', true) !== false,
     myMbuGroup: loadStore('myMbuGroup', ''),
-    myLabGroup: loadStore('myLabGroup', ''),
+    myLabGroup: normalizeLabGroupValue(loadStore('myLabGroup', '')),
     otherGroupMode: loadStore('otherGroupMode', 'dim') === 'hide' ? 'hide' : 'dim',
     calcMbu: loadStore('calcMbu', 4.0),
     calcAra: loadStore('calcAra', 80),
@@ -116,6 +123,27 @@ export function initInonuApp() {
     calcKurulOrt: loadStore('calcKurulOrt', null),
     calcHedefYil: loadStore('calcHedefYil', 60)
   };
+
+  // Seamless one-time migration to official 1A/1B/2A/2B lab sub-group for already logged-in TR students
+  try {
+    const bootAuth = loadStore('authSession', null);
+    if (bootAuth && bootAuth.hash && state.lang !== 'en') {
+      const defLab = getDefaultLabGroupForHash(bootAuth.hash);
+      if (defLab) {
+        const migKey = `${STORE_KEY}labSubMigrated_v1_${bootAuth.hash}`;
+        const curLab = normalizeLabGroupValue(state.myLabGroup);
+        if ((curLab === '1' || curLab === '2') && getLabParentGroup(defLab) === curLab) {
+          state.myLabGroup = defLab;
+          saveStore('myLabGroup', defLab);
+          localStorage.setItem(migKey, '1');
+        } else if (!curLab && !localStorage.getItem(migKey)) {
+          state.myLabGroup = defLab;
+          saveStore('myLabGroup', defLab);
+          localStorage.setItem(migKey, '1');
+        }
+      }
+    }
+  } catch (e) {}
 
   function fxRollText(el, text) {
     if (!el) return;
@@ -352,10 +380,7 @@ export function initInonuApp() {
   }
 
   function normalizeLabGroup(raw) {
-    const cleaned = String(raw || '').toUpperCase().replace(/GROUP|GRUP|[-_\s]/g, '');
-    if (cleaned === '1' || cleaned === 'I') return '1';
-    if (cleaned === '2' || cleaned === 'II') return '2';
-    return '';
+    return normalizeLabGroupValue(raw);
   }
 
   function getSlotGroupStatus(slot, category = getSlotCategory(slot)) {
@@ -366,9 +391,21 @@ export function initInonuApp() {
       return g === state.myMbuGroup ? 'match' : 'other';
     }
     if (category === 'lab' && state.lang !== 'en' && state.myLabGroup) {
-      const g = normalizeLabGroup(slot.group);
-      if (!g) return 'neutral';
-      return g === state.myLabGroup ? 'match' : 'other';
+      const slotLab = normalizeLabGroup(slot.group);
+      if (!slotLab) return 'neutral';
+      const userLab = normalizeLabGroup(state.myLabGroup);
+      if (!userLab) return 'neutral';
+      // If a schedule entry specifies an exact sub-group (1A/1B/2A/2B)
+      if (slotLab === '1A' || slotLab === '1B' || slotLab === '2A' || slotLab === '2B') {
+        if (userLab === slotLab) return 'match';
+        if (userLab === '1' || userLab === '2') {
+          return getLabParentGroup(slotLab) === userLab ? 'match' : 'other';
+        }
+        return 'other';
+      }
+      // Schedule entry specifies Grup 1 or Grup 2:
+      // 1A & 1B map to Grup 1 (Grup 2 dimmed/hidden); 2A & 2B map to Grup 2 (Grup 1 dimmed/hidden)
+      return getLabParentGroup(userLab) === slotLab ? 'match' : 'other';
     }
     return 'neutral';
   }
@@ -7832,7 +7869,7 @@ export function initInonuApp() {
         return Boolean(session?.hash && session.hash.toLowerCase() === String(ann.targetStudentHash).toLowerCase());
       }
       if (ann.targetGroup && !isAdminAllPreview && ann.targetGroup !== studentGroup) return false;
-      if (ann.targetLab && !isAdminAllPreview && ann.targetLab !== studentLab) return false;
+      if (ann.targetLab && !isAdminAllPreview && !doesLabTargetMatch(ann.targetLab, studentLab)) return false;
       if (ann.targetProg && ann.targetProg !== activeProg) return false;
       return true;
     });
@@ -8552,7 +8589,9 @@ export function initInonuApp() {
     const curSession = getActiveAuthSession();
     if (!curSession || curSession.hash !== expectedHash) return false;
     const nextMbu = typeof cloudPrefs.myMbuGroup === 'string' ? cloudPrefs.myMbuGroup : '';
-    const nextLab = typeof cloudPrefs.myLabGroup === 'string' ? cloudPrefs.myLabGroup : '';
+    const nextLab = typeof cloudPrefs.myLabGroup === 'string'
+      ? upgradeLegacyLabGroupForHash(expectedHash, cloudPrefs.myLabGroup)
+      : '';
     const nextMode = cloudPrefs.otherGroupMode === 'hide' ? 'hide' : 'dim';
     const nextLang = cloudPrefs.lang === 'tr' || cloudPrefs.lang === 'en' ? cloudPrefs.lang : '';
     const incomingTs = sanitizeStudentPrefsTs(cloudPrefs.updatedAtMs);
@@ -13042,7 +13081,7 @@ export function initInonuApp() {
       const effGroup = st.myMbuGroup || st.group || '';
       if (adminState.studentFilterGroup && effGroup !== adminState.studentFilterGroup) return false;
       if (!q) return true;
-      const hay = `${st.fullName} ${st.studentId || ''} ${st.last4} ${effGroup} ${st.lang} ${st.source}`.toLocaleLowerCase('tr-TR');
+      const hay = `${st.fullName} ${st.studentId || ''} ${st.last4} ${effGroup} ${st.myLabGroup ? `lab ${st.myLabGroup}` : ''} ${st.lang} ${st.source}`.toLocaleLowerCase('tr-TR');
       return hay.includes(q);
     });
 
@@ -14965,9 +15004,17 @@ export function initInonuApp() {
           state.myMbuGroup = hasLocalMbu && typeof localPrefs.myMbuGroup === 'string'
             ? localPrefs.myMbuGroup
             : (match.group || '');
-          state.myLabGroup = typeof localPrefs.myLabGroup === 'string'
-            ? localPrefs.myLabGroup
-            : (typeof match.labGroup === 'string' ? match.labGroup : '');
+          const defaultMatchLab = state.lang === 'en'
+            ? ''
+            : (typeof match.labGroup === 'string' && match.labGroup
+                ? normalizeLabGroupValue(match.labGroup)
+                : getDefaultLabGroupForHash(match.hash));
+          const hasLocalLab = Object.prototype.hasOwnProperty.call(localPrefs, 'myLabGroup') && Boolean(localPrefs.myLabGroup);
+          state.myLabGroup = state.lang === 'en'
+            ? ''
+            : (hasLocalLab
+                ? upgradeLegacyLabGroupForHash(match.hash, localPrefs.myLabGroup)
+                : defaultMatchLab);
           state.otherGroupMode = localPrefs.otherGroupMode === 'hide' ? 'hide' : 'dim';
 
           let cloudPromise = null;
@@ -14991,9 +15038,10 @@ export function initInonuApp() {
                   state.myMbuGroup = typeof resolvedCloudPrefs.myMbuGroup === 'string'
                     ? resolvedCloudPrefs.myMbuGroup
                     : (match.group || '');
-                  state.myLabGroup = typeof resolvedCloudPrefs.myLabGroup === 'string'
-                    ? resolvedCloudPrefs.myLabGroup
-                    : (typeof match.labGroup === 'string' ? match.labGroup : '');
+                  const cloudLabNorm = typeof resolvedCloudPrefs.myLabGroup === 'string'
+                    ? upgradeLegacyLabGroupForHash(match.hash, resolvedCloudPrefs.myLabGroup)
+                    : '';
+                  state.myLabGroup = cloudLabNorm || defaultMatchLab;
                   state.otherGroupMode = resolvedCloudPrefs.otherGroupMode === 'hide' ? 'hide' : 'dim';
                   if (resolvedCloudPrefs.lang === 'tr' || resolvedCloudPrefs.lang === 'en') {
                     state.lang = resolvedCloudPrefs.lang;
@@ -15191,6 +15239,10 @@ export function initInonuApp() {
       btn.addEventListener('click', () => {
         state.myLabGroup = btn.getAttribute('data-lab-group') || '';
         saveStore('myLabGroup', state.myLabGroup);
+        try {
+          const s = getActiveAuthSession();
+          if (s && s.hash) localStorage.setItem(`${STORE_KEY}labSubMigrated_v1_${s.hash}`, '1');
+        } catch (e) {}
         saveCurrentStudentPrefs(true);
         invalidateScheduleRenderCache();
         refreshActiveScheduleViews();
@@ -15212,6 +15264,10 @@ export function initInonuApp() {
       saveStore('myMbuGroup', '');
       saveStore('myLabGroup', '');
       saveStore('otherGroupMode', 'dim');
+      try {
+        const s = getActiveAuthSession();
+        if (s && s.hash) localStorage.setItem(`${STORE_KEY}labSubMigrated_v1_${s.hash}`, '1');
+      } catch (e) {}
       saveCurrentStudentPrefs(true);
       invalidateScheduleRenderCache();
       refreshActiveScheduleViews();
@@ -18467,9 +18523,16 @@ export function initInonuApp() {
         state.myMbuGroup = hasBridgeLocalMbu && typeof bridgeLocalPrefs.myMbuGroup === 'string'
           ? bridgeLocalPrefs.myMbuGroup
           : (match.group || state.myMbuGroup || '');
-        state.myLabGroup = typeof bridgeLocalPrefs.myLabGroup === 'string'
-          ? bridgeLocalPrefs.myLabGroup
-          : (typeof match.labGroup === 'string' ? match.labGroup : (state.myLabGroup || ''));
+        const bridgeDefaultLab = state.lang === 'en'
+          ? ''
+          : (typeof match.labGroup === 'string' && match.labGroup
+              ? normalizeLabGroupValue(match.labGroup)
+              : getDefaultLabGroupForHash(match.hash));
+        state.myLabGroup = state.lang === 'en'
+          ? ''
+          : (typeof bridgeLocalPrefs.myLabGroup === 'string' && bridgeLocalPrefs.myLabGroup
+              ? upgradeLegacyLabGroupForHash(match.hash, bridgeLocalPrefs.myLabGroup)
+              : (bridgeDefaultLab || normalizeLabGroupValue(state.myLabGroup)));
         state.otherGroupMode = bridgeLocalPrefs.otherGroupMode === 'hide' ? 'hide' : (state.otherGroupMode === 'hide' ? 'hide' : 'dim');
         saveStore('myMbuGroup', state.myMbuGroup);
         saveStore('myLabGroup', state.myLabGroup);

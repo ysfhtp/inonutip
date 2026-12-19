@@ -1,5 +1,25 @@
 // Salted 128-bit hashes + per-ID XOR-encrypted display names of the 349 authorized Year 1 students
 // Extracted from Öğrenci Grup Listeleri (GRUP 1-5). No plaintext IDs or names stored.
+import {
+  getDefaultLabGroupForHash,
+  getLabParentGroup,
+  normalizeLabGroupValue,
+  doesLabTargetMatch,
+  upgradeLegacyLabGroupForHash,
+  type LabGroupValue,
+  type LabSubGroup,
+} from './studentLabDefaults.ts';
+
+export {
+  getDefaultLabGroupForHash,
+  getLabParentGroup,
+  normalizeLabGroupValue,
+  doesLabTargetMatch,
+  upgradeLegacyLabGroupForHash,
+  type LabGroupValue,
+  type LabSubGroup,
+};
+
 export const STUDENT_AUTH_MAP: Record<string, string> = {
   'db9a123a099f13a9e7dabf8ceeb3d07f': 'I:tr|DgUWGgEUYAQPhBrFyg==', 'e20be3ae04699bc9ab51e0b4d1b334d1': 'I:tr|tLaxuLS0uL2rvF9EJUFEVlFES0RATUE=',
   '9882011e1ccf81f83bd0a8eafd49d0dc': 'I:tr|wcjayMep2sjNwJg=', '695cb4938644fe24e202ab7b736dcd7a': 'I:tr|Jy48LiFPJy4jMXH7jw==',
@@ -300,7 +320,7 @@ export interface StudentAuthMatch {
   group: string;
   prog: 'tr' | 'en';
   name: string;
-  labGroup?: '' | '1' | '2';
+  labGroup?: LabGroupValue;
   source?: 'allowlist' | 'custom';
   isAdmin?: boolean;
 }
@@ -315,11 +335,13 @@ export function verifyStudentId(rawSid: string): StudentAuthMatch | null {
   const metaPart = pipeIdx >= 0 ? rawMeta.slice(0, pipeIdx) : rawMeta;
   const encName = pipeIdx >= 0 ? rawMeta.slice(pipeIdx + 1) : '';
   const [group, prog] = metaPart.split(':');
+  const resolvedProg: 'tr' | 'en' = prog === 'en' ? 'en' : 'tr';
   return {
     hash: h,
     last4: sid.slice(-4),
     group,
-    prog: prog === 'en' ? 'en' : 'tr',
+    prog: resolvedProg,
+    labGroup: resolvedProg === 'en' ? '' : getDefaultLabGroupForHash(h),
     name: decryptStudentName(sid, encName).trim().toLocaleUpperCase('tr-TR'),
     source: 'allowlist',
     isAdmin: sid === ADMIN_STUDENT_ID,
@@ -407,15 +429,17 @@ export async function deriveAdminProofDigestB64(writeSecret: string): Promise<st
   return btoa(bin);
 }
 
-export function verifyStudentHash(hash: string): { group: string; prog: 'tr' | 'en' } | null {
+export function verifyStudentHash(hash: string): { group: string; prog: 'tr' | 'en'; labGroup: LabGroupValue } | null {
   if (!hash || typeof hash !== 'string') return null;
   const rawMeta = STUDENT_AUTH_MAP[hash];
   if (!rawMeta) return null;
   const pipeIdx = rawMeta.indexOf('|');
   const metaPart = pipeIdx >= 0 ? rawMeta.slice(0, pipeIdx) : rawMeta;
   const [group, prog] = metaPart.split(':');
+  const resolvedProg: 'tr' | 'en' = prog === 'en' ? 'en' : 'tr';
   return {
     group,
-    prog: prog === 'en' ? 'en' : 'tr',
+    prog: resolvedProg,
+    labGroup: resolvedProg === 'en' ? '' : getDefaultLabGroupForHash(hash),
   };
 }

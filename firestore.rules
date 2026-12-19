@@ -27,7 +27,7 @@ service cloud.firestore {
       return data.keys().hasAll(['g', 'l', 'm', 'p', 't']) &&
         data.keys().hasOnly(['g', 'l', 'm', 'p', 't']) &&
         data.g is string && data.g.size() <= 4 && data.g in ['', 'I', 'II', 'III', 'IV', 'V'] &&
-        data.l is string && data.l.size() <= 2 && data.l in ['', '1', '2'] &&
+        data.l is string && data.l.size() <= 2 && data.l in ['', '1', '2', '1A', '1B', '2A', '2B'] &&
         data.m is string && data.m.size() == 1 && data.m in ['d', 'h'] &&
         data.p is string && data.p.size() <= 2 && data.p in ['', 'tr', 'en'] &&
         (data.t is int || data.t is float) && data.t >= 0;

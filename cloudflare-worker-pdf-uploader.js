@@ -719,6 +719,27 @@ async function writePushSubscriptions(bucket, store) {
 
 let lastDuePushCheckMs = 0;
 
+const VALID_LAB_CODES = new Set(['1', '2', '1A', '1B', '2A', '2B']);
+function normalizeLabCode(raw) {
+  const s = String(raw || '').trim().toUpperCase();
+  return VALID_LAB_CODES.has(s) ? s : '';
+}
+function getLabParentCode(lab) {
+  const n = normalizeLabCode(lab);
+  if (n === '1' || n === '1A' || n === '1B') return '1';
+  if (n === '2' || n === '2A' || n === '2B') return '2';
+  return '';
+}
+function doesWorkerLabMatch(targetLab, studentLab) {
+  const t = normalizeLabCode(targetLab);
+  if (!t) return true;
+  const s = normalizeLabCode(studentLab);
+  if (!s) return true; // Keep legacy behavior for devices without a lab set
+  if (t === s) return true;
+  if (t === '1' || t === '2') return getLabParentCode(s) === t;
+  return false;
+}
+
 async function executePushDeliveryToStore(store, vapid, opts) {
   const title = String(opts.title || '').trim().slice(0, 120);
   const message = String(opts.body || '').trim().slice(0, 320);
@@ -726,7 +747,7 @@ async function executePushDeliveryToStore(store, vapid, opts) {
   const targetMbu = ['I', 'II', 'III', 'IV', 'V'].includes(String(opts.targetMbu || '').toUpperCase())
     ? String(opts.targetMbu).toUpperCase()
     : '';
-  const targetLab = opts.targetLab === '1' || opts.targetLab === '2' ? opts.targetLab : '';
+  const targetLab = normalizeLabCode(opts.targetLab);
   const rawTargetSubIds = Array.isArray(opts.targetSubIds)
     ? opts.targetSubIds.map((x) => String(x || '').trim()).filter((x) => x.length >= 8 && x.length <= 64).slice(0, 100)
     : [];
@@ -747,7 +768,7 @@ async function executePushDeliveryToStore(store, vapid, opts) {
     }
     if (targetProg && s.prog && s.prog !== targetProg) return false;
     if (targetMbu && s.mbu && s.mbu !== targetMbu) return false;
-    if (targetLab && s.lab && s.lab !== targetLab) return false;
+    if (targetLab && s.lab && !doesWorkerLabMatch(targetLab, s.lab)) return false;
     if (s.prefs && s.prefs[category] === false) return false;
     return true;
   });
@@ -1732,7 +1753,7 @@ async function handleStoreApi(request, env, reqUrl, subPath, cors = {}) {
     const mbu = ['I', 'II', 'III', 'IV', 'V'].includes(String(body.mbu || '').toUpperCase())
       ? String(body.mbu).toUpperCase()
       : '';
-    const lab = body.lab === '1' || body.lab === '2' ? body.lab : '';
+    const lab = normalizeLabCode(body.lab);
     const studentHash = VALID_HEX32_RE.test(String(body.studentHash || '').trim().toLowerCase())
       ? String(body.studentHash).trim().toLowerCase()
       : '';
@@ -1794,8 +1815,7 @@ async function handleStoreApi(request, env, reqUrl, subPath, cors = {}) {
     const prog = reqUrl.searchParams.get('prog') === 'en' ? 'en' : reqUrl.searchParams.get('prog') === 'tr' ? 'tr' : '';
     const rawMbu = String(reqUrl.searchParams.get('mbu') || '').toUpperCase();
     const mbu = ['I', 'II', 'III', 'IV', 'V'].includes(rawMbu) ? rawMbu : '';
-    const rawLab = String(reqUrl.searchParams.get('lab') || '');
-    const lab = rawLab === '1' || rawLab === '2' ? rawLab : '';
+    const lab = normalizeLabCode(reqUrl.searchParams.get('lab'));
 
     const store = await readPushSubscriptions(bucket);
     const items = (store.history || [])
@@ -1804,7 +1824,7 @@ async function handleStoreApi(request, env, reqUrl, subPath, cors = {}) {
         if (h.isDirectTarget || (h.targetLabel && String(h.targetLabel).trim())) return false;
         if (prog && h.targetProg && h.targetProg !== prog) return false;
         if (mbu && h.targetMbu && h.targetMbu !== mbu) return false;
-        if (lab && h.targetLab && h.targetLab !== lab) return false;
+        if (lab && h.targetLab && !doesWorkerLabMatch(h.targetLab, lab)) return false;
         return true;
       })
       .slice(0, 30)
@@ -2017,7 +2037,7 @@ async function handleStoreApi(request, env, reqUrl, subPath, cors = {}) {
     const targetMbu = ['I', 'II', 'III', 'IV', 'V'].includes(String(body.targetMbu || '').toUpperCase())
       ? String(body.targetMbu).toUpperCase()
       : '';
-    const targetLab = body.targetLab === '1' || body.targetLab === '2' ? body.targetLab : '';
+    const targetLab = normalizeLabCode(body.targetLab);
     const rawTargetSubIds = Array.isArray(body.targetSubIds)
       ? body.targetSubIds.map((x) => String(x || '').trim()).filter((x) => x.length >= 8 && x.length <= 64).slice(0, 100)
       : [];
@@ -2213,7 +2233,7 @@ async function handleStoreApi(request, env, reqUrl, subPath, cors = {}) {
     const mbu = ['I', 'II', 'III', 'IV', 'V'].includes(String(body.mbu || '').toUpperCase())
       ? String(body.mbu).toUpperCase()
       : '';
-    const lab = body.lab === '1' || body.lab === '2' ? body.lab : '';
+    const lab = normalizeLabCode(body.lab);
     const deviceBrandModel = String(body.deviceBrandModel || '').trim().slice(0, 120);
     const osVersion = String(body.osVersion || '').trim().slice(0, 48);
     const browser = String(body.browser || '').trim().slice(0, 64);
@@ -3095,9 +3115,8 @@ async function handleStoreApi(request, env, reqUrl, subPath, cors = {}) {
     const body = await parseJsonBody(request);
     if (!body) return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
     const validMbu = ['', 'I', 'II', 'III', 'IV', 'V'];
-    const validLab = ['', '1', '2'];
     const g = validMbu.includes(String(body.g || '')) ? String(body.g || '') : '';
-    const l = validLab.includes(String(body.l || '')) ? String(body.l || '') : '';
+    const l = normalizeLabCode(body.l);
     const m = body.m === 'h' ? 'h' : 'd';
     const p = body.p === 'en' ? 'en' : body.p === 'tr' ? 'tr' : '';
     const now = Date.now();

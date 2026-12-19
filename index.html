@@ -919,11 +919,16 @@
       </div>
 
       <div id="labGroupSection" class="space-y-1.5">
-        <span id="lblMyLabGroup" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">LAB Grubu</span>
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <span id="lblMyLabGroup" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">LAB Grubu</span>
+          <span class="text-[10px] font-medium text-slate-400 dark:text-slate-500">1A/1B → Grup 1 · 2A/2B → Grup 2</span>
+        </div>
         <div id="labGroupChips" class="flex items-center gap-1.5 flex-wrap">
           <button type="button" data-lab-group="" class="group-chip">Tümü</button>
-          <button type="button" data-lab-group="1" class="group-chip">Grup 1 (I)</button>
-          <button type="button" data-lab-group="2" class="group-chip">Grup 2 (II)</button>
+          <button type="button" data-lab-group="1A" class="group-chip">Lab 1A</button>
+          <button type="button" data-lab-group="1B" class="group-chip">Lab 1B</button>
+          <button type="button" data-lab-group="2A" class="group-chip">Lab 2A</button>
+          <button type="button" data-lab-group="2B" class="group-chip">Lab 2B</button>
         </div>
       </div>
 
@@ -1399,8 +1404,12 @@
                       <span id="lblAdminAnnTargetLab" class="block text-[11px] font-semibold text-slate-500 dark:text-slate-400">Hedef Laboratuvar (LAB)</span>
                       <div id="adminAnnTargetLabChips" class="flex items-center gap-1 flex-wrap">
                         <button type="button" data-ann-target-lab="" class="group-chip group-chip-active min-h-[34px] px-2.5">Tümü</button>
-                        <button type="button" data-ann-target-lab="1" class="group-chip min-h-[34px] px-2.5">LAB 1</button>
-                        <button type="button" data-ann-target-lab="2" class="group-chip min-h-[34px] px-2.5">LAB 2</button>
+                        <button type="button" data-ann-target-lab="1" class="group-chip min-h-[34px] px-2.5">Lab 1</button>
+                        <button type="button" data-ann-target-lab="1A" class="group-chip min-h-[34px] px-2.5">Lab 1A</button>
+                        <button type="button" data-ann-target-lab="1B" class="group-chip min-h-[34px] px-2.5">Lab 1B</button>
+                        <button type="button" data-ann-target-lab="2" class="group-chip min-h-[34px] px-2.5">Lab 2</button>
+                        <button type="button" data-ann-target-lab="2A" class="group-chip min-h-[34px] px-2.5">Lab 2A</button>
+                        <button type="button" data-ann-target-lab="2B" class="group-chip min-h-[34px] px-2.5">Lab 2B</button>
                       </div>
                     </div>
                     <div class="sm:col-span-2 space-y-1.5">
@@ -1755,8 +1764,10 @@
                   <span id="lblAdminEditLab" class="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 px-0.5">LAB Grubu</span>
                   <div id="adminEditLabChips" class="flex items-center gap-1.5 flex-wrap">
                     <button type="button" data-edit-lab="" class="group-chip min-h-[36px] px-3">Tümü</button>
-                    <button type="button" data-edit-lab="1" class="group-chip min-h-[36px] px-3">LAB 1</button>
-                    <button type="button" data-edit-lab="2" class="group-chip min-h-[36px] px-3">LAB 2</button>
+                    <button type="button" data-edit-lab="1A" class="group-chip min-h-[36px] px-3">Lab 1A</button>
+                    <button type="button" data-edit-lab="1B" class="group-chip min-h-[36px] px-3">Lab 1B</button>
+                    <button type="button" data-edit-lab="2A" class="group-chip min-h-[36px] px-3">Lab 2A</button>
+                    <button type="button" data-edit-lab="2B" class="group-chip min-h-[36px] px-3">Lab 2B</button>
                   </div>
                 </div>
               </div>
@@ -1831,8 +1842,10 @@
                   <span id="lblAdminAddLab" class="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 px-0.5">LAB Grubu (Opsiyonel)</span>
                   <div id="adminAddLabChips" class="flex items-center gap-1.5 flex-wrap">
                     <button type="button" data-add-lab="" class="group-chip min-h-[36px] px-3">Tümü</button>
-                    <button type="button" data-add-lab="1" class="group-chip min-h-[36px] px-3">LAB 1</button>
-                    <button type="button" data-add-lab="2" class="group-chip min-h-[36px] px-3">LAB 2</button>
+                    <button type="button" data-add-lab="1A" class="group-chip min-h-[36px] px-3">Lab 1A</button>
+                    <button type="button" data-add-lab="1B" class="group-chip min-h-[36px] px-3">Lab 1B</button>
+                    <button type="button" data-add-lab="2A" class="group-chip min-h-[36px] px-3">Lab 2A</button>
+                    <button type="button" data-add-lab="2B" class="group-chip min-h-[36px] px-3">Lab 2B</button>
                   </div>
                 </div>
               </div>

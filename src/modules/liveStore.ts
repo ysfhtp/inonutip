@@ -1,3 +1,4 @@
+import { doesLabTargetMatch, normalizeLabGroupValue, type LabGroupValue } from '../studentLabDefaults.ts';
 import {
   cfStoreRequest,
   getCloudWriteSecret,
@@ -189,7 +190,7 @@ export interface TargetedAlert {
   tone: BannerTone;
   targetProg: '' | 'tr' | 'en';
   targetMbu: '' | 'I' | 'II' | 'III' | 'IV' | 'V';
-  targetLab: '' | '1' | '2';
+  targetLab: LabGroupValue;
   targetStudentHash: string;
   targetStudentLabel: string;
   startAtMs: number;
@@ -221,7 +222,7 @@ export function isTargetedAlertActiveForContext(
   }
   if (a.targetProg && String(ctx.prog || '').toLowerCase() !== a.targetProg) return false;
   if (a.targetMbu && String(ctx.mbu || '').toUpperCase() !== a.targetMbu) return false;
-  if (a.targetLab && String(ctx.lab || '') !== a.targetLab) return false;
+  if (a.targetLab && !doesLabTargetMatch(a.targetLab, ctx.lab)) return false;
   return true;
 }
 
@@ -659,7 +660,7 @@ function normalizeTargetedAlerts(raw: unknown): TargetedAlert[] {
     const message = String(d.message || '').trim().slice(0, 400);
     if (!id || !message) continue;
     const mbuRaw = String(d.targetMbu || '').trim().toUpperCase();
-    const labRaw = String(d.targetLab || '').trim();
+    const labRaw = normalizeLabGroupValue(d.targetLab);
     const hashRaw = String(d.targetStudentHash || '').trim().toLowerCase();
     out.push({
       id,
@@ -668,7 +669,7 @@ function normalizeTargetedAlerts(raw: unknown): TargetedAlert[] {
       tone: normalizeTone(d.tone),
       targetProg: normalizeProg(d.targetProg),
       targetMbu: validMbu.has(mbuRaw) ? (mbuRaw as TargetedAlert['targetMbu']) : '',
-      targetLab: labRaw === '1' || labRaw === '2' ? labRaw : '',
+      targetLab: labRaw,
       targetStudentHash: /^[a-f0-9]{16,64}$/.test(hashRaw) ? hashRaw : '',
       targetStudentLabel: String(d.targetStudentLabel || '').trim().slice(0, 100),
       startAtMs: Math.max(0, Math.floor(Number(d.startAtMs) || 0)),
@@ -2703,7 +2704,7 @@ export async function saveTargetedAlert(
     tone: BannerTone;
     targetProg?: '' | 'tr' | 'en';
     targetMbu?: '' | 'I' | 'II' | 'III' | 'IV' | 'V';
-    targetLab?: '' | '1' | '2';
+    targetLab?: LabGroupValue;
     targetStudentHash?: string;
     targetStudentLabel?: string;
     startAtMs?: number;
@@ -2722,7 +2723,7 @@ export async function saveTargetedAlert(
     tone: normalizeTone(input.tone),
     targetProg: normalizeProg(input.targetProg),
     targetMbu: (input.targetMbu || '') as TargetedAlert['targetMbu'],
-    targetLab: (input.targetLab || '') as TargetedAlert['targetLab'],
+    targetLab: normalizeLabGroupValue(input.targetLab),
     targetStudentHash: String(input.targetStudentHash || '').trim().toLowerCase(),
     targetStudentLabel: String(input.targetStudentLabel || '').trim().slice(0, 100),
     startAtMs: Math.max(0, Math.floor(Number(input.startAtMs || 0) || 0)),
