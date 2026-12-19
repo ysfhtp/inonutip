@@ -333,7 +333,7 @@ export function initKvkkModal(): void {
 
   const overlay = document.createElement('div');
   overlay.id = 'kvkkModal';
-  overlay.className = 'fixed inset-0 z-[90] hidden bg-black/40 backdrop-blur-md ios-safe-modal px-3 min-[360px]:px-4 py-3 min-[360px]:py-4 flex items-center justify-center opacity-0 transition-opacity duration-200';
+  overlay.className = 'fixed inset-0 z-[90] hidden bg-black/40 backdrop-blur-md ios-safe-modal px-3 min-[360px]:px-4 py-3 min-[360px]:py-4 flex items-center justify-center';
   overlay.setAttribute('aria-hidden', 'true');
   overlay.innerHTML = `
     <div id="kvkkModalCard" class="ios-glass rounded-3xl max-w-lg w-full max-h-[86dvh] flex flex-col overflow-hidden shadow-2xl transform scale-95 transition-transform duration-200" role="dialog" aria-modal="true" aria-labelledby="kvkkModalTitle">
@@ -413,16 +413,11 @@ export function initKvkkModal(): void {
     syncCopy();
     bodyEl.scrollTop = 0;
     modalOpen = true;
-    overlay.classList.remove('hidden');
+    overlay.classList.remove('hidden', 'modal-backdrop-out', 'opacity-0');
+    overlay.classList.add('modal-backdrop-in');
+    card.classList.remove('modal-card-out', 'scale-95');
+    card.classList.add('modal-card-in');
     overlay.setAttribute('aria-hidden', 'false');
-    void overlay.offsetWidth;
-    requestAnimationFrame(() => {
-      if (!modalOpen) return;
-      overlay.classList.remove('opacity-0');
-      overlay.classList.add('opacity-100');
-      card.classList.remove('scale-95');
-      card.classList.add('scale-100');
-    });
     getBridge()?.triggerHaptic('light');
     getBridge()?.syncModalScrollLock();
   };
@@ -430,16 +425,18 @@ export function initKvkkModal(): void {
   const close = () => {
     if (!modalOpen) return;
     modalOpen = false;
-    overlay.classList.remove('opacity-100');
-    overlay.classList.add('opacity-0');
-    card.classList.remove('scale-100');
-    card.classList.add('scale-95');
+    overlay.classList.remove('modal-backdrop-in');
+    overlay.classList.add('modal-backdrop-out');
+    card.classList.remove('modal-card-in');
+    card.classList.add('modal-card-out');
     overlay.setAttribute('aria-hidden', 'true');
     if (closeTimer !== null) window.clearTimeout(closeTimer);
     closeTimer = window.setTimeout(() => {
       closeTimer = null;
       if (!modalOpen) {
         overlay.classList.add('hidden');
+        overlay.classList.remove('modal-backdrop-out');
+        card.classList.remove('modal-card-out');
         getBridge()?.syncModalScrollLock();
       }
     }, 210);

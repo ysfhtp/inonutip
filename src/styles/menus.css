@@ -3115,11 +3115,11 @@
 }
 
 #adminAnalyticsMapModal.analytics-map-backdrop-in {
-  animation: analyticsMapBackdropIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: analyticsMapBackdropIn 0.26s var(--ios-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) forwards;
 }
 
 #adminAnalyticsMapModal.analytics-map-backdrop-out {
-  animation: analyticsMapBackdropOut 0.2s cubic-bezier(0.4, 0, 1, 1) forwards;
+  animation: analyticsMapBackdropOut 0.20s cubic-bezier(0.4, 0, 1, 1) forwards;
   pointer-events: none;
 }
 
@@ -3147,11 +3147,11 @@
 }
 
 #adminAnalyticsMapModalCard.analytics-map-card-in {
-  animation: analyticsMapCardIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: analyticsMapCardIn 0.34s var(--ios-spring, cubic-bezier(0.32, 0.72, 0, 1)) forwards;
 }
 
 #adminAnalyticsMapModalCard.analytics-map-card-out {
-  animation: analyticsMapCardOut 0.2s cubic-bezier(0.4, 0, 1, 1) forwards;
+  animation: analyticsMapCardOut 0.20s cubic-bezier(0.4, 0, 1, 1) forwards;
 }
 
 .analytics-accent-text {
@@ -3237,7 +3237,7 @@
 
 .canary-dropzone.is-dragover {
   border-color: var(--palette-accent, #2563eb);
-  background: rgba(37, 99, 235, 0.11);
+  background: var(--palette-accent-glow, rgba(37, 99, 235, 0.11));
   background: color-mix(in oklab, var(--palette-accent, #2563eb) 11%, transparent);
   transform: scale(1.01);
 }
